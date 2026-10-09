@@ -230,10 +230,16 @@ def etapa_descargar_grabaciones(fechas_ymd, stats):
             total_descargados += ya_presentes
             continue
 
-        # Descarga multi-hilo independiente con 3 workers concurrentes
+        # Descarga multi-hilo independiente con 3 workers concurrentes y reporte en vivo
         num_workers = min(3, len(pendientes))
         chunk_size = (len(pendientes) + num_workers - 1) // num_workers
         chunks = [pendientes[i:i + chunk_size] for i in range(0, len(pendientes), chunk_size)]
+
+        import threading
+        progreso_lock = threading.Lock()
+        contador_descargados = [0]
+        total_nuevas = len(pendientes)
+        total_conmutador = len(entries)
 
         def worker_download(file_chunk):
             count = 0
@@ -248,6 +254,14 @@ def etapa_descargar_grabaciones(fechas_ymd, stats):
                     try:
                         sftp_w.get(r_file, l_file)
                         count += 1
+                        with progreso_lock:
+                            contador_descargados[0] += 1
+                            cur = contador_descargados[0]
+                            if cur % 25 == 0 or cur == total_nuevas:
+                                stats["grabaciones"] = ya_presentes + cur
+                                pct_desc = 20 + int((cur / max(1, total_nuevas)) * 15)
+                                emitir("log", f"Descargando audios SFTP: {cur}/{total_nuevas} ({ya_presentes + cur}/{total_conmutador} totales)...")
+                                emitir("progreso", f"Descargando audios ({ya_presentes + cur}/{total_conmutador})...", porcentaje=pct_desc, etapa="descarga", stats=stats)
                     except Exception:
                         pass
                 sftp_w.close()
@@ -262,9 +276,6 @@ def etapa_descargar_grabaciones(fechas_ymd, stats):
             for future in as_completed(future_to_chunk):
                 try:
                     descargados_nuevos += future.result()
-                    stats["grabaciones"] = ya_presentes + descargados_nuevos
-                    pct_desc = 25 + int((descargados_nuevos / max(1, len(pendientes))) * 10)
-                    emitir("progreso", f"Descargando audios ({ya_presentes + descargados_nuevos}/{len(entries)})...", porcentaje=pct_desc, etapa="descarga", stats=stats)
                 except Exception:
                     pass
 
