@@ -38,7 +38,7 @@ const Riesgo = ({ data, evolucion }) => {
       {/* 1. GRÁFICO PRINCIPAL DE INCIDENCIAS */}
       <div className="bg-[#111827] p-5 md:p-10 rounded-[1.5rem] md:rounded-[2.5rem] border-2 border-gray-800 shadow-2xl relative overflow-hidden">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 md:mb-12 gap-4">
-          <h3 className="text-lg md:text-2xl font-black text-red-500 uppercase italic tracking-tighter flex items-center gap-3">
+          <h3 className="text-lg md:text-2xl font-black text-red-500 uppercase tracking-tighter flex items-center gap-3">
             <span className="w-6 md:w-8 h-1 bg-red-500 block"></span>
             Incidencia Crítica
           </h3>
@@ -117,7 +117,7 @@ const Riesgo = ({ data, evolucion }) => {
       <div className="bg-[#111827] p-6 md:p-8 rounded-[1.5rem] md:rounded-[2.5rem] border-2 border-red-500/30 shadow-2xl">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
           <div>
-            <h4 className="text-white font-black text-lg md:text-xl italic uppercase tracking-tighter">Tendencia de Exposición</h4>
+            <h4 className="text-white font-black text-lg md:text-xl uppercase tracking-tighter">Tendencia de Exposición</h4>
             <p className="text-red-500 text-[9px] md:text-[10px] font-bold uppercase tracking-widest mt-1">Movimiento del promedio crítico</p>
           </div>
           <div className="text-3xl md:text-5xl font-black text-white bg-red-500/10 px-4 py-2 rounded-xl border border-red-500/20">

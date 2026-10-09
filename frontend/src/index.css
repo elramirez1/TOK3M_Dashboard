@@ -1,17 +1,60 @@
 @import "tailwindcss";
 
+:root {
+  --tok3m-dark: #0B0F19;
+  --tok3m-card: #141d2f;
+  --tok3m-card-inner: #111827;
+  --tok3m-neon-green: #00FF88;
+  --tok3m-neon-blue: #3B82F6;
+  --tok3m-neon-purple: #8B5CF6;
+}
+
 body {
   margin: 0;
   background-color: #0B0F19;
   max-width: 100vw;
   overflow-x: hidden;
   color: white;
-  /* Argumento: Forzar esquema oscuro para que los diálogos del sistema (como el selector de fecha) nazcan oscuros */
+  font-family: 'Montserrat', sans-serif;
   color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* --- CLASES DE DISEÑO IDENTITARIO TOK3M --- */
+.tok3m-card {
+  background-color: #141d2f;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 2rem;
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.tok3m-card:hover {
+  border-color: rgba(59, 130, 246, 0.4);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+}
+
+.tok3m-card-inner {
+  background-color: #111827;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 1.5rem;
+}
+
+.kpi-value {
+  font-size: 2.25rem;
+  font-weight: 900;
+  font-style: normal;
+  letter-spacing: -0.03em;
+}
+
+.neon-glow-green {
+  box-shadow: 0 0 15px rgba(0, 255, 136, 0.4);
+}
+
+.neon-glow-blue {
+  box-shadow: 0 0 15px rgba(59, 130, 246, 0.4);
 }
 
 /* --- FIX PARA INPUTS DE FECHA EN MÓVIL --- */

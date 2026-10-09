@@ -1,0 +1,709 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import axios from 'axios';
+
+const SERVER_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+  ? 'http://127.0.0.1:8000/api'
+  : 'https://considerate-charm-production-d8f6.up.railway.app/api';
+
+const api = axios.create({ baseURL: SERVER_URL });
+
+const ETAPAS_DISPONIBLES = [
+  { id: 'gestiones', label: '1. Ingesta Gestiones', desc: 'Extraer desde SQL Server InverCard', icon: '📥' },
+  { id: 'descarga', label: '2. Descarga Grabaciones', desc: 'Descargar audios por SFTP Issabel', icon: '📞' },
+  { id: 'match', label: '3. Match y Conversión', desc: 'Cruce llamadas + conversión a MP3', icon: '🔄' },
+  { id: 'transcripcion', label: '4. Transcripción IA', desc: 'Modelo Whisper Turbo con GPU CUDA', icon: '🤖' },
+  { id: 'analisis', label: '5. Auditoría y Scoring', desc: 'Reglas léxicas, emociones y riesgos', icon: '📊' },
+  { id: 'resumen', label: '6. Actualizar Dashboard', desc: 'Cálculo de métricas y cubos en BD', icon: '💾' }
+];
+
+const formatDuracion = (totalSegundos) => {
+  if (isNaN(totalSegundos) || totalSegundos <= 0) return '00:00:00';
+  const horas = Math.floor(totalSegundos / 3600);
+  const minutos = Math.floor((totalSegundos % 3600) / 60);
+  const segundos = Math.floor(totalSegundos % 60);
+  return `${String(horas).padStart(2, '0')}:${String(minutos).padStart(2, '0')}:${String(segundos).padStart(2, '0')}`;
+};
+
+const formatETA = (segundos) => {
+  if (isNaN(segundos) || segundos <= 0) return 'Calculando...';
+  const h = Math.floor(segundos / 3600);
+  const m = Math.floor((segundos % 3600) / 60);
+  const s = Math.floor(segundos % 60);
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+};
+
+const Pipeline = () => {
+  const hoyStr = new Date().toISOString().split('T')[0];
+  const [fechaInicio, setFechaInicio] = useState(hoyStr);
+  const [fechaFin, setFechaFin] = useState(hoyStr);
+  const [etapasSel, setEtapasSel] = useState(ETAPAS_DISPONIBLES.map(e => e.id));
+  
+  const [status, setStatus] = useState({
+    isRunning: false,
+    currentStage: 'inactivo',
+    progress: 0,
+    logs: [],
+    stats: {},
+    error: null,
+    startedAt: null
+  });
+  
+  const [cargandoAccion, setCargandoAccion] = useState(false);
+  const [segundosTranscurridos, setSegundosTranscurridos] = useState(0);
+  const logTerminalRef = useRef(null);
+
+  // Auto-scroll del terminal
+  useEffect(() => {
+    if (logTerminalRef.current) {
+      logTerminalRef.current.scrollTop = logTerminalRef.current.scrollHeight;
+    }
+  }, [status.logs]);
+
+  // Cronómetro en vivo
+  useEffect(() => {
+    let timer = null;
+    if (status.isRunning && status.startedAt) {
+      const inicio = new Date(status.startedAt).getTime();
+      setSegundosTranscurridos(Math.max(0, Math.floor((Date.now() - inicio) / 1000)));
+      timer = setInterval(() => {
+        setSegundosTranscurridos(Math.max(0, Math.floor((Date.now() - inicio) / 1000)));
+      }, 1000);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [status.isRunning, status.startedAt]);
+
+  // Polling del estado del pipeline
+  useEffect(() => {
+    const fetchStatus = async () => {
+      try {
+        const res = await api.get('/pipeline/status');
+        setStatus(res.data);
+      } catch (e) {
+        console.error("Error consultando estado del pipeline:", e);
+      }
+    };
+
+    fetchStatus();
+    const interval = setInterval(fetchStatus, status.isRunning ? 1500 : 4000);
+    return () => clearInterval(interval);
+  }, [status.isRunning]);
+
+  // Cálculo de Métricas de Rendimiento en Tiempo Real a partir de logs
+  const metricasRendimiento = useMemo(() => {
+    const logs = status.logs || [];
+    const tiemposWhisper = [];
+    let totalColaWhisper = 0;
+    let actualWhisper = 0;
+    let ultimoTiempoWhisper = null;
+
+    // Buscar tiempos de llamadas en logs
+    logs.forEach(line => {
+      const matchWhisper = line.match(/Transcritas\s+(\d+)\/(\d+)\s+llamadas.*?\((\d+(?:\.\d+)?)s\)/);
+      if (matchWhisper) {
+        const act = parseInt(matchWhisper[1], 10);
+        const tot = parseInt(matchWhisper[2], 10);
+        const t = parseFloat(matchWhisper[3]);
+        tiemposWhisper.push(t);
+        actualWhisper = act;
+        totalColaWhisper = tot;
+        ultimoTiempoWhisper = t;
+      }
+    });
+
+    const promSegundos = tiemposWhisper.length > 0 
+      ? (tiemposWhisper.reduce((a, b) => a + b, 0) / tiemposWhisper.length) 
+      : 3.5;
+
+    const llamadasMinuto = promSegundos > 0 ? (60 / promSegundos).toFixed(1) : '0';
+    const llamadasRestantes = Math.max(0, totalColaWhisper - actualWhisper);
+    const etaSegundos = llamadasRestantes * promSegundos;
+
+    return {
+      ultimoTiempoWhisper: ultimoTiempoWhisper ? `${ultimoTiempoWhisper.toFixed(1)}s` : '--',
+      promSegundosPorLlamada: `${promSegundos.toFixed(1)}s`,
+      llamadasMinuto,
+      totalColaWhisper,
+      actualWhisper,
+      llamadasRestantes,
+      etaTexto: actualWhisper > 0 ? formatETA(etaSegundos) : 'Estimando...',
+      muestras: tiemposWhisper.length
+    };
+  }, [status.logs]);
+
+  // Cálculo del avance de la etapa activa (proceso en ejecución)
+  const activeStageProgress = useMemo(() => {
+    if (!status || !status.isRunning) {
+      if (status?.currentStage === 'completado') {
+        return { name: 'CICLO FINALIZADO', pct: 100, current: 0, total: 0, detail: '100%' };
+      }
+      return { name: 'EN ESPERA', pct: 0, current: 0, total: 0, detail: '0%' };
+    }
+
+    const logs = status.logs || [];
+    const stats = status.stats || {};
+    const stage = (status.currentStage || '').toLowerCase();
+
+    const stageMap = {
+      gestiones: { name: 'ETAPA 1: BBDD GESTIONES', icon: '🗄️' },
+      grabaciones: { name: 'ETAPA 2: DESCARGA SFTP DE GRABACIONES', icon: '📥' },
+      match: { name: 'ETAPA 3: EMPAREJAMIENTO CDR Y CONVERSIÓN MP3', icon: '🔄' },
+      transcripcion: { name: 'ETAPA 4: TRANSCRIPCIÓN IA NEURONAL WHISPER GPU', icon: '🎙️' },
+      analitica: { name: 'ETAPA 5: AUDITORÍA Y MATRIZ DE CALIDAD', icon: '⚖️' },
+      resumen: { name: 'ETAPA 6: RESÚMENES EJECUTIVOS Y CONSOLIDACIÓN', icon: '📊' }
+    };
+
+    const stageInfo = stageMap[stage] || { name: `ETAPA ACTIVA: ${stage.toUpperCase()}`, icon: '⚡' };
+
+    // 1. Buscar en logs más recientes
+    for (let i = logs.length - 1; i >= 0; i--) {
+      const line = logs[i];
+      const matchRatio = line.match(/(\d+)\s*\/\s*(\d+)/);
+      if (matchRatio) {
+        const cur = parseInt(matchRatio[1], 10);
+        const tot = parseInt(matchRatio[2], 10);
+        if (tot > 0) {
+          const pct = Math.min(100, Math.round((cur / tot) * 100));
+          return {
+            ...stageInfo,
+            pct,
+            current: cur,
+            total: tot,
+            detail: `${cur.toLocaleString()} / ${tot.toLocaleString()}`
+          };
+        }
+      }
+      const matchDe = line.match(/(\d+)\s+archivos de\s+(\d+)/i);
+      if (matchDe) {
+        const cur = parseInt(matchDe[1], 10);
+        const tot = parseInt(matchDe[2], 10);
+        if (tot > 0) {
+          const pct = Math.min(100, Math.round((cur / tot) * 100));
+          return {
+            ...stageInfo,
+            pct,
+            current: cur,
+            total: tot,
+            detail: `${cur.toLocaleString()} / ${tot.toLocaleString()}`
+          };
+        }
+      }
+    }
+
+    // 2. Fallbacks basados en stats
+    if (stage === 'transcripcion' && stats.transcripciones) {
+      const tot = stats.matches || 2004;
+      const cur = stats.transcripciones;
+      const pct = Math.min(100, Math.round((cur / tot) * 100));
+      return { ...stageInfo, pct, current: cur, total: tot, detail: `${cur.toLocaleString()} / ${tot.toLocaleString()}` };
+    }
+
+    if (stage === 'match' && stats.matches) {
+      const tot = stats.grabaciones || stats.matches;
+      const cur = stats.matches;
+      const pct = Math.min(100, Math.round((cur / tot) * 100));
+      return { ...stageInfo, pct, current: cur, total: tot, detail: `${cur.toLocaleString()} / ${tot.toLocaleString()}` };
+    }
+
+    return { ...stageInfo, pct: status.progress || 0, current: 0, total: 0, detail: '' };
+  }, [status]);
+
+  const toggleEtapa = (id) => {
+    if (status.isRunning) return;
+    setEtapasSel(prev => 
+      prev.includes(id) ? prev.filter(e => e !== id) : [...prev, id]
+    );
+  };
+
+  const setPreset = (diasAtras) => {
+    const d = new Date();
+    d.setDate(d.getDate() - diasAtras);
+    const fecha = d.toISOString().split('T')[0];
+    setFechaInicio(fecha);
+    setFechaFin(hoyStr);
+  };
+
+  const iniciarPipeline = async () => {
+    if (!fechaInicio || !fechaFin) return alert("Por favor selecciona las fechas.");
+    if (etapasSel.length === 0) return alert("Selecciona al menos una etapa.");
+
+    setCargandoAccion(true);
+    try {
+      await api.post('/pipeline/start', {
+        fechaInicio,
+        fechaFin,
+        etapas: etapasSel
+      });
+      setStatus(prev => ({ 
+        ...prev, 
+        isRunning: true, 
+        progress: 0, 
+        logs: ['[Iniciando pipeline...]'],
+        startedAt: new Date().toISOString()
+      }));
+    } catch (e) {
+      alert("Error al iniciar pipeline: " + (e.response?.data?.error || e.message));
+    } finally {
+      setCargandoAccion(false);
+    }
+  };
+
+  const detenerPipeline = async () => {
+    if (!window.confirm("¿Seguro que deseas detener el pipeline en curso?")) return;
+    setCargandoAccion(true);
+    try {
+      await api.post('/pipeline/stop');
+    } catch (e) {
+      console.error("Error deteniendo pipeline:", e);
+    } finally {
+      setCargandoAccion(false);
+    }
+  };
+
+  const getStageBadge = (stageId) => {
+    if (!etapasSel.includes(stageId)) {
+      return { text: 'Omitida', color: 'bg-gray-800 text-gray-500 border-gray-700' };
+    }
+    if (status.currentStage === stageId && status.isRunning) {
+      return { 
+        text: activeStageProgress.pct > 0 ? `En Proceso ${activeStageProgress.pct}%` : 'En Proceso...', 
+        color: 'bg-emerald-500/20 text-[#00FF88] border-[#00FF88]/50 animate-pulse font-black' 
+      };
+    }
+    const order = ETAPAS_DISPONIBLES.map(e => e.id);
+    const currIdx = order.indexOf(status.currentStage);
+    const thisIdx = order.indexOf(stageId);
+
+    if (status.currentStage === 'completado' || (currIdx > thisIdx && status.isRunning)) {
+      return { text: 'Completado ✓', color: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50' };
+    }
+    if (status.error && status.currentStage === stageId) {
+      return { text: 'Falló ✕', color: 'bg-red-500/20 text-red-400 border-red-500/50' };
+    }
+    return { text: 'Pendiente', color: 'bg-gray-800/60 text-gray-400 border-gray-700' };
+  };
+
+  return (
+    <div className="space-y-8 animate-in fade-in duration-300 font-['Montserrat']">
+      
+      {/* HEADER DE CAMPAÑA / PIPELINE ESTILO PREVIEW_INICIO */}
+      <div className="flex flex-col items-center text-center space-y-4 pt-2">
+        <div className="flex items-center gap-3">
+          <span className="text-2xl text-emerald-400 animate-pulse">►</span>
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black uppercase tracking-wider text-emerald-400 drop-shadow-[0_0_20px_rgba(0,255,136,0.3)]">
+            PIPELINE CORE: PROCESAMIENTO & AUDITORÍA QA
+          </h1>
+        </div>
+
+        {/* PILLS DE SISTEMAS CONECTADOS */}
+        <div className="flex flex-wrap justify-center items-center gap-2.5 pt-1">
+          <span className="rounded-full border border-blue-500/40 bg-blue-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-blue-400">
+            SQL SERVER INVERCARD
+          </span>
+          <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-purple-300">
+            SFTP ISSABEL 10.0.2.100
+          </span>
+          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
+            WHISPER TURBO · CUDA GPU
+          </span>
+          <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
+            AUDITORÍA & SCORING IA
+          </span>
+          <span className="rounded-full border border-gray-700 bg-gray-800/60 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-gray-300">
+            PROTOCOLO V3.0
+          </span>
+        </div>
+
+        {/* OBSERVACIONES DEL SISTEMA */}
+        <div className="w-full max-w-4xl border-l-4 border-amber-500 bg-[#111827]/80 backdrop-blur-md p-4 rounded-r-2xl text-left shadow-lg">
+          <div className="text-[10px] font-black uppercase tracking-widest text-amber-400 mb-1">
+            PARÁMETROS DE OPERACIÓN
+          </div>
+          <p className="text-xs text-gray-300 font-medium">
+            "Extracción directa desde BBDD centralizada, emparejamiento fonético con Asterisk PBX, conversión multi-hilo a MP3 y transcripción neuronal en GPU dedicada."
+          </p>
+        </div>
+      </div>
+
+      {/* PANEL RESUMEN Y BOTÓN MAESTRO */}
+      <div className="bg-[#141d2f] backdrop-blur-md border border-white/10 rounded-3xl lg:rounded-[2.5rem] p-6 sm:p-8 shadow-[0_15px_35px_rgba(0,0,0,0.4)] flex flex-col sm:flex-row justify-between items-center gap-6">
+        <div className="flex items-center gap-4">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-3xl shrink-0">
+            ⚡
+          </div>
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400">ESTADO DEL MOTOR</span>
+            <div className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
+              <span className={`w-3 h-3 rounded-full ${status.isRunning ? 'bg-[#00FF88] animate-ping' : 'bg-blue-400'}`}></span>
+              <span>{status.isRunning ? 'PROCESANDO LLAMADAS EN GPU' : 'LISTO PARA EJECUTAR'}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3 w-full sm:w-auto">
+          {status.isRunning ? (
+            <button
+              onClick={detenerPipeline}
+              disabled={cargandoAccion}
+              className="w-full sm:w-auto bg-red-600/90 hover:bg-red-500 text-white font-black px-8 py-3.5 rounded-2xl transition-all uppercase tracking-widest shadow-lg shadow-red-600/30 active:scale-95 flex items-center justify-center gap-2 text-xs"
+            >
+              <span>⏹</span> DETENER PIPELINE
+            </button>
+          ) : (
+            <button
+              onClick={iniciarPipeline}
+              disabled={cargandoAccion}
+              className="w-full sm:w-auto bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-black font-black px-10 py-3.5 rounded-2xl transition-all uppercase tracking-widest shadow-xl shadow-emerald-500/20 active:scale-95 flex items-center justify-center gap-2 text-xs"
+            >
+              <span>▶</span> EJECUTAR PIPELINE COMPLETO
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* PANEL DE MÉTRICAS Y VELOCIDAD DE TIEMPO REAL */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+          <div className="flex justify-between items-start">
+            <div>
+              <span className="text-[9px] font-black uppercase tracking-widest text-cyan-400">Tiempo Transcurrido</span>
+              <div className="text-3xl font-black text-white mt-2 font-mono tracking-wider">
+                {formatDuracion(segundosTranscurridos)}
+              </div>
+            </div>
+            <span className="text-2xl p-2.5 bg-cyan-500/10 rounded-2xl">⏱️</span>
+          </div>
+          <div className="text-[10px] text-gray-500 mt-3 flex items-center gap-1.5 font-bold">
+            <span className={`w-2 h-2 rounded-full ${status.isRunning ? 'bg-cyan-400 animate-pulse' : 'bg-gray-600'}`}></span>
+            {status.isRunning ? 'Cronómetro en marcha' : 'En reposo'}
+          </div>
+        </div>
+
+        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+          <div className="flex justify-between items-start">
+            <div>
+              <span className="text-[9px] font-black uppercase tracking-widest text-emerald-400">Tiempo por Registro</span>
+              <div className="text-3xl font-black text-emerald-400 mt-2 font-mono tracking-wider">
+                {status.currentStage === 'transcripcion' ? metricasRendimiento.promSegundosPorLlamada : '< 0.1s'}
+              </div>
+            </div>
+            <span className="text-2xl p-2.5 bg-emerald-500/10 rounded-2xl">⚡</span>
+          </div>
+          <div className="text-[10px] text-gray-500 mt-3 font-bold">
+            {status.currentStage === 'transcripcion' 
+              ? `Último audio: ${metricasRendimiento.ultimoTiempoWhisper}` 
+              : 'Indexación y Match masivo'}
+          </div>
+        </div>
+
+        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+          <div className="flex justify-between items-start">
+            <div>
+              <span className="text-[9px] font-black uppercase tracking-widest text-blue-400">Velocidad de Proceso</span>
+              <div className="text-3xl font-black text-blue-400 mt-2 font-mono tracking-wider">
+                {status.currentStage === 'transcripcion' ? `${metricasRendimiento.llamadasMinuto}` : '--'}
+                <span className="text-xs text-gray-500 font-sans ml-1">llamadas/min</span>
+              </div>
+            </div>
+            <span className="text-2xl p-2.5 bg-blue-500/10 rounded-2xl">🚀</span>
+          </div>
+          <div className="text-[10px] text-gray-500 mt-3 font-bold">
+            Procesamiento acelerado por GPU CUDA
+          </div>
+        </div>
+
+        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+          <div className="flex justify-between items-start">
+            <div>
+              <span className="text-[9px] font-black uppercase tracking-widest text-purple-400">Tiempo Restante (ETA)</span>
+              <div className="text-3xl font-black text-purple-300 mt-2 font-mono tracking-wider">
+                {status.currentStage === 'transcripcion' ? metricasRendimiento.etaTexto : status.currentStage === 'completado' ? '0s' : '--'}
+              </div>
+            </div>
+            <span className="text-2xl p-2.5 bg-purple-500/10 rounded-2xl">⏳</span>
+          </div>
+          <div className="text-[10px] text-gray-500 mt-3 font-bold">
+            {status.currentStage === 'transcripcion' 
+              ? `Restantes: ${metricasRendimiento.llamadasRestantes} de ${metricasRendimiento.totalColaWhisper}` 
+              : 'Estimación dinámica'}
+          </div>
+        </div>
+      </div>
+
+      {/* SECCIÓN DE CONTROLES: FECHAS Y ETAPAS */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        {/* SELECTOR DE FECHAS */}
+        <div className="bg-[#111827] border border-gray-800 rounded-[2.5rem] p-8 shadow-xl flex flex-col justify-between">
+          <div>
+            <h2 className="text-xs font-black uppercase tracking-[0.2em] text-cyan-400 mb-6 flex items-center gap-2">
+              <span>📅</span> Rango de Fechas a Procesar
+            </h2>
+
+            <div className="space-y-4">
+              <div>
+                <label className="text-[10px] font-black uppercase text-gray-400 block mb-1">Fecha Desde</label>
+                <input
+                  type="date"
+                  value={fechaInicio}
+                  onChange={e => setFechaInicio(e.target.value)}
+                  disabled={status.isRunning}
+                  className="w-full bg-[#0B0F19] h-12 px-4 border border-gray-700 rounded-xl text-xs font-bold text-white [color-scheme:dark] outline-none focus:border-cyan-500 transition-colors"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-black uppercase text-gray-400 block mb-1">Fecha Hasta</label>
+                <input
+                  type="date"
+                  value={fechaFin}
+                  onChange={e => setFechaFin(e.target.value)}
+                  disabled={status.isRunning}
+                  className="w-full bg-[#0B0F19] h-12 px-4 border border-gray-700 rounded-xl text-xs font-bold text-white [color-scheme:dark] outline-none focus:border-cyan-500 transition-colors"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-6 border-t border-gray-800/80 mt-6">
+            <span className="text-[9px] font-black uppercase tracking-wider text-gray-500 block mb-2">Accesos Rápidos:</span>
+            <div className="flex gap-2">
+              <button
+                onClick={() => { setFechaInicio(hoyStr); setFechaFin(hoyStr); }}
+                disabled={status.isRunning}
+                className="flex-1 bg-[#0B0F19] hover:bg-gray-800 border border-gray-800 rounded-xl py-2 text-[10px] font-black text-gray-300 uppercase transition-all"
+              >
+                Hoy
+              </button>
+              <button
+                onClick={() => setPreset(1)}
+                disabled={status.isRunning}
+                className="flex-1 bg-[#0B0F19] hover:bg-gray-800 border border-gray-800 rounded-xl py-2 text-[10px] font-black text-gray-300 uppercase transition-all"
+              >
+                Ayer
+              </button>
+              <button
+                onClick={() => setPreset(7)}
+                disabled={status.isRunning}
+                className="flex-1 bg-[#0B0F19] hover:bg-gray-800 border border-gray-800 rounded-xl py-2 text-[10px] font-black text-gray-300 uppercase transition-all"
+              >
+                7 Días
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* SELECTOR DE ETAPAS */}
+        <div className="lg:col-span-2 bg-[#111827] border border-gray-800 rounded-[2.5rem] p-8 shadow-xl">
+          <div className="flex justify-between items-center mb-6">
+            <h2 className="text-xs font-black uppercase tracking-[0.2em] text-cyan-400 flex items-center gap-2">
+              <span>⚙️</span> Etapas del Flujo
+            </h2>
+            <div className="flex gap-3 text-[10px] font-bold">
+              <button
+                onClick={() => setEtapasSel(ETAPAS_DISPONIBLES.map(e => e.id))}
+                disabled={status.isRunning}
+                className="text-cyan-400 hover:underline"
+              >
+                Seleccionar todas
+              </button>
+              <span className="text-gray-700">|</span>
+              <button
+                onClick={() => setEtapasSel([])}
+                disabled={status.isRunning}
+                className="text-gray-500 hover:underline"
+              >
+                Limpiar
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {ETAPAS_DISPONIBLES.map(etapa => {
+              const activa = etapasSel.includes(etapa.id);
+              const badge = getStageBadge(etapa.id);
+              return (
+                <div
+                  key={etapa.id}
+                  onClick={() => toggleEtapa(etapa.id)}
+                  className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between ${
+                    activa 
+                      ? 'bg-[#0B0F19] border-cyan-500/40 shadow-md shadow-cyan-500/5' 
+                      : 'bg-[#0B0F19]/40 border-gray-800/80 opacity-50 hover:opacity-80'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-2xl">{etapa.icon}</span>
+                    <div>
+                      <div className="text-xs font-black text-white">{etapa.label}</div>
+                      <div className="text-[10px] text-gray-500">{etapa.desc}</div>
+                    </div>
+                  </div>
+                  <span className={`text-[9px] font-black uppercase px-2.5 py-1 rounded-lg border ${badge.color}`}>
+                    {badge.text}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* PANEL DE PROGRESO DUAL: PROCESO ACTIVO & PIPELINE COMPLETO */}
+      <div className="bg-[#141d2f] border border-white/10 rounded-3xl lg:rounded-[2.5rem] p-6 sm:p-8 shadow-[0_15px_35px_rgba(0,0,0,0.4)] space-y-5">
+        
+        {/* 1. BARRA PRINCIPAL: PROCESO ACTIVO (ETAPA EN CURSO) */}
+        <div className="bg-[#0B0F19]/90 border border-emerald-500/30 p-5 sm:p-6 rounded-2xl sm:rounded-3xl shadow-lg relative overflow-hidden">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-3">
+            <div className="flex items-center gap-2.5">
+              <span className={`w-3.5 h-3.5 rounded-full ${status.isRunning ? 'bg-[#00FF88] animate-ping' : status.currentStage === 'completado' ? 'bg-emerald-500' : 'bg-gray-600'}`}></span>
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400 block">
+                  PROCESO ACTIVO EN EJECUCIÓN
+                </span>
+                <span className="text-sm sm:text-base font-black text-white uppercase tracking-tight">
+                  {status.isRunning ? activeStageProgress.name : status.currentStage === 'completado' ? 'CICLO FINALIZADO CON ÉXITO' : 'SISTEMA EN ESPERA'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-baseline gap-2 self-end sm:self-auto">
+              {activeStageProgress.detail && (
+                <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
+                  ({activeStageProgress.detail})
+                </span>
+              )}
+              <span className="text-3xl sm:text-4xl font-black text-[#00FF88] drop-shadow-[0_0_12px_rgba(0,255,136,0.6)]">
+                {activeStageProgress.pct}%
+              </span>
+            </div>
+          </div>
+
+          {/* BARRA DE LA ETAPA ACTIVA */}
+          <div className="w-full bg-gray-900 h-4 rounded-full overflow-hidden p-0.5 border border-emerald-500/20">
+            <div 
+              className="h-full bg-gradient-to-r from-emerald-600 via-teal-400 to-[#00FF88] rounded-full transition-all duration-500 shadow-[0_0_15px_rgba(0,255,136,0.8)]"
+              style={{ width: `${activeStageProgress.pct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* 2. BARRA SECUNDARIA: PROGRESO GLOBAL DEL PIPELINE */}
+        <div className="bg-[#0B0F19]/60 border border-gray-800/80 p-4 sm:p-5 rounded-2xl">
+          <div className="flex justify-between items-center mb-2">
+            <div className="flex items-center gap-2">
+              <span className="text-base">🌐</span>
+              <span className="text-xs font-black uppercase tracking-wider text-gray-300">
+                Avance Global del Pipeline (Total 6 Etapas)
+              </span>
+            </div>
+            <span className="text-lg font-black text-cyan-400">
+              {status.progress}%
+            </span>
+          </div>
+
+          <div className="w-full bg-gray-900 h-2.5 rounded-full overflow-hidden p-0.5 border border-gray-800">
+            <div 
+              className="h-full bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-400 rounded-full transition-all duration-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]"
+              style={{ width: `${status.progress}%` }}
+            />
+          </div>
+        </div>
+
+        {/* MÉTRICAS EN VIVO DEL LOTE */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 mt-6 pt-6 border-t border-gray-800/80">
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+            <div className="text-[9px] font-black uppercase tracking-widest text-gray-400">Gestiones BBDD</div>
+            <div className="text-xl font-black text-white mt-1">{status.stats.gestiones || 0}</div>
+          </div>
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+            <div className="text-[9px] font-black uppercase tracking-widest text-gray-400">Grabaciones SFTP</div>
+            <div className="text-xl font-black text-white mt-1">{status.stats.grabaciones || 0}</div>
+          </div>
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+            <div className="text-[9px] font-black uppercase tracking-widest text-gray-400">Matches MP3</div>
+            <div className="text-xl font-black text-white mt-1">{status.stats.matches || 0}</div>
+          </div>
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+            <div className="text-[9px] font-black uppercase tracking-widest text-blue-400">Transcritas GPU</div>
+            <div className="text-xl font-black text-emerald-400 mt-1">{status.stats.transcripciones || 0}</div>
+          </div>
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+            <div className="text-[9px] font-black uppercase tracking-widest text-purple-400">Auditadas IA</div>
+            <div className="text-xl font-black text-white mt-1">{status.stats.analizadas || 0}</div>
+          </div>
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+            <div className="text-[9px] font-black uppercase tracking-widest text-emerald-400">Calidad Prom.</div>
+            <div className="text-xl font-black text-emerald-400 mt-1">{status.stats.calidad_promedio || '0%'}</div>
+          </div>
+        </div>
+
+        {/* BANNER INFORMATIVO INFERIOR ESTILO TARJETA RESUMEN PREVIEW_FIN */}
+        <div className="mt-6 p-5 rounded-2xl border border-emerald-500/30 bg-[#0B0F19]/90 flex flex-col sm:flex-row justify-between items-center gap-4">
+          <div>
+            <span className="text-[9px] font-black uppercase tracking-widest text-gray-400 block">DURACIÓN DEL LOTE</span>
+            <span className="text-2xl font-black text-white">{formatDuracion(segundosTranscurridos)}</span>
+          </div>
+          <div className="text-center sm:text-right">
+            <span className="text-[9px] font-black uppercase tracking-widest text-gray-400 block">VOLUMEN REGISTRAL EN PROCESO</span>
+            <span className="text-2xl sm:text-3xl font-black text-emerald-400 tracking-tight">
+              {status.stats.matches || status.stats.gestiones || 0} LLAMADAS
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* TERMINAL DE LOGS EN TIEMPO REAL */}
+      <div className="bg-[#111827] border border-gray-800 rounded-3xl lg:rounded-[2.5rem] p-6 sm:p-8 shadow-2xl">
+        <div className="flex justify-between items-center mb-4">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-black uppercase tracking-widest text-gray-300">Terminal de Telemetría en Vivo</span>
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          </div>
+          <button
+            onClick={() => setStatus(prev => ({ ...prev, logs: [] }))}
+            className="text-[10px] font-black uppercase text-gray-500 hover:text-gray-300 transition-colors"
+          >
+            Limpiar Pantalla
+          </button>
+        </div>
+
+        <div 
+          ref={logTerminalRef}
+          className="bg-[#070A11] border border-gray-900 rounded-2xl p-5 h-64 overflow-y-auto font-mono text-[11px] leading-relaxed text-gray-300 custom-scrollbar shadow-inner"
+        >
+          {status.logs.length === 0 ? (
+            <div className="text-gray-600">Esperando inicio de tareas... Selecciona las fechas y haz clic en Iniciar.</div>
+          ) : (
+            status.logs.map((line, idx) => {
+              const isError = line.includes('[ERROR]') || line.includes('[STDERR]');
+              const isOk = line.includes('[OK]') || line.includes('exitosamente') || line.includes('completado');
+              return (
+                <div 
+                  key={idx} 
+                  className={`py-0.5 ${isError ? 'text-red-400 font-bold' : isOk ? 'text-emerald-400 font-bold' : 'text-gray-300'}`}
+                >
+                  {line}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* FOOTER CORPORATIVO DE SEGURIDAD ESTILO TOK3M */}
+      <div className="text-center pt-2 pb-6 space-y-1">
+        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-500">
+          TOK3M SECURITY PROTOCOL V3.0
+        </p>
+        <p className="text-[9px] font-semibold tracking-widest text-gray-600">
+          © 2026 INVERCARD COBRANZAS · TODOS LOS DERECHOS RESERVADOS
+        </p>
+      </div>
+    </div>
+  );
+};
+
+export default Pipeline;

@@ -75,7 +75,7 @@ const ExcelFilter = ({ label, options, selected, onToggle, onClear }) => {
                 </label>
               ))
             ) : (
-              <div className="px-4 py-6 text-center text-gray-500 text-[10px] font-bold uppercase italic">
+              <div className="px-4 py-6 text-center text-gray-500 text-[10px] font-bold uppercase">
                 No se encontraron resultados
               </div>
             )}

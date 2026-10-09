@@ -75,7 +75,7 @@ const Resumen = ({ graficos }) => {
       <div className="bg-[#111827] p-5 md:p-10 rounded-[1.5rem] md:rounded-[2.5rem] border border-gray-800 shadow-xl relative overflow-hidden">
         <div className="flex flex-col md:flex-row justify-between items-start mb-6 md:mb-8 gap-4">
           <div>
-            <h3 className="text-lg md:text-2xl font-black text-blue-400 uppercase italic tracking-tighter leading-none">
+            <h3 className="text-lg md:text-2xl font-black text-blue-400 uppercase tracking-tighter leading-none">
               Carga de Trabajo Diaria
             </h3>
             <p className="text-[10px] text-gray-500 font-bold uppercase tracking-widest mt-1">Histórico de gestiones</p>
@@ -127,7 +127,7 @@ const Resumen = ({ graficos }) => {
         
         {/* RANKING EJECUTIVOS (SCROLLABLE) */}
         <div className="bg-[#111827] p-5 md:p-10 rounded-[1.5rem] md:rounded-[2.5rem] border border-gray-800 flex flex-col shadow-xl overflow-hidden h-[500px] md:h-[800px]">
-          <h3 className="text-lg md:text-2xl font-black text-emerald-400 mb-6 md:mb-8 uppercase italic tracking-tighter">
+          <h3 className="text-lg md:text-2xl font-black text-emerald-400 mb-6 md:mb-8 uppercase tracking-tighter">
             Ranking Ejecutivos
           </h3>
           <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
@@ -160,7 +160,7 @@ const Resumen = ({ graficos }) => {
           
           {/* DISTRIBUCIÓN CONTACTO (PIE CHART) */}
           <div className="bg-[#111827] p-5 md:p-8 rounded-[1.5rem] md:rounded-[2.5rem] border border-gray-800 h-[380px] md:flex-1 shadow-xl flex flex-col relative overflow-hidden">
-            <h3 className="text-lg md:text-xl font-black text-blue-400 mb-2 uppercase italic tracking-tighter">
+            <h3 className="text-lg md:text-xl font-black text-blue-400 mb-2 uppercase tracking-tighter">
               Distribución Contacto
             </h3>
             <div className="flex-1">
@@ -200,7 +200,7 @@ const Resumen = ({ graficos }) => {
 
           {/* GESTIONES POR EMPRESA (BAR CHART) */}
           <div className="bg-[#111827] p-5 md:p-8 rounded-[1.5rem] md:rounded-[2.5rem] border border-gray-800 h-[380px] md:flex-1 shadow-xl flex flex-col overflow-hidden">
-            <h3 className="text-lg md:text-xl font-black text-purple-400 mb-4 uppercase italic tracking-tighter">
+            <h3 className="text-lg md:text-xl font-black text-purple-400 mb-4 uppercase tracking-tighter">
               Gestiones por Empresa
             </h3>
             <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">

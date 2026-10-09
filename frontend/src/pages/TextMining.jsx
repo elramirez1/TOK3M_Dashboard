@@ -120,7 +120,7 @@ const TextMining = ({ data = [], isFetching }) => {
       <div className="bg-[#111827] border border-gray-800 p-5 md:p-6 rounded-[1.5rem] md:rounded-[2.5rem] shadow-2xl">
         <div className="flex flex-col md:flex-row items-center gap-6">
           <div className="flex-1 w-full">
-            <h3 className="text-[10px] font-black text-blue-500 uppercase tracking-[0.4em] mb-2 italic">Auditoría de Palabra</h3>
+            <h3 className="text-[10px] font-black text-blue-500 uppercase tracking-[0.4em] mb-2">Auditoría de Palabra</h3>
             <input
               type="text"
               placeholder="Buscar palabra..."
@@ -144,7 +144,7 @@ const TextMining = ({ data = [], isFetching }) => {
                   <p className="text-[8px] text-gray-500 font-black uppercase mt-1">Menciones</p>
                 </div>
                 <div className="text-center">
-                  <p className="text-2xl md:text-3xl font-black text-white italic leading-none">#{auditResult.rank}</p>
+                  <p className="text-2xl md:text-3xl font-black text-white leading-none">#{auditResult.rank}</p>
                   <p className="text-[8px] text-gray-500 font-black uppercase mt-1">Ranking</p>
                 </div>
               </>
@@ -165,14 +165,14 @@ const TextMining = ({ data = [], isFetching }) => {
 
       {/* 2. NUBE DE PALABRAS */}
       <div className="bg-[#111827] border border-gray-800 p-5 md:p-8 rounded-[1.5rem] md:rounded-[2.5rem] shadow-2xl overflow-hidden">
-        <h3 className="text-[12px] md:text-[14px] font-black uppercase tracking-[0.4em] text-blue-500 italic mb-6">Conceptual Word Cloud</h3>
+        <h3 className="text-[12px] md:text-[14px] font-black uppercase tracking-[0.4em] text-blue-500 mb-6">Conceptual Word Cloud</h3>
         <div className="bg-[#0B0F19]/50 rounded-[1.2rem] md:rounded-[2.5rem] border border-gray-800/50 min-h-[350px] md:min-h-[500px] flex items-center justify-center overflow-hidden">
           {data && data.length > 0 ? (
             <svg ref={svgRef} className="w-full h-full max-w-full block"></svg>
           ) : (
             <div className="flex flex-col items-center opacity-30">
               <span className="text-4xl mb-2">☁️</span>
-              <p className="text-gray-500 text-[10px] font-black uppercase italic">Sin datos</p>
+              <p className="text-gray-500 text-[10px] font-black uppercase">Sin datos</p>
             </div>
           )}
         </div>

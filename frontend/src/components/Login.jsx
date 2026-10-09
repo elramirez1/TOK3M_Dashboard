@@ -41,7 +41,7 @@ const Login = ({ onLogin }) => {
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#0B0F19] p-6">
       <div className="w-full max-w-md bg-[#111827] p-10 rounded-[2.5rem] border border-gray-800 shadow-2xl">
-        <h2 className="text-3xl font-black text-white mb-2 text-center uppercase italic">TOK3M</h2>
+        <h2 className="text-3xl font-black text-white mb-2 text-center uppercase">TOK3M</h2>
         <p className="text-gray-500 text-center text-xs mb-8 uppercase tracking-widest">Panel de Control de Calidad</p>
         
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -70,7 +70,7 @@ const Login = ({ onLogin }) => {
           {error && <p className="text-red-500 text-xs font-bold text-center bg-red-500/10 py-2 rounded-lg">{error}</p>}
           <button 
             type="submit" 
-            className="w-full bg-blue-600 hover:bg-blue-500 text-white font-black py-4 rounded-2xl transition-all uppercase italic tracking-widest shadow-lg shadow-blue-500/20 active:scale-95"
+            className="w-full bg-blue-600 hover:bg-blue-500 text-white font-black py-4 rounded-2xl transition-all uppercase tracking-widest shadow-lg shadow-blue-500/20 active:scale-95"
           >
             Ingresar
           </button>

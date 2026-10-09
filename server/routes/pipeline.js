@@ -1,0 +1,130 @@
+const express = require('express');
+const { spawn } = require('child_process');
+const path = require('path');
+const router = express.Router();
+
+let pipelineState = {
+    isRunning: false,
+    currentStage: 'inactivo',
+    progress: 0,
+    logs: [],
+    stats: {},
+    error: null,
+    startedAt: null
+};
+let activeProcess = null;
+
+router.get('/status', (req, res) => {
+    res.json(pipelineState);
+});
+
+router.post('/start', (req, res) => {
+    if (pipelineState.isRunning) {
+        return res.status(400).json({ error: 'Ya hay un proceso del pipeline en ejecución.' });
+    }
+
+    const { fechaInicio, fechaFin, etapas } = req.body;
+    if (!fechaInicio || !fechaFin) {
+        return res.status(400).json({ error: 'Debes especificar fecha de inicio y término.' });
+    }
+
+    const fInicio = fechaInicio.replace(/-/g, '');
+    const fFin = fechaFin.replace(/-/g, '');
+    const etapasArg = Array.isArray(etapas) && etapas.length > 0 ? etapas.join(',') : 'all';
+
+    const scriptPath = path.resolve(__dirname, '..', '..', 'pipeline', 'runner.py');
+    const pythonExe = 'C:\\Python\\python.exe'; // o 'python'
+
+    pipelineState = {
+        isRunning: true,
+        currentStage: 'iniciando',
+        progress: 0,
+        logs: [`[${new Date().toLocaleTimeString()}] Inicializando pipeline para rango ${fInicio} - ${fFin}...`],
+        stats: {},
+        error: null,
+        startedAt: new Date().toISOString()
+    };
+
+    const args = [scriptPath, '--inicio', fInicio, '--fin', fFin, '--etapas', etapasArg];
+    
+    try {
+        activeProcess = spawn(pythonExe, args, {
+            cwd: path.dirname(scriptPath),
+            env: { ...process.env, PYTHONUNBUFFERED: '1' }
+        });
+    } catch (err) {
+        pipelineState.isRunning = false;
+        pipelineState.error = err.message;
+        return res.status(500).json({ error: 'Error al iniciar Python: ' + err.message });
+    }
+
+    activeProcess.stdout.on('data', (data) => {
+        const lines = data.toString('utf-8').split('\n');
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+                const event = JSON.parse(trimmed);
+                if (event.porcentaje !== undefined && event.porcentaje !== null) {
+                    pipelineState.progress = event.porcentaje;
+                }
+                if (event.etapa) {
+                    pipelineState.currentStage = event.etapa;
+                }
+                if (event.stats && Object.keys(event.stats).length > 0) {
+                    pipelineState.stats = { ...pipelineState.stats, ...event.stats };
+                }
+                if (event.mensaje) {
+                    pipelineState.logs.push(`[${event.timestamp || new Date().toLocaleTimeString()}] ${event.mensaje}`);
+                    if (pipelineState.logs.length > 500) {
+                        pipelineState.logs.shift(); // Evitar desborde de memoria
+                    }
+                }
+            } catch (e) {
+                // Si no es JSON puro, agregar como log de texto
+                pipelineState.logs.push(`[${new Date().toLocaleTimeString()}] ${trimmed}`);
+            }
+        }
+    });
+
+    activeProcess.stderr.on('data', (data) => {
+        const text = data.toString('utf-8').trim();
+        if (text) {
+            pipelineState.logs.push(`[STDERR] ${text}`);
+        }
+    });
+
+    activeProcess.on('close', (code) => {
+        pipelineState.isRunning = false;
+        activeProcess = null;
+        if (code === 0) {
+            pipelineState.currentStage = 'completado';
+            pipelineState.progress = 100;
+            pipelineState.logs.push(`[${new Date().toLocaleTimeString()}] Pipeline finalizado exitosamente.`);
+        } else {
+            pipelineState.currentStage = 'error';
+            pipelineState.error = `Proceso terminado con código de salida ${code}`;
+            pipelineState.logs.push(`[ERROR] El proceso terminó con error (código ${code}).`);
+        }
+    });
+
+    res.json({ message: 'Pipeline iniciado con éxito', params: { fInicio, fFin, etapasArg } });
+});
+
+router.post('/stop', (req, res) => {
+    if (activeProcess && pipelineState.isRunning) {
+        try {
+            activeProcess.kill('SIGTERM');
+        } catch (e) {
+            // ignore
+        }
+        pipelineState.isRunning = false;
+        pipelineState.currentStage = 'cancelado';
+        pipelineState.logs.push(`[${new Date().toLocaleTimeString()}] Proceso cancelado por el usuario.`);
+        activeProcess = null;
+        return res.json({ message: 'Pipeline detenido' });
+    }
+    res.json({ message: 'No había ningún pipeline en ejecución' });
+});
+
+module.exports = router;

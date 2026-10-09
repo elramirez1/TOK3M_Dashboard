@@ -7,7 +7,9 @@ const cors = require('cors');
 
 const app = express();
 
-// --- CONFIGURACIÓN DE CONEXIÓN (Mantenemos la de Railway que ya funciona) ---
+const sqliteAdapter = require('./sqliteAdapter');
+
+// --- CONFIGURACIÓN DE CONEXIÓN ---
 const pool = new Pool({ 
     connectionString: 'postgresql://postgres:nSZObCCpVqAnEDphEuZDORPeMyrFziwF@postgres.railway.internal:5432/railway',
     ssl: false, 
@@ -15,19 +17,59 @@ const pool = new Pool({
     idleTimeoutMillis: 30000
 });
 
+const RAILWAY_API = process.env.RAILWAY_API || 'https://considerate-charm-production-d8f6.up.railway.app/api';
+let dbConectada = false;
+
 // Verificación de conexión
 pool.connect((err, client, release) => {
     if (err) {
-        console.error('❌ ERROR DE CONEXIÓN INTERNA:', err.message);
+        if (sqliteAdapter.isAvailable()) {
+            console.log('📦 Sin conexión directa a Postgres interno. Usando base de datos local SQLite.');
+            app.set('pool', sqliteAdapter);
+            dbConectada = true;
+        } else {
+            console.log('⚠️ Sin conexión Postgres ni SQLite local. Usando puente a Railway.');
+            dbConectada = false;
+        }
     } else {
-        console.log('✅ CONEXIÓN EXITOSA A BASE DE DATOS INTERNA');
+        console.log('✅ CONEXIÓN EXITOSA A BASE DE DATOS INTERNA POSTGRES');
+        dbConectada = true;
+        app.set('pool', pool);
         release();
     }
 });
 
-app.set('pool', pool);
+// Configurar pool por defecto
+if (sqliteAdapter.isAvailable()) {
+    app.set('pool', sqliteAdapter);
+    dbConectada = true;
+} else {
+    app.set('pool', pool);
+}
+
 app.use(cors());
 app.use(express.json());
+
+// --- PUENTE PARA DESARROLLO LOCAL (Solo si no hay DB local ni Postgres) ---
+app.use('/api', async (req, res, next) => {
+    if (req.path.startsWith('/auth/') || req.path.startsWith('/pipeline')) return next();
+    if (!dbConectada && (!sqliteAdapter || !sqliteAdapter.ready) && !process.env.RAILWAY_ENVIRONMENT) {
+        try {
+            const queryStr = req.url.includes('?') ? '?' + req.url.split('?')[1] : '';
+            const targetUrl = `${RAILWAY_API}${req.path}${queryStr}`;
+            const response = await fetch(targetUrl, {
+                method: req.method,
+                headers: { 'Content-Type': 'application/json' },
+                body: ['POST', 'PUT'].includes(req.method) ? JSON.stringify(req.body) : undefined
+            });
+            const data = await response.json();
+            return res.status(response.status).json(data);
+        } catch (e) {
+            console.error('Error puenteando a Railway:', e.message);
+        }
+    }
+    next();
+});
 
 // ==========================================
 // --- REINTEGRACIÓN: AUTENTICACIÓN ---
@@ -48,6 +90,7 @@ app.post('/api/auth/login', (req, res) => {
 // --- ENDPOINT: HEATMAP ---
 app.get('/api/heatmap', async (req, res) => {
     try {
+        const poolToUse = req.app.get('pool');
         const query = `
             SELECT 
                 TO_CHAR(TO_DATE(NULLIF(ymd, 0)::text, 'YYYYMMDD'), 'YYYY-MM-DD') as fecha,
@@ -57,10 +100,10 @@ app.get('/api/heatmap', async (req, res) => {
             GROUP BY ymd
             ORDER BY ymd ASC
         `;
-        const result = await pool.query(query);
+        const result = await poolToUse.query(query);
         const heatmapData = {};
         result.rows.forEach(row => { 
-            if (row.fecha) heatmapData[row.fecha] = row.total; 
+            if (row.fecha) heatmapData[row.fecha] = Number(row.total); 
         });
         res.json(heatmapData);
     } catch (e) { 
@@ -72,6 +115,7 @@ app.get('/api/heatmap', async (req, res) => {
 // --- ENDPOINT: STATS (KPIS) ---
 app.get('/api/stats', async (req, res) => {
     try {
+        const poolToUse = req.app.get('pool');
         const { inicio, fin } = req.query;
         let w = '';
         if (inicio && fin) {
@@ -92,8 +136,8 @@ app.get('/api/stats', async (req, res) => {
             ${w}
         `;
 
-        const result = await pool.query(queryMaestra);
-        const data = result.rows[0];
+        const result = await poolToUse.query(queryMaestra);
+        const data = result.rows[0] || {};
 
         res.json({ 
             total_llamadas: Number(data.t || 0), 
@@ -118,6 +162,7 @@ app.use('/api/emocion', require('./routes/emocion'));
 app.use('/api/ppm', require('./routes/ppm'));
 app.use('/api/textmining', require('./routes/textmining'));
 app.use('/api/cubo', require('./routes/cubo'));
+app.use('/api/pipeline', require('./routes/pipeline'));
 
 // --- INICIO DEL SERVIDOR ---
 const PORT = process.env.PORT || 8000;
