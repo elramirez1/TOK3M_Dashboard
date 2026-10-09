@@ -76,6 +76,34 @@ const Pipeline = () => {
     };
   }, [status.isRunning, status.startedAt]);
 
+  // Estado de ratio permanente de transcripción vs duración de audio (RTF)
+  const [eficienciaAudio, setEficienciaAudio] = useState({
+    disponible: false,
+    ratio: 0,
+    ratio_porcentaje: '--',
+    factor_aceleracion: '--',
+    duracion_audio_formato: '--',
+    tiempo_transcripcion_formato: '--',
+    total_llamadas: 0
+  });
+
+  const fetchEficiencia = async () => {
+    try {
+      const res = await api.get('/pipeline/eficiencia', {
+        params: { fechaInicio, fechaFin }
+      });
+      if (res.data) {
+        setEficienciaAudio(res.data);
+      }
+    } catch (e) {
+      console.warn("Error consultando ratio de eficiencia:", e);
+    }
+  };
+
+  useEffect(() => {
+    fetchEficiencia();
+  }, [fechaInicio, fechaFin]);
+
   // Polling del estado del pipeline
   useEffect(() => {
     const fetchStatus = async () => {
@@ -91,6 +119,33 @@ const Pipeline = () => {
     const interval = setInterval(fetchStatus, status.isRunning ? 1500 : 4000);
     return () => clearInterval(interval);
   }, [status.isRunning]);
+
+  useEffect(() => {
+    if (!status.isRunning) {
+      fetchEficiencia();
+    }
+  }, [status.isRunning]);
+
+  // Métricas unificadas de eficiencia (en vivo si el pipeline corre o desde SQLite)
+  const metricasEficiencia = useMemo(() => {
+    if (status.isRunning && status.stats?.eficiencia_audio) {
+      const live = status.stats.eficiencia_audio;
+      return {
+        disponible: true,
+        ratio: live.ratio || 0,
+        ratio_porcentaje: live.ratio_porcentaje || '--',
+        factor_aceleracion: live.factor_aceleracion || '--',
+        duracion_audio_formato: formatDuracion(Math.round(live.total_segundos_audio || 0)),
+        tiempo_transcripcion_formato: formatDuracion(Math.round(live.total_segundos_transcripcion || 0)),
+        total_llamadas: status.stats.transcripciones || 0,
+        enVivo: true
+      };
+    }
+    return {
+      ...eficienciaAudio,
+      enVivo: false
+    };
+  }, [status.isRunning, status.stats?.eficiencia_audio, eficienciaAudio]);
 
   // Cálculo de Métricas de Rendimiento en Tiempo Real a partir de logs y stats
   const metricasRendimiento = useMemo(() => {
@@ -583,8 +638,8 @@ const Pipeline = () => {
         </div>
       </div>
 
-      {/* PANEL DE MÉTRICAS Y VELOCIDAD DE TIEMPO REAL */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+      {/* PANEL DE MÉTRICAS Y VELOCIDAD DE TIEMPO REAL CON RATIO RTF PERMANENTE */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5">
         {/* KPI 1: TIEMPO TOTAL PIPELINE */}
         <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
@@ -659,7 +714,39 @@ const Pipeline = () => {
           </div>
         </div>
 
-        {/* KPI 4: TIEMPO RESTANTE (ETA) */}
+        {/* KPI 4: RATIO TRANSCRIPCIÓN / AUDIO (OBSERVACIÓN PERMANENTE) */}
+        <div className="bg-[#111827] border border-cyan-500/30 hover:border-cyan-400/60 transition-all rounded-3xl p-6 shadow-xl shadow-cyan-500/5 relative overflow-hidden flex flex-col justify-between">
+          <div className="flex justify-between items-start">
+            <div className="min-w-0 flex-1 pr-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[9px] font-black uppercase tracking-wider text-cyan-400 block truncate">
+                  Ratio Transcripción / Audio
+                </span>
+                <span className="text-[8px] bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 rounded font-mono font-bold">
+                  RTF
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-baseline gap-1.5 overflow-hidden">
+                <span className="text-2xl sm:text-3xl font-black text-cyan-300 font-mono tracking-tight truncate">
+                  {metricasEficiencia.ratio_porcentaje !== '--' ? metricasEficiencia.ratio_porcentaje : '--'}
+                </span>
+                {metricasEficiencia.factor_aceleracion !== '--' && (
+                  <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-tight whitespace-nowrap bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                    ⚡ {metricasEficiencia.factor_aceleracion}
+                  </span>
+                )}
+              </div>
+            </div>
+            <span className="text-2xl p-2.5 bg-cyan-500/10 rounded-2xl shrink-0">🎙️</span>
+          </div>
+          <div className="text-[10px] text-gray-400 mt-3 font-bold truncate">
+            {metricasEficiencia.disponible
+              ? `${metricasEficiencia.tiempo_transcripcion_formato} IA / ${metricasEficiencia.duracion_audio_formato} audio`
+              : 'Métrica permanente de base de datos'}
+          </div>
+        </div>
+
+        {/* KPI 5: TIEMPO RESTANTE (ETA) */}
         <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div className="min-w-0 flex-1 pr-2">
@@ -810,6 +897,18 @@ const Pipeline = () => {
                       </div>
                     </div>
                   )}
+
+                  {/* INSIGNIA PERMANENTE DE EFICIENCIA RTF PARA ETAPA 4 TRANSCRIPCIÓN */}
+                  {etapa.id === 'transcripcion' && metricasEficiencia.disponible && (
+                    <div className="pt-2 border-t border-cyan-500/20 flex flex-wrap items-center justify-between text-[10px] font-mono gap-1">
+                      <span className="text-gray-400 flex items-center gap-1">
+                        <span>🧠</span> Ratio Transcripción/Audio:
+                      </span>
+                      <span className="text-cyan-300 font-bold bg-cyan-500/15 px-2 py-0.5 rounded border border-cyan-500/30">
+                        {metricasEficiencia.ratio_porcentaje} ({metricasEficiencia.factor_aceleracion} real)
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -861,12 +960,19 @@ const Pipeline = () => {
               <span className="text-gray-300 flex items-center gap-1.5">
                 ⏱️ Tiempo de esta etapa: <strong className="text-white bg-black/40 px-2 py-0.5 rounded border border-gray-700">{metricasEtapas[status.currentStage].duracionTexto}</strong>
               </span>
-              <span className="text-[#00FF88] font-bold bg-emerald-500/20 px-2.5 py-0.5 rounded-lg border border-emerald-500/30 flex items-center gap-1">
-                ⚡ {metricasEtapas[status.currentStage].tiempoUnitario}
-                {metricasEtapas[status.currentStage].tasa && metricasEtapas[status.currentStage].tasa !== '--' && (
-                  <span className="text-gray-400 font-normal">({metricasEtapas[status.currentStage].tasa})</span>
+              <div className="flex items-center gap-2">
+                {status.currentStage === 'transcripcion' && metricasEficiencia.disponible && (
+                  <span className="text-cyan-300 font-bold bg-cyan-500/20 px-2.5 py-0.5 rounded-lg border border-cyan-500/30 flex items-center gap-1">
+                    🧠 RTF: {metricasEficiencia.ratio_porcentaje} ({metricasEficiencia.factor_aceleracion})
+                  </span>
                 )}
-              </span>
+                <span className="text-[#00FF88] font-bold bg-emerald-500/20 px-2.5 py-0.5 rounded-lg border border-emerald-500/30 flex items-center gap-1">
+                  ⚡ {metricasEtapas[status.currentStage].tiempoUnitario}
+                  {metricasEtapas[status.currentStage].tasa && metricasEtapas[status.currentStage].tasa !== '--' && (
+                    <span className="text-gray-400 font-normal">({metricasEtapas[status.currentStage].tasa})</span>
+                  )}
+                </span>
+              </div>
             </div>
           )}
         </div>

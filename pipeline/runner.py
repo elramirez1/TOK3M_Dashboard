@@ -516,6 +516,8 @@ def etapa_transcripcion(stats):
     insertados = 0
     total_archivos = len(archivos)
     tiempos_recientes = []
+    total_segundos_audio_acum = 0.0
+    total_segundos_trans_acum = 0.0
 
     for idx, f in enumerate(archivos, 1):
         ruta = os.path.join(AUDIO_DEST_DIR, f)
@@ -547,6 +549,9 @@ def etapa_transcripcion(stats):
                     segundos = len(AudioSegment.from_file(ruta)) / 1000.0
                 except Exception:
                     segundos = 1.0
+
+            total_segundos_audio_acum += segundos
+            total_segundos_trans_acum += t_total
 
             duracion_str = f"{int(segundos//3600):02}:{int((segundos%3600)//60):02}:{int(segundos%60):02}"
             tiempo_trans = f"{int(t_total//3600):02}:{int((t_total%3600)//60):02}:{int(t_total%60):02}"
@@ -583,15 +588,30 @@ def etapa_transcripcion(stats):
                 t_transcurrido = time.perf_counter() - t0_etapa
                 u_trans = t_transcurrido / max(1, insertados)
                 stats["transcripciones"] = insertados
+                
+                # Ratio RTF (Tiempo Transcripción / Duración Audio)
+                rtf_live = total_segundos_trans_acum / max(0.001, total_segundos_audio_acum)
+                speedup_live = total_segundos_audio_acum / max(0.001, total_segundos_trans_acum)
+                
+                stats["eficiencia_audio"] = {
+                    "total_segundos_audio": round(total_segundos_audio_acum, 1),
+                    "total_segundos_transcripcion": round(total_segundos_trans_acum, 1),
+                    "ratio": round(rtf_live, 4),
+                    "ratio_porcentaje": f"{rtf_live * 100:.2f}%",
+                    "factor_aceleracion": f"{speedup_live:.2f}x"
+                }
+                
                 stats.setdefault("tiempos", {})["transcripcion"] = {
                     "duracion_seg": round(t_transcurrido, 2),
                     "registros": insertados,
                     "unitario_seg": round(u_trans, 2),
-                    "tasa": f"{(insertados/max(0.001, t_transcurrido))*60:.1f} llam/min"
+                    "tasa": f"{(insertados/max(0.001, t_transcurrido))*60:.1f} llam/min",
+                    "rtf_ratio": f"{rtf_live * 100:.2f}%",
+                    "rtf_speedup": f"{speedup_live:.1f}x"
                 }
                 pct_trans = 55 + int((idx / total_archivos) * 20)
                 prom_t = sum(tiempos_recientes) / len(tiempos_recientes)
-                emitir("log", f"Transcritas {idx}/{total_archivos} llamadas con Whisper ({t_total:.1f}s | prom: {prom_t:.2f}s | rit: {u_trans:.2f}s/llam)...")
+                emitir("log", f"Transcritas {idx}/{total_archivos} llamadas con Whisper ({t_total:.1f}s | prom: {prom_t:.2f}s | RTF: {rtf_live*100:.2f}% [{speedup_live:.1f}x])...")
                 emitir("progreso", f"Transcribiendo ({idx}/{total_archivos})...", porcentaje=pct_trans, etapa="transcripcion", stats=stats)
         except Exception as e:
             emitir("log", f"Error transcribiendo {f}: {e}")
@@ -600,14 +620,27 @@ def etapa_transcripcion(stats):
     conn.close()
     t_total_trans = time.perf_counter() - t0_etapa
     u_final = t_total_trans / max(1, insertados)
+    rtf_final = total_segundos_trans_acum / max(0.001, total_segundos_audio_acum)
+    speedup_final = total_segundos_audio_acum / max(0.001, total_segundos_trans_acum)
+    
     stats["transcripciones"] = insertados
+    stats["eficiencia_audio"] = {
+        "total_segundos_audio": round(total_segundos_audio_acum, 1),
+        "total_segundos_transcripcion": round(total_segundos_trans_acum, 1),
+        "ratio": round(rtf_final, 4),
+        "ratio_porcentaje": f"{rtf_final * 100:.2f}%",
+        "factor_aceleracion": f"{speedup_final:.2f}x"
+    }
     stats.setdefault("tiempos", {})["transcripcion"] = {
         "duracion_seg": round(t_total_trans, 2),
         "registros": insertados,
         "unitario_seg": round(u_final, 2),
-        "tasa": f"{(insertados/max(0.001, t_total_trans))*60:.1f} llam/min"
+        "tasa": f"{(insertados/max(0.001, t_total_trans))*60:.1f} llam/min",
+        "rtf_ratio": f"{rtf_final * 100:.2f}%",
+        "rtf_speedup": f"{speedup_final:.1f}x"
     }
     emitir("log", f"⏱️ Etapa Transcripción finalizada en {t_total_trans:.1f}s ({u_final:.2f}s por llamada | {(insertados/max(0.001, t_total_trans))*60:.1f} llam/min).")
+    emitir("log", f"⚡ Eficiencia RTF Whisper: {total_segundos_audio_acum/3600:.2f}h audio procesadas en {total_segundos_trans_acum/3600:.2f}h cómputo (Ratio Transcripción/Duración: {rtf_final*100:.2f}% | Aceleración: {speedup_final:.2f}x tiempo real).")
     emitir("log", f"Total transcripciones guardadas: {insertados}")
     emitir("progreso", f"Transcripción finalizada ({insertados} llamadas)", porcentaje=75, etapa="transcripcion", stats=stats)
     return insertados

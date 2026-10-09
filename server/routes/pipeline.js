@@ -15,8 +15,101 @@ let pipelineState = {
 };
 let activeProcess = null;
 
+const sqlite3 = require('sqlite3').verbose();
+const DB_PATH = 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
+
 router.get('/status', (req, res) => {
     res.json(pipelineState);
+});
+
+router.get('/eficiencia', (req, res) => {
+    // Si el pipeline está corriendo y ya tiene estadísticas en vivo
+    if (pipelineState.isRunning && pipelineState.stats && pipelineState.stats.eficiencia_audio) {
+        return res.json({
+            origen: 'vivo',
+            disponible: true,
+            ...pipelineState.stats.eficiencia_audio
+        });
+    }
+
+    const { fechaInicio, fechaFin } = req.query;
+
+    const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY, (err) => {
+        if (err) {
+            return res.status(500).json({ error: 'Error abriendo SQLite: ' + err.message });
+        }
+
+        let query = `
+            SELECT 
+                COUNT(*) as total_llamadas,
+                SUM(DUR) as total_segundos_audio,
+                SUM(
+                    CAST(SUBSTR([TIEMPO TRANSCRIPCION], 1, 2) AS INTEGER) * 3600 +
+                    CAST(SUBSTR([TIEMPO TRANSCRIPCION], 4, 2) AS INTEGER) * 60 +
+                    CAST(SUBSTR([TIEMPO TRANSCRIPCION], 7, 2) AS INTEGER)
+                ) as total_segundos_transcripcion,
+                MAX(YMD) as ultima_fecha
+            FROM TRANSCRIPCION_PROCESADA
+            WHERE [TIEMPO TRANSCRIPCION] IS NOT NULL AND DUR > 0
+        `;
+        const params = [];
+        if (fechaInicio && fechaFin) {
+            const f1 = parseInt(fechaInicio.replace(/-/g, ''), 10);
+            const f2 = parseInt(fechaFin.replace(/-/g, ''), 10);
+            query += ' AND YMD BETWEEN ? AND ?';
+            params.push(f1, f2);
+        } else if (fechaInicio) {
+            const f1 = parseInt(fechaInicio.replace(/-/g, ''), 10);
+            query += ' AND YMD = ?';
+            params.push(f1);
+        }
+
+        db.get(query, params, (err, row) => {
+            db.close();
+            if (err) {
+                return res.status(500).json({ error: err.message });
+            }
+
+            if (!row || !row.total_llamadas || !row.total_segundos_audio) {
+                return res.json({
+                    origen: 'bd',
+                    disponible: false,
+                    total_llamadas: 0,
+                    ratio: 0,
+                    ratio_porcentaje: '0.00%',
+                    factor_aceleracion: '--'
+                });
+            }
+
+            const segAudio = row.total_segundos_audio || 0;
+            const segTrans = row.total_segundos_transcripcion || 0;
+            const ratio = segAudio > 0 ? (segTrans / segAudio) : 0;
+            const speedup = segTrans > 0 ? (segAudio / segTrans) : 0;
+
+            const formatSeg = (totalSeg) => {
+                const h = Math.floor(totalSeg / 3600);
+                const m = Math.floor((totalSeg % 3600) / 60);
+                const s = Math.floor(totalSeg % 60);
+                if (h > 0) return `${h}h ${m}m ${s}s`;
+                if (m > 0) return `${m}m ${s}s`;
+                return `${s}s`;
+            };
+
+            res.json({
+                origen: 'bd',
+                disponible: true,
+                ultima_fecha: row.ultima_fecha,
+                total_llamadas: row.total_llamadas,
+                total_segundos_audio: segAudio,
+                total_segundos_transcripcion: segTrans,
+                duracion_audio_formato: formatSeg(segAudio),
+                tiempo_transcripcion_formato: formatSeg(segTrans),
+                ratio: parseFloat(ratio.toFixed(4)),
+                ratio_porcentaje: `${(ratio * 100).toFixed(2)}%`,
+                factor_aceleracion: `${speedup.toFixed(2)}x`
+            });
+        });
+    });
 });
 
 router.post('/start', (req, res) => {
