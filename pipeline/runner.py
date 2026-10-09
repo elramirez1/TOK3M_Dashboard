@@ -297,8 +297,7 @@ def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
       ON GESTION.FECHA_GESTION = GRABACIONES.FECHA_GESTION
       AND GESTION.TELEFONO = GRABACIONES.TELEFONO
     WHERE GESTION.COD_TIPO_CONTACTO IN ('CP', 'CD', 'CI')
-      AND GESTION.FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd}
-    LIMIT 3000;
+      AND GESTION.FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd};
     """
 
     conn = sqlite3.connect(DB_PATH)
