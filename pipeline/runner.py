@@ -996,7 +996,8 @@ def main():
             etapa_descargar_grabaciones(fechas, stats)
 
         # Indexación automática de las grabaciones en SQLite
-        indexar_grabaciones_en_bd(fechas)
+        if "descarga" in etapas_sel or "match" in etapas_sel:
+            indexar_grabaciones_en_bd(fechas)
 
         if "match" in etapas_sel:
             etapa_match_grabaciones(inicio, fin, stats)
