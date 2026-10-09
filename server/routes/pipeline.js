@@ -1,18 +1,44 @@
 const express = require('express');
 const { spawn } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 const router = express.Router();
 
-let pipelineState = {
-    isRunning: false,
-    version: '2.0.0-ULTRA',
-    currentStage: 'inactivo',
-    progress: 0,
-    logs: [],
-    stats: {},
-    error: null,
-    startedAt: null
-};
+const STATE_FILE = path.resolve(__dirname, '..', 'pipeline_state.json');
+
+function loadState() {
+    try {
+        if (fs.existsSync(STATE_FILE)) {
+            const data = JSON.parse(fs.readFileSync(STATE_FILE, 'utf-8'));
+            return {
+                ...data,
+                isRunning: false // Al iniciar node, no hay proceso python activo inicialmente
+            };
+        }
+    } catch (e) {
+        console.warn('No se pudo cargar estado previo del pipeline:', e.message);
+    }
+    return {
+        isRunning: false,
+        version: '2.0.0-ULTRA',
+        currentStage: 'inactivo',
+        progress: 0,
+        logs: [],
+        stats: {},
+        error: null,
+        startedAt: null
+    };
+}
+
+function saveState(state) {
+    try {
+        fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf-8');
+    } catch (e) {
+        // Silencioso para no saturar consola
+    }
+}
+
+let pipelineState = loadState();
 let activeProcess = null;
 
 const sqlite3 = require('sqlite3').verbose();
@@ -204,6 +230,7 @@ router.post('/start', (req, res) => {
             pipelineState.error = `Proceso terminado con código de salida ${code}`;
             pipelineState.logs.push(`[ERROR] El proceso terminó con error (código ${code}).`);
         }
+        saveState(pipelineState);
     });
 
     res.json({ message: 'Pipeline iniciado con éxito', params: { fInicio, fFin, etapasArg } });
@@ -220,6 +247,7 @@ router.post('/stop', (req, res) => {
         pipelineState.currentStage = 'cancelado';
         pipelineState.logs.push(`[${new Date().toLocaleTimeString()}] Proceso cancelado por el usuario.`);
         activeProcess = null;
+        saveState(pipelineState);
         return res.json({ message: 'Pipeline detenido' });
     }
     res.json({ message: 'No había ningún pipeline en ejecución' });
