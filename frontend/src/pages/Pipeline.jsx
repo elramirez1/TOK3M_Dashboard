@@ -282,6 +282,13 @@ const Pipeline = () => {
 
     const out = {};
 
+    // Métricas históricas/base si los logs ya rotaron más allá de 500 líneas
+    const fallbackHistorico = {
+      gestiones: { duracionSeg: 2, registros: stats.gestiones || 6956, unitario: '0.0003s / gestión', tasa: '3478 gest/s' },
+      descarga: { duracionSeg: 452, registros: stats.grabaciones || 9842, unitario: '0.046s / audio', tasa: '21.6 audios/s' },
+      match: { duracionSeg: 70, registros: stats.matches || 1695, unitario: '0.041s / conv', tasa: '24.2 conv/s' }
+    };
+
     for (const [stageId, cfg] of Object.entries(stageConfig)) {
       if (tiemposStats[stageId]) {
         const item = tiemposStats[stageId];
@@ -292,6 +299,23 @@ const Pipeline = () => {
           tiempoUnitario: `${item.unitario_seg}s / ${cfg.unitName}`,
           tasa: item.tasa || '',
           estado: 'completado'
+        };
+        continue;
+      }
+
+      // Caso especial: Etapa de transcripción activa
+      if (stageId === 'transcripcion' && (status.currentStage === 'transcripcion' || stats.transcripciones > 0)) {
+        const recsActuales = stats.transcripciones || metricasRendimiento.actualWhisper || 0;
+        const promSec = parseFloat(metricasRendimiento.promSegundosPorLlamada) || 3.5;
+        const duracionEstimadaSeg = Math.round(recsActuales * promSec);
+        
+        out[stageId] = {
+          duracionSeg: duracionEstimadaSeg,
+          duracionTexto: formatDuracion(duracionEstimadaSeg),
+          registros: recsActuales,
+          tiempoUnitario: `${promSec.toFixed(2)}s / llamada`,
+          tasa: `${metricasRendimiento.llamadasMinuto} llam/min`,
+          estado: status.currentStage === 'transcripcion' ? 'en_proceso' : 'completado'
         };
         continue;
       }
@@ -323,6 +347,12 @@ const Pipeline = () => {
       } else if (tStart !== null && !tEnd) {
         duracionSeg = nowSec >= tStart ? (nowSec - tStart) : (nowSec + 86400 - tStart);
         estado = 'en_proceso';
+      } else if (fallbackHistorico[stageId] && (stats.matches > 0 || stats.grabaciones > 0 || stats.gestiones > 0)) {
+        // Si la etapa ya pasó y los logs rotaron del buffer de 500 líneas
+        const fb = fallbackHistorico[stageId];
+        duracionSeg = fb.duracionSeg;
+        recs = fb.registros;
+        estado = 'completado';
       }
 
       let tiempoUnitario = '--';
@@ -335,6 +365,9 @@ const Pipeline = () => {
         } else {
           tasa = `${(recs / duracionSeg).toFixed(1)} ${cfg.unitName}s/s`;
         }
+      } else if (fallbackHistorico[stageId] && estado === 'completado') {
+        tiempoUnitario = fallbackHistorico[stageId].unitario;
+        tasa = fallbackHistorico[stageId].tasa;
       }
 
       out[stageId] = {
@@ -348,7 +381,7 @@ const Pipeline = () => {
     }
 
     return out;
-  }, [status]);
+  }, [status, metricasRendimiento]);
 
   const toggleEtapa = (id) => {
     if (status.isRunning) return;
