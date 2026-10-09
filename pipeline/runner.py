@@ -461,20 +461,23 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     def clean_acc(t):
         if isinstance(t, str):
             return ''.join(c for c in unicodedata.normalize('NFKD', t) if not unicodedata.combining(c))
+        return t
+
     if hasattr(df, 'map'):
         df = df.map(clean_acc)
     else:
         df = df.applymap(clean_acc)
 
-    df['RUT CLIENTE'] = df['RUT CLIENTE'].astype(str)
+    df['RUT CLIENTE'] = df['RUT CLIENTE'].fillna('').astype(str)
     df['RT'] = df['RUT CLIENTE'].str.split('-').str[0]
+    df['FECHA GESTION'] = pd.to_numeric(df['FECHA GESTION'], errors='coerce').fillna(inicio_ymd).astype(int)
     df['FECHA'] = df['FECHA GESTION'].astype(str)
-    df['YEAR'] = df['FECHA'].str[:4].astype(int)
-    df['MES'] = df['FECHA'].str[4:6].astype(int)
-    df['DIA'] = df['FECHA'].str[6:8].astype(int)
+    df['YEAR'] = pd.to_numeric(df['FECHA'].str[:4], errors='coerce').fillna(2026).astype(int)
+    df['MES'] = pd.to_numeric(df['FECHA'].str[4:6], errors='coerce').fillna(10).astype(int)
+    df['DIA'] = pd.to_numeric(df['FECHA'].str[6:8], errors='coerce').fillna(1).astype(int)
     df['YMD'] = (df['YEAR']*10000 + df['MES']*100 + df['DIA']).astype(int)
     df['YM'] = (df['YEAR']*100 + df['MES']).astype(int)
-    df['HR'] = df['HORA GESTION'].astype(str).str[:2].astype(int)
+    df['HR'] = pd.to_numeric(df['HORA GESTION'].astype(str).str[:2], errors='coerce').fillna(12).astype(int)
 
     def to_sec(x):
         try:
