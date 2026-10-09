@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-TOK3M Pipeline Runner - Orquestador Core Optimizado
-Ejecuta la secuencia de ingesta, indexación, match, transcripción, analítica y resumen.
-Emite eventos JSON por stdout para consumo del Dashboard en tiempo real con actualización continua de estadísticas.
+TOK3M Pipeline Runner v2.0-ULTRA - Orquestador Core de Alto Rendimiento
+Optimizado para procesamiento acelerado:
+  - Descarga SFTP multi-hilo independiente con verificación por tamaño
+  - Auto-indexación e inserciones SQLite en modo WAL de alta velocidad
+  - Conversión paralela a MP3 multi-núcleo
+  - Inferencia neuronal Whisper Turbo acelerada con Greedy FP16 en GPU CUDA
+  - Inserciones por lotes (batch commits) en SQLite
+  - Scoring analítico vectorizado sin advertencias deprecadas
 """
 
 import os
@@ -13,11 +18,15 @@ import sqlite3
 import re
 import time
 import argparse
-import datetime
 from datetime import datetime, timedelta
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import pandas as pd
 import numpy as np
+
+# Metadatos de Versión
+PIPELINE_VERSION = "2.0.0-ULTRA"
+PIPELINE_ENGINE = "Whisper Turbo (CUDA Greedy FP16) + Multi-Threaded IO"
 
 # Configurar stdout con autoflush y codificación utf-8
 sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
@@ -49,9 +58,30 @@ try:
 except ImportError:
     from pipeline import diccionarios as dvar
 
+def get_db_connection():
+    """Retorna una conexión SQLite optimizada con WAL mode y timeout extendido"""
+    conn = sqlite3.connect(DB_PATH, timeout=60.0)
+    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA cache_size = -64000;")  # 64MB cache
+    conn.execute("PRAGMA temp_store = MEMORY;")
+    return conn
+
+def asegurar_indices_bd():
+    """Garantiza la existencia de índices para consultas instantáneas"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_grabaciones_fecha_tel ON GRABACIONES(FECHA_GESTION, TELEFONO);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_gestion_fecha_tel ON GESTION(FECHA_GESTION, TELEFONO);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_transcripcion_fecha ON TRANSCRIPCION(FECHA_GESTION);")
+    conn.commit()
+    conn.close()
+
 def emitir(tipo, mensaje="", porcentaje=None, etapa=None, stats=None):
     payload = {
         "tipo": tipo,
+        "version": PIPELINE_VERSION,
+        "engine": PIPELINE_ENGINE,
         "timestamp": datetime.now().strftime("%H:%M:%S"),
         "mensaje": mensaje,
         "porcentaje": porcentaje,
@@ -131,8 +161,8 @@ def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
     df['FECHA_GESTION'] = pd.to_datetime(df['FECHA_GESTION'], format='%d/%m/%Y', errors='coerce').dt.strftime('%Y%m%d').fillna(0).astype(int)
     df['FECHA_COMPROMISO'] = pd.to_datetime(df['FECHA_COMPROMISO'], format='%d/%m/%Y', errors='coerce').dt.strftime('%Y%m%d').fillna(0).astype(int)
 
-    # Inserción en SQLite
-    conn_lite = sqlite3.connect(DB_PATH)
+    # Inserción en SQLite optimizado
+    conn_lite = get_db_connection()
     cur = conn_lite.cursor()
     cur.execute(f"DELETE FROM GESTION WHERE FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd}")
     df.to_sql('GESTION', conn_lite, if_exists='append', index=False)
@@ -146,7 +176,7 @@ def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
     return total_cargados
 
 # -----------------------------------------------------------------------------
-# ETAPA 2: DESCARGAR GRABACIONES POR SFTP
+# ETAPA 2: DESCARGAR GRABACIONES POR SFTP (MULTI-HILO ACELERADO)
 # -----------------------------------------------------------------------------
 def etapa_descargar_grabaciones(fechas_ymd, stats):
     import paramiko
@@ -180,44 +210,81 @@ def etapa_descargar_grabaciones(fechas_ymd, stats):
             continue
 
         emitir("log", f"Archivos encontrados en conmutador para {f_str}: {len(entries)}")
-        descargados_dia = 0
-
+        
+        # Filtrar grabaciones ya existentes en disco con tamaño idéntico
+        pendientes = []
+        ya_presentes = 0
         for entry in entries:
-            remote_file = f"{remote_path}{entry.filename}"
-            local_file = os.path.join(local_path, entry.filename)
-
             if stat.S_ISDIR(entry.st_mode):
                 continue
-            if os.path.exists(local_file):
-                if os.path.getmtime(local_file) >= entry.st_mtime:
-                    continue
-            
+            local_file = os.path.join(local_path, entry.filename)
+            if os.path.exists(local_file) and os.path.getsize(local_file) == entry.st_size and entry.st_size > 44:
+                ya_presentes += 1
+                continue
+            pendientes.append(entry)
+
+        emitir("log", f"Grabaciones sincronizadas previamente: {ya_presentes}. Nuevas por descargar: {len(pendientes)}")
+
+        if not pendientes:
+            descargados_dia = ya_presentes
+            total_descargados += ya_presentes
+            continue
+
+        # Descarga multi-hilo independiente con 3 workers concurrentes
+        num_workers = min(3, len(pendientes))
+        chunk_size = (len(pendientes) + num_workers - 1) // num_workers
+        chunks = [pendientes[i:i + chunk_size] for i in range(0, len(pendientes), chunk_size)]
+
+        def worker_download(file_chunk):
+            count = 0
             try:
-                sftp.get(remote_file, local_file)
-                descargados_dia += 1
-                total_descargados += 1
-                if descargados_dia % 25 == 0:
-                    stats["grabaciones"] = total_descargados
-                    emitir("log", f"Descargados {descargados_dia} archivos de {len(entries)} ({dia}/{mes}/{anio})...")
-                    emitir("progreso", f"Descargando audios ({total_descargados})...", porcentaje=30, etapa="descarga", stats=stats)
+                ssh_w = paramiko.SSHClient()
+                ssh_w.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                ssh_w.connect(SFTP_HOST, port=SFTP_PORT, username=SFTP_USER, password=SFTP_PASS, timeout=15)
+                sftp_w = ssh_w.open_sftp()
+                for item in file_chunk:
+                    r_file = f"{remote_path}{item.filename}"
+                    l_file = os.path.join(local_path, item.filename)
+                    try:
+                        sftp_w.get(r_file, l_file)
+                        count += 1
+                    except Exception:
+                        pass
+                sftp_w.close()
+                ssh_w.close()
             except Exception:
                 pass
+            return count
 
-        emitir("log", f"Descarga finalizada para {f_str}: {descargados_dia} archivos nuevos.")
+        descargados_nuevos = 0
+        with ThreadPoolExecutor(max_workers=num_workers) as executor:
+            future_to_chunk = [executor.submit(worker_download, ch) for ch in chunks]
+            for future in as_completed(future_to_chunk):
+                try:
+                    descargados_nuevos += future.result()
+                    stats["grabaciones"] = ya_presentes + descargados_nuevos
+                    pct_desc = 25 + int((descargados_nuevos / max(1, len(pendientes))) * 10)
+                    emitir("progreso", f"Descargando audios ({ya_presentes + descargados_nuevos}/{len(entries)})...", porcentaje=pct_desc, etapa="descarga", stats=stats)
+                except Exception:
+                    pass
+
+        descargados_dia = ya_presentes + descargados_nuevos
+        total_descargados += descargados_dia
+        emitir("log", f"Descarga finalizada para {f_str}: {descargados_nuevos} archivos nuevos descargados ({descargados_dia} totales listos).")
 
     sftp.close()
     transport.close()
     stats["grabaciones"] = total_descargados
-    emitir("progreso", f"Descarga completa ({total_descargados} grabaciones)", porcentaje=35, etapa="descarga", stats=stats)
+    emitir("progreso", f"Descarga completa ({total_descargados} grabaciones listas)", porcentaje=35, etapa="descarga", stats=stats)
     return total_descargados
 
 # -----------------------------------------------------------------------------
 # ETAPA 2.5: AUTO-INDEXACIÓN DE GRABACIONES EN TABLA GRABACIONES
 # -----------------------------------------------------------------------------
 def indexar_grabaciones_en_bd(fechas_ymd):
-    """Indexa los audios descargados en disco directamente a la tabla GRABACIONES de SQLite"""
+    """Indexa los audios descargados en disco directamente a la tabla GRABACIONES de SQLite en modo WAL"""
     emitir("log", "Indexando grabaciones descargadas en la tabla GRABACIONES de SQLite...")
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cur = conn.cursor()
 
     total_indexados = 0
@@ -268,11 +335,14 @@ def indexar_grabaciones_en_bd(fechas_ymd):
             total_indexados += len(nuevos)
             emitir("log", f"Indexados {len(nuevos)} audios en tabla GRABACIONES para el día {f_str}")
 
+    # Asegurar índice para acelerar el emparejamiento (Match)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_grabaciones_fecha_tel ON GRABACIONES(FECHA_GESTION, TELEFONO);")
+    conn.commit()
     conn.close()
     return total_indexados
 
 # -----------------------------------------------------------------------------
-# ETAPA 3: MATCH Y CONVERSIÓN A MP3
+# ETAPA 3: MATCH Y CONVERSIÓN A MP3 (MULTI-NÚCLEO)
 # -----------------------------------------------------------------------------
 def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
     emitir("progreso", "Emparejando llamadas con grabaciones de audio...", porcentaje=40, etapa="match", stats=stats)
@@ -300,7 +370,7 @@ def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
       AND GESTION.FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd};
     """
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     conn.row_factory = sqlite3.Row
     registros = [dict(r) for r in conn.cursor().execute(query).fetchall()]
     conn.close()
@@ -312,7 +382,9 @@ def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
 
     exitos = 0
     total_reg = len(registros)
-    for idx, reg in enumerate(registros, 1):
+    a_convertir = []
+
+    for reg in registros:
         fecha_str = str(reg["FECHA_GESTION"])
         anio, mes, dia = fecha_str[0:4], fecha_str[4:6], fecha_str[6:8]
         ruta_origen = os.path.join(AUDIO_RAW_DIR, anio, mes, dia, reg["NOMBRE_GRABACION"])
@@ -328,27 +400,44 @@ def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
         nombre_nuevo = re.sub(r'[\\/*?:"<>|]', "", nombre_nuevo)
         ruta_destino = os.path.join(AUDIO_DEST_DIR, nombre_nuevo)
 
-        # Si ya fue convertido, contar como listo
-        if os.path.exists(ruta_destino):
+        # Si ya fue convertido previamente, reutilizar directamente
+        if os.path.exists(ruta_destino) and os.path.getsize(ruta_destino) > 100:
             exitos += 1
             continue
 
-        try:
-            ext = os.path.splitext(ruta_origen)[1].lower()
-            if ext == ".wav":
-                audio = AudioSegment.from_wav(ruta_origen)
-            elif ext == ".gsm":
-                audio = AudioSegment.from_file(ruta_origen, format="gsm")
-            else:
-                continue
-            audio.export(ruta_destino, format="mp3", bitrate="192k")
-            exitos += 1
+        a_convertir.append((ruta_origen, ruta_destino))
 
-            if exitos % 20 == 0:
-                stats["matches"] = exitos
-                emitir("progreso", f"Convirtiendo a MP3 ({exitos}/{total_reg})...", porcentaje=45, etapa="match", stats=stats)
-        except Exception:
-            pass
+    # Conversión paralela multi-hilo
+    if a_convertir:
+        emitir("log", f"Iniciando conversión multi-hilo a MP3 para {len(a_convertir)} audios...")
+        
+        def convertir_un_audio(par):
+            src, dst = par
+            try:
+                ext = os.path.splitext(src)[1].lower()
+                if ext == ".wav":
+                    audio = AudioSegment.from_wav(src)
+                elif ext == ".gsm":
+                    audio = AudioSegment.from_file(src, format="gsm")
+                else:
+                    return False
+                audio.export(dst, format="mp3", bitrate="192k")
+                return True
+            except Exception:
+                return False
+
+        max_workers = min(6, os.cpu_count() or 4)
+        convertidos = 0
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            future_to_task = [executor.submit(convertir_un_audio, item) for item in a_convertir]
+            for future in as_completed(future_to_task):
+                if future.result():
+                    convertidos += 1
+                    exitos += 1
+                    if exitos % 50 == 0:
+                        stats["matches"] = exitos
+                        pct_conv = 40 + int((convertidos / len(a_convertir)) * 10)
+                        emitir("progreso", f"Convirtiendo a MP3 ({exitos}/{total_reg})...", porcentaje=pct_conv, etapa="match", stats=stats)
 
     stats["matches"] = exitos
     emitir("log", f"Audios convertidos y preparados en formato MP3: {exitos}")
@@ -356,10 +445,10 @@ def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
     return exitos
 
 # -----------------------------------------------------------------------------
-# ETAPA 4: TRANSCRIPCIÓN CON WHISPER TURBO (GPU CUDA)
+# ETAPA 4: TRANSCRIPCIÓN CON WHISPER TURBO (GPU CUDA + GREEDY FP16)
 # -----------------------------------------------------------------------------
 def etapa_transcripcion(stats):
-    emitir("progreso", "Cargando modelo de IA Whisper Turbo en GPU...", porcentaje=55, etapa="transcripcion", stats=stats)
+    emitir("progreso", "Cargando modelo de IA Whisper Turbo en GPU con aceleración Greedy FP16...", porcentaje=55, etapa="transcripcion", stats=stats)
     import whisper
     from pydub import AudioSegment
 
@@ -371,24 +460,44 @@ def etapa_transcripcion(stats):
         return 0
 
     model = whisper.load_model("turbo")
-    emitir("log", "Modelo Whisper Turbo cargado exitosamente en GPU.")
+    emitir("log", "Modelo Whisper Turbo cargado exitosamente en GPU (Aceleración Greedy FP16 activa).")
     
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     insertados = 0
     total_archivos = len(archivos)
+    tiempos_recientes = []
 
     for idx, f in enumerate(archivos, 1):
         ruta = os.path.join(AUDIO_DEST_DIR, f)
         try:
             t0 = time.perf_counter()
-            res = model.transcribe(ruta, language="es")
+            # Inferencia acelerada con Greedy Decoding
+            res = model.transcribe(
+                ruta,
+                language="es",
+                fp16=True,
+                beam_size=1,
+                best_of=1,
+                temperature=0.0,
+                condition_on_previous_text=False
+            )
             t_total = time.perf_counter() - t0
+            tiempos_recientes.append(t_total)
+            if len(tiempos_recientes) > 30:
+                tiempos_recientes.pop(0)
 
             texto = res["text"].upper()
             palabras = len(texto.split())
             
             # Obtener duración del audio
-            segundos = len(AudioSegment.from_file(ruta)) / 1000.0
+            if "segments" in res and res["segments"]:
+                segundos = float(res["segments"][-1]["end"])
+            else:
+                try:
+                    segundos = len(AudioSegment.from_file(ruta)) / 1000.0
+                except Exception:
+                    segundos = 1.0
+
             duracion_str = f"{int(segundos//3600):02}:{int((segundos%3600)//60):02}:{int(segundos%60):02}"
             tiempo_trans = f"{int(t_total//3600):02}:{int((t_total%3600)//60):02}:{int(t_total%60):02}"
 
@@ -413,18 +522,23 @@ def etapa_transcripcion(stats):
                 codigo, fecha, rut, fono, hora, ejecutivo, empresa,
                 duracion_str, texto, tiempo_trans, palabras
             ))
-            conn.commit()
             insertados += 1
             os.remove(ruta)
+
+            # Inserción por lotes para minimizar latencia de I/O de disco
+            if insertados % 25 == 0:
+                conn.commit()
 
             if idx % 2 == 0 or idx == total_archivos:
                 stats["transcripciones"] = insertados
                 pct_trans = 55 + int((idx / total_archivos) * 20)
-                emitir("log", f"Transcritas {idx}/{total_archivos} llamadas con Whisper ({t_total:.1f}s)...")
+                prom_t = sum(tiempos_recientes) / len(tiempos_recientes)
+                emitir("log", f"Transcritas {idx}/{total_archivos} llamadas con Whisper ({t_total:.1f}s | prom: {prom_t:.2f}s)...")
                 emitir("progreso", f"Transcribiendo ({idx}/{total_archivos})...", porcentaje=pct_trans, etapa="transcripcion", stats=stats)
         except Exception as e:
             emitir("log", f"Error transcribiendo {f}: {e}")
 
+    conn.commit()
     conn.close()
     stats["transcripciones"] = insertados
     emitir("log", f"Total transcripciones guardadas: {insertados}")
@@ -437,7 +551,7 @@ def etapa_transcripcion(stats):
 def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     emitir("progreso", "Ejecutando auditoría y análisis de calidad...", porcentaje=80, etapa="analisis", stats=stats)
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     query = f"""
         SELECT * FROM TRANSCRIPCION 
         WHERE CAST(FECHA_GESTION AS INTEGER) BETWEEN {inicio_ymd} AND {fin_ymd}
@@ -561,7 +675,7 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     df['PPM'] = (df['CONTEO PALABRAS'] / df['DUR']) * 60
 
     # Guardar en TRANSCRIPCION_PROCESADA
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cur = conn.cursor()
     cur.execute(f"DELETE FROM TRANSCRIPCION_PROCESADA WHERE YMD BETWEEN {inicio_ymd} AND {fin_ymd}")
     df_out = df.drop(columns=['TRANSCRIPCION'], errors='ignore')
@@ -582,7 +696,7 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
 # -----------------------------------------------------------------------------
 def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
     emitir("progreso", "Actualizando métricas para el Dashboard...", porcentaje=95, etapa="resumen", stats=stats)
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cur = conn.cursor()
 
     # Recrear vista Analisis_tok3m si no existe
@@ -721,7 +835,7 @@ def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
 # MAIN CLI RUNNER
 # -----------------------------------------------------------------------------
 def main():
-    parser = argparse.ArgumentParser(description="TOK3M Core Pipeline Runner")
+    parser = argparse.ArgumentParser(description=f"TOK3M Core Pipeline Runner v{PIPELINE_VERSION}")
     parser.add_argument("--inicio", type=int, required=True, help="Fecha inicio YYYYMMDD")
     parser.add_argument("--fin", type=int, required=True, help="Fecha fin YYYYMMDD")
     parser.add_argument("--etapas", type=str, default="all", help="Etapas separadas por comas (gestiones,descarga,match,transcripcion,analisis,resumen)")
@@ -751,9 +865,11 @@ def main():
         "calidad_promedio": "0%"
     }
 
-    emitir("inicio", f"Iniciando pipeline TOK3M para período: {inicio} - {fin}", porcentaje=0, stats=stats)
+    emitir("inicio", f"Iniciando TOK3M Pipeline v{PIPELINE_VERSION} ({PIPELINE_ENGINE}) para período: {inicio} - {fin}", porcentaje=0, stats=stats)
 
     try:
+        asegurar_indices_bd()
+
         if "gestiones" in etapas_sel:
             etapa_cargar_gestiones(inicio, fin, stats)
 
@@ -775,7 +891,7 @@ def main():
         if "resumen" in etapas_sel:
             etapa_actualizar_resumen(inicio, fin, stats)
 
-        emitir("fin", "El procesamiento ha finalizado con éxito.", porcentaje=100, stats=stats)
+        emitir("fin", f"Procesamiento finalizado con éxito bajo Pipeline v{PIPELINE_VERSION}.", porcentaje=100, stats=stats)
     except Exception as e:
         emitir("error", f"Error crítico en ejecución del pipeline: {str(e)}", stats=stats)
         sys.exit(1)

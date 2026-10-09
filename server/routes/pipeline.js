@@ -5,6 +5,7 @@ const router = express.Router();
 
 let pipelineState = {
     isRunning: false,
+    version: '2.0.0-ULTRA',
     currentStage: 'inactivo',
     progress: 0,
     logs: [],
@@ -37,9 +38,10 @@ router.post('/start', (req, res) => {
 
     pipelineState = {
         isRunning: true,
+        version: '2.0.0-ULTRA',
         currentStage: 'iniciando',
         progress: 0,
-        logs: [`[${new Date().toLocaleTimeString()}] Inicializando pipeline para rango ${fInicio} - ${fFin}...`],
+        logs: [`[${new Date().toLocaleTimeString()}] Inicializando TOK3M Pipeline v2.0 Ultra (Motor Acelerado) para rango ${fInicio} - ${fFin}...`],
         stats: {},
         error: null,
         startedAt: new Date().toISOString()
@@ -65,6 +67,9 @@ router.post('/start', (req, res) => {
             if (!trimmed) continue;
             try {
                 const event = JSON.parse(trimmed);
+                if (event.version) {
+                    pipelineState.version = event.version;
+                }
                 if (event.porcentaje !== undefined && event.porcentaje !== null) {
                     pipelineState.progress = event.porcentaje;
                 }

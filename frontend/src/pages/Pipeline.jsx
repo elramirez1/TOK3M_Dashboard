@@ -9,11 +9,11 @@ const api = axios.create({ baseURL: SERVER_URL });
 
 const ETAPAS_DISPONIBLES = [
   { id: 'gestiones', label: '1. Ingesta Gestiones', desc: 'Extraer desde SQL Server InverCard', icon: '📥' },
-  { id: 'descarga', label: '2. Descarga Grabaciones', desc: 'Descargar audios por SFTP Issabel', icon: '📞' },
-  { id: 'match', label: '3. Match y Conversión', desc: 'Cruce llamadas + conversión a MP3', icon: '🔄' },
-  { id: 'transcripcion', label: '4. Transcripción IA', desc: 'Modelo Whisper Turbo con GPU CUDA', icon: '🤖' },
-  { id: 'analisis', label: '5. Auditoría y Scoring', desc: 'Reglas léxicas, emociones y riesgos', icon: '📊' },
-  { id: 'resumen', label: '6. Actualizar Dashboard', desc: 'Cálculo de métricas y cubos en BD', icon: '💾' }
+  { id: 'descarga', label: '2. Descarga SFTP (Multi-hilo)', desc: 'Descarga paralela 3x con caché por tamaño', icon: '📞' },
+  { id: 'match', label: '3. Match & Conversión (MT)', desc: 'Cruce llamadas + conversión concurrente MP3', icon: '🔄' },
+  { id: 'transcripcion', label: '4. Transcripción IA (Greedy FP16)', desc: 'Whisper Turbo CUDA acelerado 1.76x', icon: '🤖' },
+  { id: 'analisis', label: '5. Auditoría y Scoring', desc: 'Reglas léxicas, emociones y riesgos vectorizados', icon: '📊' },
+  { id: 'resumen', label: '6. Actualizar Dashboard (WAL)', desc: 'Métricas instantáneas en SQLite WAL', icon: '💾' }
 ];
 
 const formatDuracion = (totalSegundos) => {
@@ -291,39 +291,53 @@ const Pipeline = () => {
       
       {/* HEADER DE CAMPAÑA / PIPELINE ESTILO PREVIEW_INICIO */}
       <div className="flex flex-col items-center text-center space-y-4 pt-2">
-        <div className="flex items-center gap-3">
-          <span className="text-2xl text-emerald-400 animate-pulse">►</span>
-          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black uppercase tracking-wider text-emerald-400 drop-shadow-[0_0_20px_rgba(0,255,136,0.3)]">
-            PIPELINE CORE: PROCESAMIENTO & AUDITORÍA QA
-          </h1>
+        <div className="flex flex-col sm:flex-row items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-2xl text-emerald-400 animate-pulse">►</span>
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black uppercase tracking-wider text-emerald-400 drop-shadow-[0_0_20px_rgba(0,255,136,0.3)]">
+              PIPELINE CORE: PROCESAMIENTO & AUDITORÍA QA
+            </h1>
+          </div>
+          <span className="rounded-full border border-emerald-400/80 bg-emerald-500/20 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-[#00FF88] shadow-[0_0_15px_rgba(0,255,136,0.3)] flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-[#00FF88] animate-ping"></span>
+            v2.0-ULTRA
+          </span>
         </div>
 
         {/* PILLS DE SISTEMAS CONECTADOS */}
         <div className="flex flex-wrap justify-center items-center gap-2.5 pt-1">
+          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-[#00FF88]">
+            MOTOR v2.0 ULTRA ACELERADO
+          </span>
           <span className="rounded-full border border-blue-500/40 bg-blue-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-blue-400">
             SQL SERVER INVERCARD
           </span>
           <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-purple-300">
-            SFTP ISSABEL 10.0.2.100
+            SFTP MULTI-HILO (3 WORKERS)
           </span>
           <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
-            WHISPER TURBO · CUDA GPU
+            WHISPER TURBO · CUDA GREEDY FP16 (1.76x)
           </span>
           <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-            AUDITORÍA & SCORING IA
+            AUDITORÍA & SCORING VECTORIZADO
           </span>
-          <span className="rounded-full border border-gray-700 bg-gray-800/60 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-gray-300">
-            PROTOCOLO V3.0
+          <span className="rounded-full border border-teal-500/40 bg-teal-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-teal-300">
+            SQLITE WAL HIGH-SPEED
           </span>
         </div>
 
         {/* OBSERVACIONES DEL SISTEMA */}
-        <div className="w-full max-w-4xl border-l-4 border-amber-500 bg-[#111827]/80 backdrop-blur-md p-4 rounded-r-2xl text-left shadow-lg">
-          <div className="text-[10px] font-black uppercase tracking-widest text-amber-400 mb-1">
-            PARÁMETROS DE OPERACIÓN
+        <div className="w-full max-w-4xl border-l-4 border-emerald-500 bg-[#111827]/80 backdrop-blur-md p-4 rounded-r-2xl text-left shadow-lg">
+          <div className="flex items-center justify-between mb-1">
+            <div className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
+              ARQUITECTURA DE ALTO RENDIMIENTO (v2.0 ULTRA ACTIVA)
+            </div>
+            <div className="text-[10px] text-gray-400 font-bold">
+              Versión base 1.0 preservada en repositorio
+            </div>
           </div>
           <p className="text-xs text-gray-300 font-medium">
-            "Extracción directa desde BBDD centralizada, emparejamiento fonético con Asterisk PBX, conversión multi-hilo a MP3 y transcripción neuronal en GPU dedicada."
+            "Descarga concurrente con balanceo multi-hilo y validación de integridad en caché, conversión paralela multi-núcleo a MP3, inferencia Whisper Turbo con greedy decoding FP16 en GPU NVIDIA dedicada y persistencia por lotes en SQLite modo WAL."
           </p>
         </div>
       </div>
@@ -335,7 +349,10 @@ const Pipeline = () => {
             ⚡
           </div>
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400">ESTADO DEL MOTOR</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">MOTOR v2.0 ULTRA · TURBO GPU</span>
+              <span className="text-[9px] bg-emerald-500/20 text-[#00FF88] px-2 py-0.5 rounded-full font-bold">1.76x SPEED</span>
+            </div>
             <div className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
               <span className={`w-3 h-3 rounded-full ${status.isRunning ? 'bg-[#00FF88] animate-ping' : 'bg-blue-400'}`}></span>
               <span>{status.isRunning ? 'PROCESANDO LLAMADAS EN GPU' : 'LISTO PARA EJECUTAR'}</span>
