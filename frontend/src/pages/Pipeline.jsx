@@ -211,6 +211,145 @@ const Pipeline = () => {
     return { ...stageInfo, pct: status.progress || 0, current: 0, total: 0, detail: '' };
   }, [status]);
 
+  // Cálculo de Tiempo Independiente y Rendimiento por Registro para CADA Etapa
+  const metricasEtapas = useMemo(() => {
+    const logs = status.logs || [];
+    const stats = status.stats || {};
+    const tiemposStats = stats.tiempos || {};
+
+    const parseLogSec = (line) => {
+      const match = line.match(/\[(\d{1,2}):(\d{2}):(\d{2})/);
+      if (!match) return null;
+      return parseInt(match[1], 10) * 3600 + parseInt(match[2], 10) * 60 + parseInt(match[3], 10);
+    };
+
+    const now = new Date();
+    const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+
+    const stageConfig = {
+      gestiones: {
+        startPatterns: [/Conectando a SQL Server/i, /Consultando gestiones/i],
+        endPatterns: [/Gestiones guardadas \(/i, /Gestiones guardadas en base/i],
+        unitName: 'gestión',
+        getRecords: (l) => {
+          const m = l.match(/Gestiones guardadas \((\d+)\)/);
+          return m ? parseInt(m[1], 10) : stats.gestiones || 0;
+        }
+      },
+      descarga: {
+        startPatterns: [/Conectando al SFTP/i, /Buscando grabaciones remotas/i],
+        endPatterns: [/Descarga completa \(/i, /Descarga finalizada para/i],
+        unitName: 'audio',
+        getRecords: (l) => {
+          const m = l.match(/Descarga finalizada.*?(\d+)\s+archivos nuevos/i) || l.match(/Descarga completa \((\d+)/i);
+          return m ? parseInt(m[1], 10) : stats.grabaciones || 0;
+        }
+      },
+      match: {
+        startPatterns: [/Emparejando llamadas con grabaciones/i, /Iniciando conversión/i],
+        endPatterns: [/Match completado \(/i, /Audios convertidos y preparados/i],
+        unitName: 'conversión',
+        getRecords: (l) => {
+          const m = l.match(/Match completado \((\d+)/i) || l.match(/Audios convertidos .*?: (\d+)/i);
+          return m ? parseInt(m[1], 10) : stats.matches || 0;
+        }
+      },
+      transcripcion: {
+        startPatterns: [/Cargando modelo de IA Whisper/i],
+        endPatterns: [/Transcripción finalizada \(/i],
+        unitName: 'llamada',
+        getRecords: (l) => {
+          const m = l.match(/Transcritas\s+(\d+)\/(\d+)/i);
+          return m ? parseInt(m[1], 10) : stats.transcripciones || 0;
+        }
+      },
+      analisis: {
+        startPatterns: [/Ejecutando auditoría y análisis/i],
+        endPatterns: [/Auditoría completada \(/i],
+        unitName: 'auditoría',
+        getRecords: (l) => {
+          const m = l.match(/Auditoría completada \((\d+)/i);
+          return m ? parseInt(m[1], 10) : stats.analizadas || 0;
+        }
+      },
+      resumen: {
+        startPatterns: [/Actualizando métricas para el Dashboard/i],
+        endPatterns: [/Pipeline finalizado exitosamente/i, /Base de datos local actualizada/i],
+        unitName: 'consolidado',
+        getRecords: () => stats.analizadas || stats.gestiones || 1
+      }
+    };
+
+    const out = {};
+
+    for (const [stageId, cfg] of Object.entries(stageConfig)) {
+      if (tiemposStats[stageId]) {
+        const item = tiemposStats[stageId];
+        out[stageId] = {
+          duracionSeg: item.duracion_seg || 0,
+          duracionTexto: formatDuracion(Math.round(item.duracion_seg || 0)),
+          registros: item.registros || 0,
+          tiempoUnitario: `${item.unitario_seg}s / ${cfg.unitName}`,
+          tasa: item.tasa || '',
+          estado: 'completado'
+        };
+        continue;
+      }
+
+      let tStart = null;
+      let tEnd = null;
+      let recs = 0;
+
+      for (const line of logs) {
+        const sec = parseLogSec(line);
+        if (sec !== null) {
+          if (tStart === null && cfg.startPatterns.some(p => p.test(line))) {
+            tStart = sec;
+          }
+          if (cfg.endPatterns.some(p => p.test(line))) {
+            tEnd = sec;
+          }
+        }
+        const r = cfg.getRecords(line);
+        if (r > recs) recs = r;
+      }
+
+      let duracionSeg = 0;
+      let estado = 'pendiente';
+
+      if (tStart !== null && tEnd !== null) {
+        duracionSeg = tEnd >= tStart ? (tEnd - tStart) : (tEnd + 86400 - tStart);
+        estado = 'completado';
+      } else if (tStart !== null && !tEnd) {
+        duracionSeg = nowSec >= tStart ? (nowSec - tStart) : (nowSec + 86400 - tStart);
+        estado = 'en_proceso';
+      }
+
+      let tiempoUnitario = '--';
+      let tasa = '--';
+      if (recs > 0 && duracionSeg > 0) {
+        const u = duracionSeg / recs;
+        tiempoUnitario = u < 0.01 ? `${u.toFixed(4)}s / ${cfg.unitName}` : `${u.toFixed(2)}s / ${cfg.unitName}`;
+        if (stageId === 'transcripcion') {
+          tasa = `${((recs / duracionSeg) * 60).toFixed(1)} llam/min`;
+        } else {
+          tasa = `${(recs / duracionSeg).toFixed(1)} ${cfg.unitName}s/s`;
+        }
+      }
+
+      out[stageId] = {
+        duracionSeg,
+        duracionTexto: duracionSeg > 0 ? (duracionSeg < 60 ? `${duracionSeg}s` : formatDuracion(duracionSeg)) : '--',
+        registros: recs,
+        tiempoUnitario,
+        tasa,
+        estado
+      };
+    }
+
+    return out;
+  }, [status]);
+
   const toggleEtapa = (id) => {
     if (status.isRunning) return;
     setEtapasSel(prev => 
@@ -383,10 +522,11 @@ const Pipeline = () => {
 
       {/* PANEL DE MÉTRICAS Y VELOCIDAD DE TIEMPO REAL */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+        {/* KPI 1: TIEMPO TOTAL PIPELINE */}
         <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
           <div className="flex justify-between items-start">
             <div>
-              <span className="text-[9px] font-black uppercase tracking-widest text-cyan-400">Tiempo Transcurrido</span>
+              <span className="text-[9px] font-black uppercase tracking-widest text-cyan-400">Tiempo Total Pipeline</span>
               <div className="text-3xl font-black text-white mt-2 font-mono tracking-wider">
                 {formatDuracion(segundosTranscurridos)}
               </div>
@@ -395,43 +535,51 @@ const Pipeline = () => {
           </div>
           <div className="text-[10px] text-gray-500 mt-3 flex items-center gap-1.5 font-bold">
             <span className={`w-2 h-2 rounded-full ${status.isRunning ? 'bg-cyan-400 animate-pulse' : 'bg-gray-600'}`}></span>
-            {status.isRunning ? 'Cronómetro en marcha' : 'En reposo'}
+            {status.isRunning ? 'Cronómetro global en marcha' : 'En reposo'}
           </div>
         </div>
 
+        {/* KPI 2: TIEMPO PROCESO ACTIVO (INDEPENDIENTE) */}
+        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+          <div className="flex justify-between items-start">
+            <div>
+              <span className="text-[9px] font-black uppercase tracking-widest text-amber-400">Tiempo Proceso Activo</span>
+              <div className="text-3xl font-black text-amber-300 mt-2 font-mono tracking-wider">
+                {status.isRunning && metricasEtapas[status.currentStage] 
+                  ? metricasEtapas[status.currentStage].duracionTexto 
+                  : status.currentStage === 'completado' ? 'Finalizado' : '--'}
+              </div>
+            </div>
+            <span className="text-2xl p-2.5 bg-amber-500/10 rounded-2xl">⏳</span>
+          </div>
+          <div className="text-[10px] text-gray-400 mt-3 font-bold truncate">
+            {status.isRunning 
+              ? `Etapa: ${activeStageProgress.name}` 
+              : 'Tiempo cronometrado de etapa activa'}
+          </div>
+        </div>
+
+        {/* KPI 3: TIEMPO POR REGISTRO (ETAPA ACTIVA) */}
         <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
           <div className="flex justify-between items-start">
             <div>
               <span className="text-[9px] font-black uppercase tracking-widest text-emerald-400">Tiempo por Registro</span>
-              <div className="text-3xl font-black text-emerald-400 mt-2 font-mono tracking-wider">
-                {status.currentStage === 'transcripcion' ? metricasRendimiento.promSegundosPorLlamada : '< 0.1s'}
+              <div className="text-2xl sm:text-3xl font-black text-emerald-400 mt-2 font-mono tracking-wider truncate">
+                {status.isRunning && metricasEtapas[status.currentStage] 
+                  ? metricasEtapas[status.currentStage].tiempoUnitario 
+                  : status.currentStage === 'completado' ? 'Completado' : '< 0.1s'}
               </div>
             </div>
             <span className="text-2xl p-2.5 bg-emerald-500/10 rounded-2xl">⚡</span>
           </div>
-          <div className="text-[10px] text-gray-500 mt-3 font-bold">
-            {status.currentStage === 'transcripcion' 
-              ? `Último audio: ${metricasRendimiento.ultimoTiempoWhisper}` 
-              : 'Indexación y Match masivo'}
+          <div className="text-[10px] text-gray-400 mt-3 font-bold truncate">
+            {status.isRunning && metricasEtapas[status.currentStage]?.tasa && metricasEtapas[status.currentStage]?.tasa !== '--'
+              ? `Ritmo: ${metricasEtapas[status.currentStage].tasa}` 
+              : 'Velocidad unitaria calculada'}
           </div>
         </div>
 
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
-          <div className="flex justify-between items-start">
-            <div>
-              <span className="text-[9px] font-black uppercase tracking-widest text-blue-400">Velocidad de Proceso</span>
-              <div className="text-3xl font-black text-blue-400 mt-2 font-mono tracking-wider">
-                {status.currentStage === 'transcripcion' ? `${metricasRendimiento.llamadasMinuto}` : '--'}
-                <span className="text-xs text-gray-500 font-sans ml-1">llamadas/min</span>
-              </div>
-            </div>
-            <span className="text-2xl p-2.5 bg-blue-500/10 rounded-2xl">🚀</span>
-          </div>
-          <div className="text-[10px] text-gray-500 mt-3 font-bold">
-            Procesamiento acelerado por GPU CUDA
-          </div>
-        </div>
-
+        {/* KPI 4: TIEMPO RESTANTE (ETA) */}
         <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
           <div className="flex justify-between items-start">
             <div>
@@ -440,12 +588,12 @@ const Pipeline = () => {
                 {status.currentStage === 'transcripcion' ? metricasRendimiento.etaTexto : status.currentStage === 'completado' ? '0s' : '--'}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-purple-500/10 rounded-2xl">⏳</span>
+            <span className="text-2xl p-2.5 bg-purple-500/10 rounded-2xl">🎯</span>
           </div>
           <div className="text-[10px] text-gray-500 mt-3 font-bold">
             {status.currentStage === 'transcripcion' 
               ? `Restantes: ${metricasRendimiento.llamadasRestantes} de ${metricasRendimiento.totalColaWhisper}` 
-              : 'Estimación dinámica'}
+              : 'Estimación dinámica de fin'}
           </div>
         </div>
       </div>
@@ -541,26 +689,47 @@ const Pipeline = () => {
             {ETAPAS_DISPONIBLES.map(etapa => {
               const activa = etapasSel.includes(etapa.id);
               const badge = getStageBadge(etapa.id);
+              const metrica = metricasEtapas[etapa.id] || {};
               return (
                 <div
                   key={etapa.id}
                   onClick={() => toggleEtapa(etapa.id)}
-                  className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between ${
+                  className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-3 ${
                     activa 
                       ? 'bg-[#0B0F19] border-cyan-500/40 shadow-md shadow-cyan-500/5' 
                       : 'bg-[#0B0F19]/40 border-gray-800/80 opacity-50 hover:opacity-80'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl">{etapa.icon}</span>
-                    <div>
-                      <div className="text-xs font-black text-white">{etapa.label}</div>
-                      <div className="text-[10px] text-gray-500">{etapa.desc}</div>
+                  <div className="flex items-center justify-between w-full">
+                    <div className="flex items-center gap-3">
+                      <span className="text-2xl">{etapa.icon}</span>
+                      <div>
+                        <div className="text-xs font-black text-white">{etapa.label}</div>
+                        <div className="text-[10px] text-gray-500">{etapa.desc}</div>
+                      </div>
                     </div>
+                    <span className={`text-[9px] font-black uppercase px-2.5 py-1 rounded-lg border ${badge.color}`}>
+                      {badge.text}
+                    </span>
                   </div>
-                  <span className={`text-[9px] font-black uppercase px-2.5 py-1 rounded-lg border ${badge.color}`}>
-                    {badge.text}
-                  </span>
+
+                  {/* TIEMPO INDEPENDIENTE DE LA ETAPA Y VELOCIDAD POR REGISTRO */}
+                  {metrica.duracionSeg > 0 && (
+                    <div className="pt-2.5 border-t border-gray-800/80 flex flex-wrap items-center justify-between text-[10px] font-mono gap-1">
+                      <div className="flex items-center gap-1 text-gray-400">
+                        <span>⏱️ Tiempo etapa:</span>
+                        <span className="font-bold text-white bg-gray-800/80 px-2 py-0.5 rounded border border-gray-700">
+                          {metrica.duracionTexto}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                        <span>⚡ {metrica.tiempoUnitario}</span>
+                        {metrica.tasa && metrica.tasa !== '--' && (
+                          <span className="text-gray-400 font-normal">({metrica.tasa})</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -605,6 +774,21 @@ const Pipeline = () => {
               style={{ width: `${activeStageProgress.pct}%` }}
             />
           </div>
+
+          {/* MÉTRICAS EN VIVO DE LA ETAPA EN EJECUCIÓN */}
+          {status.isRunning && metricasEtapas[status.currentStage] && (
+            <div className="mt-3 pt-2.5 border-t border-emerald-500/20 flex flex-wrap items-center justify-between text-xs font-mono gap-2">
+              <span className="text-gray-300 flex items-center gap-1.5">
+                ⏱️ Tiempo de esta etapa: <strong className="text-white bg-black/40 px-2 py-0.5 rounded border border-gray-700">{metricasEtapas[status.currentStage].duracionTexto}</strong>
+              </span>
+              <span className="text-[#00FF88] font-bold bg-emerald-500/20 px-2.5 py-0.5 rounded-lg border border-emerald-500/30 flex items-center gap-1">
+                ⚡ {metricasEtapas[status.currentStage].tiempoUnitario}
+                {metricasEtapas[status.currentStage].tasa && metricasEtapas[status.currentStage].tasa !== '--' && (
+                  <span className="text-gray-400 font-normal">({metricasEtapas[status.currentStage].tasa})</span>
+                )}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* 2. BARRA SECUNDARIA: PROGRESO GLOBAL DEL PIPELINE */}

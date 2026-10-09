@@ -94,6 +94,7 @@ def emitir(tipo, mensaje="", porcentaje=None, etapa=None, stats=None):
 # ETAPA 1: CARGAR GESTIONES DESDE SQL SERVER
 # -----------------------------------------------------------------------------
 def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
+    t0_etapa = time.perf_counter()
     emitir("progreso", "Conectando a SQL Server InverCard...", porcentaje=5, etapa="gestiones", stats=stats)
     import pyodbc
 
@@ -170,7 +171,16 @@ def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
     conn_lite.close()
 
     total_cargados = len(df)
+    t_duracion = time.perf_counter() - t0_etapa
+    u_tiempo = t_duracion / max(1, total_cargados)
     stats["gestiones"] = total_cargados
+    stats.setdefault("tiempos", {})["gestiones"] = {
+        "duracion_seg": round(t_duracion, 2),
+        "registros": total_cargados,
+        "unitario_seg": round(u_tiempo, 4),
+        "tasa": f"{total_cargados/max(0.001, t_duracion):.1f} reg/s"
+    }
+    emitir("log", f"⏱️ Ingesta Gestiones finalizada en {t_duracion:.1f}s ({u_tiempo:.4f}s/gestión | {total_cargados/max(0.001, t_duracion):.1f} reg/s).")
     emitir("log", f"Gestiones guardadas en base de datos: {total_cargados}")
     emitir("progreso", f"Gestiones guardadas ({total_cargados})", porcentaje=18, etapa="gestiones", stats=stats)
     return total_cargados
@@ -179,6 +189,7 @@ def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
 # ETAPA 2: DESCARGAR GRABACIONES POR SFTP (MULTI-HILO ACELERADO)
 # -----------------------------------------------------------------------------
 def etapa_descargar_grabaciones(fechas_ymd, stats):
+    t0_etapa = time.perf_counter()
     import paramiko
     import stat
 
@@ -258,9 +269,17 @@ def etapa_descargar_grabaciones(fechas_ymd, stats):
                             contador_descargados[0] += 1
                             cur = contador_descargados[0]
                             if cur % 25 == 0 or cur == total_nuevas:
+                                t_act = time.perf_counter() - t0_etapa
+                                u_act = t_act / max(1, cur)
                                 stats["grabaciones"] = ya_presentes + cur
+                                stats.setdefault("tiempos", {})["descarga"] = {
+                                    "duracion_seg": round(t_act, 2),
+                                    "registros": ya_presentes + cur,
+                                    "unitario_seg": round(u_act, 4),
+                                    "tasa": f"{cur/max(0.001, t_act):.1f} arch/s"
+                                }
                                 pct_desc = 20 + int((cur / max(1, total_nuevas)) * 15)
-                                emitir("log", f"Descargando audios SFTP: {cur}/{total_nuevas} ({ya_presentes + cur}/{total_conmutador} totales)...")
+                                emitir("log", f"Descargando audios SFTP: {cur}/{total_nuevas} ({ya_presentes + cur}/{total_conmutador} totales | {u_act:.3f}s/audio)...")
                                 emitir("progreso", f"Descargando audios ({ya_presentes + cur}/{total_conmutador})...", porcentaje=pct_desc, etapa="descarga", stats=stats)
                     except Exception:
                         pass
@@ -285,7 +304,16 @@ def etapa_descargar_grabaciones(fechas_ymd, stats):
 
     sftp.close()
     transport.close()
+    t_etapa_desc = time.perf_counter() - t0_etapa
+    u_etapa_desc = t_etapa_desc / max(1, total_descargados)
     stats["grabaciones"] = total_descargados
+    stats.setdefault("tiempos", {})["descarga"] = {
+        "duracion_seg": round(t_etapa_desc, 2),
+        "registros": total_descargados,
+        "unitario_seg": round(u_etapa_desc, 4),
+        "tasa": f"{total_descargados/max(0.001, t_etapa_desc):.1f} arch/s"
+    }
+    emitir("log", f"⏱️ Etapa Descarga SFTP finalizada en {t_etapa_desc:.1f}s ({u_etapa_desc:.4f}s por archivo | {total_descargados/max(0.001, t_etapa_desc):.1f} arch/s).")
     emitir("progreso", f"Descarga completa ({total_descargados} grabaciones listas)", porcentaje=35, etapa="descarga", stats=stats)
     return total_descargados
 
@@ -356,6 +384,7 @@ def indexar_grabaciones_en_bd(fechas_ymd):
 # ETAPA 3: MATCH Y CONVERSIÓN A MP3 (MULTI-NÚCLEO)
 # -----------------------------------------------------------------------------
 def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
+    t0_etapa = time.perf_counter()
     emitir("progreso", "Emparejando llamadas con grabaciones de audio...", porcentaje=40, etapa="match", stats=stats)
     from pydub import AudioSegment
 
@@ -451,6 +480,15 @@ def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
                         emitir("progreso", f"Convirtiendo a MP3 ({exitos}/{total_reg})...", porcentaje=pct_conv, etapa="match", stats=stats)
 
     stats["matches"] = exitos
+    t_etapa_match = time.perf_counter() - t0_etapa
+    u_etapa_match = t_etapa_match / max(1, exitos)
+    stats.setdefault("tiempos", {})["match"] = {
+        "duracion_seg": round(t_etapa_match, 2),
+        "registros": exitos,
+        "unitario_seg": round(u_etapa_match, 4),
+        "tasa": f"{exitos/max(0.001, t_etapa_match):.1f} conv/s"
+    }
+    emitir("log", f"⏱️ Etapa Match & Conversión finalizada en {t_etapa_match:.1f}s ({u_etapa_match:.4f}s por conversión | {exitos/max(0.001, t_etapa_match):.1f} conv/s).")
     emitir("log", f"Audios convertidos y preparados en formato MP3: {exitos}")
     emitir("progreso", f"Match completado ({exitos} audios listos)", porcentaje=50, etapa="match", stats=stats)
     return exitos
@@ -459,6 +497,7 @@ def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
 # ETAPA 4: TRANSCRIPCIÓN CON WHISPER TURBO (GPU CUDA + GREEDY FP16)
 # -----------------------------------------------------------------------------
 def etapa_transcripcion(stats):
+    t0_etapa = time.perf_counter()
     emitir("progreso", "Cargando modelo de IA Whisper Turbo en GPU con aceleración Greedy FP16...", porcentaje=55, etapa="transcripcion", stats=stats)
     import whisper
     from pydub import AudioSegment
@@ -541,17 +580,34 @@ def etapa_transcripcion(stats):
                 conn.commit()
 
             if idx % 2 == 0 or idx == total_archivos:
+                t_transcurrido = time.perf_counter() - t0_etapa
+                u_trans = t_transcurrido / max(1, insertados)
                 stats["transcripciones"] = insertados
+                stats.setdefault("tiempos", {})["transcripcion"] = {
+                    "duracion_seg": round(t_transcurrido, 2),
+                    "registros": insertados,
+                    "unitario_seg": round(u_trans, 2),
+                    "tasa": f"{(insertados/max(0.001, t_transcurrido))*60:.1f} llam/min"
+                }
                 pct_trans = 55 + int((idx / total_archivos) * 20)
                 prom_t = sum(tiempos_recientes) / len(tiempos_recientes)
-                emitir("log", f"Transcritas {idx}/{total_archivos} llamadas con Whisper ({t_total:.1f}s | prom: {prom_t:.2f}s)...")
+                emitir("log", f"Transcritas {idx}/{total_archivos} llamadas con Whisper ({t_total:.1f}s | prom: {prom_t:.2f}s | rit: {u_trans:.2f}s/llam)...")
                 emitir("progreso", f"Transcribiendo ({idx}/{total_archivos})...", porcentaje=pct_trans, etapa="transcripcion", stats=stats)
         except Exception as e:
             emitir("log", f"Error transcribiendo {f}: {e}")
 
     conn.commit()
     conn.close()
+    t_total_trans = time.perf_counter() - t0_etapa
+    u_final = t_total_trans / max(1, insertados)
     stats["transcripciones"] = insertados
+    stats.setdefault("tiempos", {})["transcripcion"] = {
+        "duracion_seg": round(t_total_trans, 2),
+        "registros": insertados,
+        "unitario_seg": round(u_final, 2),
+        "tasa": f"{(insertados/max(0.001, t_total_trans))*60:.1f} llam/min"
+    }
+    emitir("log", f"⏱️ Etapa Transcripción finalizada en {t_total_trans:.1f}s ({u_final:.2f}s por llamada | {(insertados/max(0.001, t_total_trans))*60:.1f} llam/min).")
     emitir("log", f"Total transcripciones guardadas: {insertados}")
     emitir("progreso", f"Transcripción finalizada ({insertados} llamadas)", porcentaje=75, etapa="transcripcion", stats=stats)
     return insertados
@@ -560,6 +616,7 @@ def etapa_transcripcion(stats):
 # ETAPA 5: ANÁLISIS DE VARIABLES Y SCORING
 # -----------------------------------------------------------------------------
 def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
+    t0_etapa = time.perf_counter()
     emitir("progreso", "Ejecutando auditoría y análisis de calidad...", porcentaje=80, etapa="analisis", stats=stats)
 
     conn = get_db_connection()
@@ -695,9 +752,17 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     conn.close()
 
     prom_cal = round(df['EVALUACION'].mean() * 100, 2)
+    t_etapa_analisis = time.perf_counter() - t0_etapa
+    u_etapa_analisis = t_etapa_analisis / max(1, len(df_out))
     stats["analizadas"] = len(df_out)
     stats["calidad_promedio"] = f"{prom_cal}%"
-
+    stats.setdefault("tiempos", {})["analisis"] = {
+        "duracion_seg": round(t_etapa_analisis, 2),
+        "registros": len(df_out),
+        "unitario_seg": round(u_etapa_analisis, 4),
+        "tasa": f"{len(df_out)/max(0.001, t_etapa_analisis):.1f} audit/s"
+    }
+    emitir("log", f"⏱️ Etapa Auditoría finalizada en {t_etapa_analisis:.1f}s ({u_etapa_analisis:.4f}s por auditoría | {len(df_out)/max(0.001, t_etapa_analisis):.1f} audit/s).")
     emitir("log", f"Análisis finalizado: {len(df_out)} llamadas auditadas. Promedio calidad: {prom_cal}%")
     emitir("progreso", f"Auditoría completada ({len(df_out)} analizadas, {prom_cal}% calidad)", porcentaje=90, etapa="analisis", stats=stats)
     return len(df_out), prom_cal
@@ -706,6 +771,7 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
 # ETAPA 6: ACTUALIZAR RESUMEN PARA DASHBOARD
 # -----------------------------------------------------------------------------
 def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
+    t0_etapa = time.perf_counter()
     emitir("progreso", "Actualizando métricas para el Dashboard...", porcentaje=95, etapa="resumen", stats=stats)
     conn = get_db_connection()
     cur = conn.cursor()
@@ -839,6 +905,15 @@ def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
     conn.commit()
     conn.close()
 
+    t_etapa_resumen = time.perf_counter() - t0_etapa
+    total_an = stats.get("analizadas", 0) or stats.get("gestiones", 1)
+    stats.setdefault("tiempos", {})["resumen"] = {
+        "duracion_seg": round(t_etapa_resumen, 2),
+        "registros": total_an,
+        "unitario_seg": round(t_etapa_resumen / max(1, total_an), 4),
+        "tasa": f"{total_an / max(0.001, t_etapa_resumen):.1f} reg/s"
+    }
+    emitir("log", f"⏱️ Etapa Actualizar Dashboard finalizada en {t_etapa_resumen:.1f}s.")
     emitir("log", "Base de datos local actualizada con las nuevas métricas (resumen_maestro).")
     emitir("progreso", "Pipeline finalizado exitosamente.", porcentaje=100, etapa="completado", stats=stats)
 
