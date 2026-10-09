@@ -92,47 +92,77 @@ const Pipeline = () => {
     return () => clearInterval(interval);
   }, [status.isRunning]);
 
-  // Cálculo de Métricas de Rendimiento en Tiempo Real a partir de logs
+  // Cálculo de Métricas de Rendimiento en Tiempo Real a partir de logs y stats
   const metricasRendimiento = useMemo(() => {
     const logs = status.logs || [];
+    const stats = status.stats || {};
     const tiemposWhisper = [];
-    let totalColaWhisper = 0;
-    let actualWhisper = 0;
+    let totalColaWhisper = stats.matches || 1644;
+    let actualWhisper = stats.transcripciones || 0;
     let ultimoTiempoWhisper = null;
+    let ultimoPromedioReportado = null;
 
     // Buscar tiempos de llamadas en logs
     logs.forEach(line => {
-      const matchWhisper = line.match(/Transcritas\s+(\d+)\/(\d+)\s+llamadas.*?\((\d+(?:\.\d+)?)s\)/);
+      // Capturar: "Transcritas 1344/1644 llamadas con Whisper (12.7s | prom: 4.13s)..."
+      const matchWhisper = line.match(/Transcritas\s+(\d+)\/(\d+)\s+llamadas.*?\((\d+(?:\.\d+)?)s(?:\s*\|\s*prom:\s*(\d+(?:\.\d+)?)s)?\)/);
       if (matchWhisper) {
         const act = parseInt(matchWhisper[1], 10);
         const tot = parseInt(matchWhisper[2], 10);
-        const t = parseFloat(matchWhisper[3]);
-        tiemposWhisper.push(t);
-        actualWhisper = act;
-        totalColaWhisper = tot;
-        ultimoTiempoWhisper = t;
+        const tBatch = parseFloat(matchWhisper[3]);
+        const promRep = matchWhisper[4] ? parseFloat(matchWhisper[4]) : null;
+
+        if (act > actualWhisper) actualWhisper = act;
+        if (tot > 0) totalColaWhisper = tot;
+        if (promRep !== null && !isNaN(promRep)) {
+          ultimoPromedioReportado = promRep;
+          tiemposWhisper.push(promRep);
+        } else if (!isNaN(tBatch)) {
+          tiemposWhisper.push(tBatch);
+        }
+        ultimoTiempoWhisper = !isNaN(tBatch) ? tBatch : promRep;
+      }
+
+      // También soportar líneas simples: "Transcribiendo (1344/1644)..."
+      const matchTranscribiendo = line.match(/Transcribiendo\s*\((\d+)\/(\d+)\)/);
+      if (matchTranscribiendo) {
+        const act = parseInt(matchTranscribiendo[1], 10);
+        const tot = parseInt(matchTranscribiendo[2], 10);
+        if (act > actualWhisper) actualWhisper = act;
+        if (tot > 0) totalColaWhisper = tot;
       }
     });
 
-    const promSegundos = tiemposWhisper.length > 0 
-      ? (tiemposWhisper.reduce((a, b) => a + b, 0) / tiemposWhisper.length) 
-      : 3.5;
+    if (actualWhisper === 0 && stats.transcripciones) {
+      actualWhisper = stats.transcripciones;
+    }
+    if (totalColaWhisper === 0 && stats.matches) {
+      totalColaWhisper = stats.matches;
+    }
 
-    const llamadasMinuto = promSegundos > 0 ? (60 / promSegundos).toFixed(1) : '0';
+    const promSegundos = ultimoPromedioReportado !== null
+      ? ultimoPromedioReportado
+      : (tiemposWhisper.length > 0 
+          ? (tiemposWhisper.reduce((a, b) => a + b, 0) / tiemposWhisper.length) 
+          : 3.5);
+
+    const llamadasMinuto = promSegundos > 0 ? (60 / promSegundos).toFixed(1) : '15.0';
     const llamadasRestantes = Math.max(0, totalColaWhisper - actualWhisper);
     const etaSegundos = llamadasRestantes * promSegundos;
 
     return {
       ultimoTiempoWhisper: ultimoTiempoWhisper ? `${ultimoTiempoWhisper.toFixed(1)}s` : '--',
-      promSegundosPorLlamada: `${promSegundos.toFixed(1)}s`,
+      promSegundosPorLlamada: `${promSegundos.toFixed(2)}s`,
+      promSegundosNumero: promSegundos,
       llamadasMinuto,
       totalColaWhisper,
       actualWhisper,
       llamadasRestantes,
       etaTexto: actualWhisper > 0 ? formatETA(etaSegundos) : 'Estimando...',
+      etaSegundos,
       muestras: tiemposWhisper.length
     };
-  }, [status.logs]);
+  }, [status.logs, status.stats]);
 
   // Cálculo del avance de la etapa activa (proceso en ejecución)
   const activeStageProgress = useMemo(() => {
@@ -556,34 +586,34 @@ const Pipeline = () => {
       {/* PANEL DE MÉTRICAS Y VELOCIDAD DE TIEMPO REAL */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         {/* KPI 1: TIEMPO TOTAL PIPELINE */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <div>
-              <span className="text-[9px] font-black uppercase tracking-widest text-cyan-400">Tiempo Total Pipeline</span>
-              <div className="text-3xl font-black text-white mt-2 font-mono tracking-wider">
+            <div className="min-w-0 flex-1 pr-2">
+              <span className="text-[9px] font-black uppercase tracking-wider text-cyan-400 block truncate">Tiempo Total Pipeline</span>
+              <div className="text-2xl sm:text-3xl font-black text-white mt-2 font-mono tracking-tight truncate">
                 {formatDuracion(segundosTranscurridos)}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-cyan-500/10 rounded-2xl">⏱️</span>
+            <span className="text-2xl p-2.5 bg-cyan-500/10 rounded-2xl shrink-0">⏱️</span>
           </div>
-          <div className="text-[10px] text-gray-500 mt-3 flex items-center gap-1.5 font-bold">
-            <span className={`w-2 h-2 rounded-full ${status.isRunning ? 'bg-cyan-400 animate-pulse' : 'bg-gray-600'}`}></span>
-            {status.isRunning ? 'Cronómetro global en marcha' : 'En reposo'}
+          <div className="text-[10px] text-gray-500 mt-3 flex items-center gap-1.5 font-bold truncate">
+            <span className={`w-2 h-2 rounded-full shrink-0 ${status.isRunning ? 'bg-cyan-400 animate-pulse' : 'bg-gray-600'}`}></span>
+            <span className="truncate">{status.isRunning ? 'Cronómetro global en marcha' : 'En reposo'}</span>
           </div>
         </div>
 
         {/* KPI 2: TIEMPO PROCESO ACTIVO (INDEPENDIENTE) */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <div>
-              <span className="text-[9px] font-black uppercase tracking-widest text-amber-400">Tiempo Proceso Activo</span>
-              <div className="text-3xl font-black text-amber-300 mt-2 font-mono tracking-wider">
+            <div className="min-w-0 flex-1 pr-2">
+              <span className="text-[9px] font-black uppercase tracking-wider text-amber-400 block truncate">Tiempo Proceso Activo</span>
+              <div className="text-2xl sm:text-3xl font-black text-amber-300 mt-2 font-mono tracking-tight truncate">
                 {status.isRunning && metricasEtapas[status.currentStage] 
                   ? metricasEtapas[status.currentStage].duracionTexto 
                   : status.currentStage === 'completado' ? 'Finalizado' : '--'}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-amber-500/10 rounded-2xl">⏳</span>
+            <span className="text-2xl p-2.5 bg-amber-500/10 rounded-2xl shrink-0">⏳</span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 font-bold truncate">
             {status.isRunning 
@@ -593,39 +623,56 @@ const Pipeline = () => {
         </div>
 
         {/* KPI 3: TIEMPO POR REGISTRO (ETAPA ACTIVA) */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <div>
-              <span className="text-[9px] font-black uppercase tracking-widest text-emerald-400">Tiempo por Registro</span>
-              <div className="text-2xl sm:text-3xl font-black text-emerald-400 mt-2 font-mono tracking-wider truncate">
-                {status.isRunning && metricasEtapas[status.currentStage] 
+            <div className="min-w-0 flex-1 pr-2">
+              <span className="text-[9px] font-black uppercase tracking-wider text-emerald-400 block truncate">Tiempo por Registro</span>
+              {(() => {
+                const raw = status.isRunning && metricasEtapas[status.currentStage] 
                   ? metricasEtapas[status.currentStage].tiempoUnitario 
-                  : status.currentStage === 'completado' ? 'Completado' : '< 0.1s'}
-              </div>
+                  : status.currentStage === 'completado' ? 'Completado' : '< 0.1s';
+                
+                const slashIdx = raw.indexOf('/');
+                const valor = slashIdx !== -1 ? raw.substring(0, slashIdx).trim() : raw;
+                const unidad = slashIdx !== -1 ? `por ${raw.substring(slashIdx + 1).trim()}` : '';
+
+                return (
+                  <div className="mt-2 flex flex-wrap items-baseline gap-1.5 overflow-hidden">
+                    <span className="text-2xl sm:text-3xl font-black text-emerald-400 font-mono tracking-tight truncate">
+                      {valor}
+                    </span>
+                    {unidad && (
+                      <span className="text-[11px] font-bold text-gray-400 uppercase tracking-tight whitespace-nowrap">
+                        {unidad}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
-            <span className="text-2xl p-2.5 bg-emerald-500/10 rounded-2xl">⚡</span>
+            <span className="text-2xl p-2.5 bg-emerald-500/10 rounded-2xl shrink-0">⚡</span>
           </div>
-          <div className="text-[10px] text-gray-400 mt-3 font-bold truncate">
+          <div className="text-[10px] text-emerald-400/90 mt-3 font-bold truncate">
             {status.isRunning && metricasEtapas[status.currentStage]?.tasa && metricasEtapas[status.currentStage]?.tasa !== '--'
-              ? `Ritmo: ${metricasEtapas[status.currentStage].tasa}` 
+              ? `⚡ Ritmo: ${metricasEtapas[status.currentStage].tasa}` 
               : 'Velocidad unitaria calculada'}
           </div>
         </div>
 
         {/* KPI 4: TIEMPO RESTANTE (ETA) */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
-            <div>
-              <span className="text-[9px] font-black uppercase tracking-widest text-purple-400">Tiempo Restante (ETA)</span>
-              <div className="text-3xl font-black text-purple-300 mt-2 font-mono tracking-wider">
+            <div className="min-w-0 flex-1 pr-2">
+              <span className="text-[9px] font-black uppercase tracking-wider text-purple-400 block truncate">Tiempo Restante (ETA)</span>
+              <div className="text-2xl sm:text-3xl font-black text-purple-300 mt-2 font-mono tracking-tight truncate">
                 {status.currentStage === 'transcripcion' ? metricasRendimiento.etaTexto : status.currentStage === 'completado' ? '0s' : '--'}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-purple-500/10 rounded-2xl">🎯</span>
+            <span className="text-2xl p-2.5 bg-purple-500/10 rounded-2xl shrink-0">🎯</span>
           </div>
-          <div className="text-[10px] text-gray-500 mt-3 font-bold">
+          <div className="text-[10px] text-gray-400 mt-3 font-bold truncate">
             {status.currentStage === 'transcripcion' 
-              ? `Restantes: ${metricasRendimiento.llamadasRestantes} de ${metricasRendimiento.totalColaWhisper}` 
+              ? `🎯 Restantes: ${metricasRendimiento.llamadasRestantes} de ${metricasRendimiento.totalColaWhisper}` 
               : 'Estimación dinámica de fin'}
           </div>
         </div>
