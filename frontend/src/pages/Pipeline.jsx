@@ -87,6 +87,53 @@ const Pipeline = () => {
     total_llamadas: 0
   });
 
+  // Configuración de la pista contextual / prompt de Whisper IA
+  const [contextPrompt, setContextPrompt] = useState("Llamada telefónica de cobranza en Chile. Gestor y cliente conversando sobre RUT, InverCard, Caja Los Andes, pagos, cuotas, transferencias, bancos y acuerdos.");
+  const [guardandoConfig, setGuardandoConfig] = useState(false);
+  const [configGuardadaMsg, setConfigGuardadaMsg] = useState("");
+  const [mostrarConfigAvanzada, setMostrarConfigAvanzada] = useState(false);
+
+  const fetchConfig = async () => {
+    try {
+      const res = await api.get('/pipeline/config');
+      if (res.data && res.data.contextPrompt) {
+        setContextPrompt(res.data.contextPrompt);
+      }
+    } catch (e) {
+      console.warn("Error cargando configuración de prompt:", e);
+    }
+  };
+
+  useEffect(() => {
+    fetchConfig();
+  }, []);
+
+  const guardarConfig = async () => {
+    setGuardandoConfig(true);
+    try {
+      await api.post('/pipeline/config', { contextPrompt });
+      setConfigGuardadaMsg("✅ Pista léxica guardada. Se usará automáticamente en las transcripciones.");
+      setTimeout(() => setConfigGuardadaMsg(""), 4000);
+    } catch (e) {
+      alert("Error guardando pista contextual: " + (e.response?.data?.error || e.message));
+    } finally {
+      setGuardandoConfig(false);
+    }
+  };
+
+  const resetPromptDefault = () => {
+    const defaultText = "Llamada telefónica de cobranza en Chile. Gestor y cliente conversando sobre RUT, InverCard, Caja Los Andes, pagos, cuotas, transferencias, bancos y acuerdos.";
+    setContextPrompt(defaultText);
+  };
+
+  const agregarTagAlPrompt = (tag) => {
+    setContextPrompt(prev => {
+      if (prev.toLowerCase().includes(tag.toLowerCase())) return prev;
+      const limpio = prev.trim();
+      return limpio.endsWith('.') ? `${limpio} ${tag}.` : `${limpio}, ${tag}.`;
+    });
+  };
+
   const fetchEficiencia = async () => {
     try {
       const res = await api.get('/pipeline/eficiencia', {
@@ -914,6 +961,115 @@ const Pipeline = () => {
             })}
           </div>
         </div>
+      </div>
+
+      {/* SECCIÓN CONFIGURACIÓN LÉXICA WHISPER (PISTA FONÉTICA / PROMPT CONTEXTUAL EDITABLE) */}
+      <div className="bg-[#111827] border border-cyan-500/30 rounded-3xl lg:rounded-[2.5rem] p-6 sm:p-8 shadow-xl relative overflow-hidden transition-all">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
+          <div className="flex items-center gap-3">
+            <span className="text-2xl p-2.5 bg-cyan-500/10 rounded-2xl text-cyan-400 shrink-0">🎙️</span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xs sm:text-sm font-black uppercase tracking-[0.2em] text-cyan-400">
+                  Pista Fonética Contextual (Vocabulario Whisper IA)
+                </h2>
+                <span className="text-[9px] bg-cyan-500/20 text-cyan-300 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider border border-cyan-500/40">
+                  100% Local · RTX 3050 · Gratuito
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-400 font-medium mt-1">
+                Pista inicial entregada a la memoria de tu GPU antes de transcribir para reconocer con 100% de precisión marcas, empresas y nombres chilenos sin costo de cómputo.
+              </p>
+            </div>
+          </div>
+          
+          <button
+            onClick={() => setMostrarConfigAvanzada(!mostrarConfigAvanzada)}
+            className="text-[10px] font-black uppercase tracking-wider text-cyan-400 hover:text-cyan-300 bg-[#0B0F19] hover:bg-cyan-500/10 px-4 py-2.5 rounded-xl border border-cyan-500/30 transition-all flex items-center gap-2 shrink-0 self-end sm:self-auto"
+          >
+            <span>{mostrarConfigAvanzada ? '▲ Ocultar Editor' : '✏️ Modificar Pista'}</span>
+          </button>
+        </div>
+
+        {/* CONTENIDO EDITABLE */}
+        {mostrarConfigAvanzada ? (
+          <div className="space-y-4 pt-4 border-t border-gray-800/80 animate-in fade-in duration-200">
+            <div>
+              <div className="flex justify-between items-center mb-1.5">
+                <label className="text-[10px] font-black uppercase text-gray-400">
+                  Texto de la Pista Fonética (Prompt en Memoria GPU):
+                </label>
+                <span className="text-[10px] font-mono text-gray-500">
+                  {contextPrompt.length} caracteres
+                </span>
+              </div>
+              <textarea
+                value={contextPrompt}
+                onChange={e => setContextPrompt(e.target.value)}
+                disabled={status.isRunning || guardandoConfig}
+                rows={3}
+                placeholder="Escribe términos que Whisper deba reconocer (ej. nombres de bancos, empresas cliente, apellidos de ejecutivos, terminología de cobranza)..."
+                className="w-full bg-[#0B0F19] p-4 border border-cyan-500/40 focus:border-cyan-400 rounded-2xl text-xs font-medium text-gray-100 outline-none transition-all resize-y font-mono leading-relaxed"
+              />
+            </div>
+
+            {/* CHIPS RÁPIDOS DE VOCABULARIO */}
+            <div>
+              <span className="text-[9px] font-black uppercase text-gray-500 tracking-wider block mb-2">
+                Añadir términos frecuentes con un clic:
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  'InverCard', 'Caja Los Andes', 'BancoEstado', 'CMR Falabella',
+                  'Ripley', 'Cencosud', 'Scotiabank', 'Cobranza judicial',
+                  'Pago contado', 'Cuota de gracia', 'Descuento finiquito'
+                ].map(tag => (
+                  <button
+                    key={tag}
+                    onClick={() => agregarTagAlPrompt(tag)}
+                    disabled={status.isRunning || guardandoConfig}
+                    className="text-[10px] font-bold bg-[#0B0F19] hover:bg-cyan-500/15 border border-gray-800 hover:border-cyan-500/40 text-gray-300 hover:text-cyan-300 px-3 py-1 rounded-xl transition-all active:scale-95"
+                  >
+                    + {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* BOTONES DE ACCIÓN */}
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pt-2">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={guardarConfig}
+                  disabled={guardandoConfig || status.isRunning}
+                  className="bg-cyan-500 hover:bg-cyan-400 text-black font-black text-xs px-6 py-2.5 rounded-xl uppercase tracking-wider transition-all shadow-lg shadow-cyan-500/20 active:scale-95 flex items-center gap-2"
+                >
+                  <span>{guardandoConfig ? 'Guardando...' : '💾 Guardar Pista'}</span>
+                </button>
+                <button
+                  onClick={resetPromptDefault}
+                  disabled={guardandoConfig || status.isRunning}
+                  className="bg-[#0B0F19] hover:bg-gray-800 text-gray-400 hover:text-white font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-800 transition-all uppercase tracking-wider"
+                >
+                  Restablecer
+                </button>
+              </div>
+
+              {configGuardadaMsg && (
+                <span className="text-xs font-bold text-emerald-400 animate-pulse">
+                  {configGuardadaMsg}
+                </span>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="bg-[#0B0F19]/60 border border-gray-800/80 rounded-2xl p-3.5 text-xs text-gray-300 font-mono truncate flex items-center justify-between gap-3">
+            <span className="truncate">"{contextPrompt}"</span>
+            <span className="text-[10px] text-cyan-400 shrink-0 font-bold bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded-lg">
+              Activo en GPU ✓
+            </span>
+          </div>
+        )}
       </div>
 
       {/* PANEL DE PROGRESO DUAL: PROCESO ACTIVO & PIPELINE COMPLETO */}

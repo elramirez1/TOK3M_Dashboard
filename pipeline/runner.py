@@ -507,6 +507,22 @@ def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
     return exitos
 
 # -----------------------------------------------------------------------------
+def cargar_config_pipeline():
+    cfg_file = os.path.join(SCRIPT_DIR, "pipeline_config.json")
+    default_prompt = "Llamada telefónica de cobranza en Chile. Gestor y cliente conversando sobre RUT, InverCard, Caja Los Andes, pagos, cuotas, transferencias, bancos y acuerdos."
+    default_cfg = {
+        "contextPrompt": default_prompt,
+        "minSilenceMs": 500
+    }
+    if os.path.exists(cfg_file):
+        try:
+            with open(cfg_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return {**default_cfg, **data}
+        except Exception:
+            pass
+    return default_cfg
+
 # -----------------------------------------------------------------------------
 # ETAPA 4: TRANSCRIPCIÓN CON FASTER-WHISPER TURBO (CTRANSLATE2 CUDA FP16 + VAD)
 # -----------------------------------------------------------------------------
@@ -521,6 +537,11 @@ def etapa_transcripcion(stats):
         emitir("log", "No hay archivos pendientes para transcribir.")
         return 0
 
+    cfg = cargar_config_pipeline()
+    context_prompt = str(cfg.get("contextPrompt") or "").strip()
+    min_silence = int(cfg.get("minSilenceMs") or 500)
+    emitir("log", f"Pista léxica contextual activa: \"{context_prompt[:70]}...\"")
+
     # Inicializar Faster-Whisper (CTranslate2 nativo en GPU) con fallback seguro
     usar_faster = True
     try:
@@ -532,9 +553,6 @@ def etapa_transcripcion(stats):
         import whisper
         model = whisper.load_model("turbo")
         usar_faster = False
-
-    # Prompt léxico de dominio chileno de cobranza (100% local, 0 costo, mejora fidelidad de nombres y marcas)
-    context_prompt = "Llamada telefónica de cobranza en Chile. Gestor y cliente conversando sobre RUT, InverCard, Caja Los Andes, pagos, cuotas, transferencias, bancos y acuerdos."
 
     conn = get_db_connection()
     insertados = 0

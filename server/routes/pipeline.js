@@ -44,6 +44,40 @@ let activeProcess = null;
 const sqlite3 = require('sqlite3').verbose();
 const DB_PATH = 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
 
+const CONFIG_FILE = path.resolve(__dirname, '..', '..', 'pipeline', 'pipeline_config.json');
+
+const DEFAULT_CONFIG = {
+    contextPrompt: "Llamada telefónica de cobranza en Chile. Gestor y cliente conversando sobre RUT, InverCard, Caja Los Andes, pagos, cuotas, transferencias, bancos y acuerdos.",
+    minSilenceMs: 500
+};
+
+router.get('/config', (req, res) => {
+    try {
+        if (fs.existsSync(CONFIG_FILE)) {
+            const data = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8'));
+            return res.json({ ...DEFAULT_CONFIG, ...data });
+        }
+    } catch (e) {
+        console.warn('Error leyendo pipeline_config.json:', e.message);
+    }
+    res.json(DEFAULT_CONFIG);
+});
+
+router.post('/config', (req, res) => {
+    try {
+        const { contextPrompt, minSilenceMs } = req.body || {};
+        const newConfig = {
+            contextPrompt: typeof contextPrompt === 'string' ? contextPrompt.trim() : DEFAULT_CONFIG.contextPrompt,
+            minSilenceMs: Number(minSilenceMs) || DEFAULT_CONFIG.minSilenceMs,
+            updatedAt: new Date().toISOString()
+        };
+        fs.writeFileSync(CONFIG_FILE, JSON.stringify(newConfig, null, 2), 'utf-8');
+        res.json({ message: 'Configuración actualizada exitosamente', config: newConfig });
+    } catch (e) {
+        res.status(500).json({ error: 'Error guardando configuración: ' + e.message });
+    }
+});
+
 router.get('/status', (req, res) => {
     res.json(pipelineState);
 });
