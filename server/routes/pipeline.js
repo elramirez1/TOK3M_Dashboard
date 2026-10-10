@@ -253,4 +253,68 @@ router.post('/stop', (req, res) => {
     res.json({ message: 'No había ningún pipeline en ejecución' });
 });
 
+router.post('/sync', (req, res) => {
+    if (pipelineState.isRunning) {
+        return res.status(400).json({ error: 'Ya hay un proceso del pipeline en ejecución.' });
+    }
+
+    const { fechaInicio, fechaFin } = req.body || {};
+    const scriptPath = path.resolve(__dirname, '..', '..', 'pipeline', 'runner.py');
+    const pythonExe = 'C:\\Python\\python.exe';
+
+    const args = [scriptPath, '--auto-sync'];
+    if (fechaInicio && fechaFin) {
+        args.push('--inicio', fechaInicio.replace(/-/g, ''), '--fin', fechaFin.replace(/-/g, ''));
+    }
+
+    pipelineState = {
+        isRunning: true,
+        version: '2.0.0-ULTRA',
+        currentStage: 'sincronizando',
+        progress: 10,
+        logs: [`[${new Date().toLocaleTimeString()}] 🛡️ Iniciando Auto-Sincronización de integridad en Dashboard...`],
+        stats: {},
+        error: null,
+        startedAt: new Date().toISOString()
+    };
+
+    try {
+        activeProcess = spawn(pythonExe, args, {
+            cwd: path.dirname(scriptPath),
+            env: { ...process.env, PYTHONUNBUFFERED: '1' }
+        });
+    } catch (err) {
+        pipelineState.isRunning = false;
+        pipelineState.error = err.message;
+        return res.status(500).json({ error: 'Error al iniciar sincronización: ' + err.message });
+    }
+
+    activeProcess.stdout.on('data', (data) => {
+        const lines = data.toString('utf-8').split('\n');
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+                const event = JSON.parse(trimmed);
+                if (event.mensaje) {
+                    pipelineState.logs.push(`[${event.timestamp || new Date().toLocaleTimeString()}] ${event.mensaje}`);
+                }
+            } catch (e) {
+                pipelineState.logs.push(`[${new Date().toLocaleTimeString()}] ${trimmed}`);
+            }
+        }
+    });
+
+    activeProcess.on('close', (code) => {
+        pipelineState.isRunning = false;
+        activeProcess = null;
+        pipelineState.currentStage = code === 0 ? 'completado' : 'error';
+        pipelineState.progress = 100;
+        pipelineState.logs.push(`[${new Date().toLocaleTimeString()}] Sincronización finalizada (código ${code}).`);
+        saveState(pipelineState);
+    });
+
+    res.json({ message: 'Auto-sincronización iniciada', args });
+});
+
 module.exports = router;

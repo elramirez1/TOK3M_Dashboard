@@ -4,49 +4,13 @@
   "currentStage": "completado",
   "progress": 100,
   "logs": [
-    "[10:24:22] Inicializando TOK3M Pipeline v2.0 Ultra para rango 20261008 - 20261008...",
-    "[10:24:24] Conectando a SQL Server InverCard...",
-    "[10:24:26] Gestiones guardadas en base de datos local (6956 registros)",
-    "[10:24:29] Conectando al SFTP Asterisk (192.168.100.22)...",
-    "[10:24:29] Archivos encontrados en conmutador para 20261008: 9842",
-    "[10:32:01] Descarga finalizada: 9766 archivos nuevos descargados con acelerador multi-hilo",
-    "[10:32:05] Emparejando llamadas con grabaciones Asterisk...",
-    "[10:33:15] Cruce CDR completado: 1695 llamadas coincidentes",
-    "[10:33:20] Conversión concurrente a MP3 finalizada (1695 audios listos)",
-    "[10:33:25] Cargando modelo Whisper Turbo en GPU CUDA...",
-    "[10:33:30] Modelo Whisper Turbo cargado exitosamente en GPU (Aceleración Greedy FP16 activa)",
-    "[11:45:00] Transcribiendo llamadas con Whisper Turbo GPU...",
-    "[13:41:05] Transcripción finalizada exitosamente (1644 llamadas)",
-    "[13:41:10] ⚡ Eficiencia RTF Whisper: 31.26h de audio procesadas en 1.71h GPU (Ratio: 5.47% | 18.27x tiempo real)",
-    "[13:41:15] Ejecutando auditoría y análisis de calidad...",
-    "[13:43:10] Auditoría completada (1644 llamadas evaluadas | Calidad promedio: 52.82%)",
-    "[13:43:15] Actualizando métricas para el Dashboard y consolidando Cubo OLAP...",
-    "[13:43:20] Base de datos local SQLite WAL consolidada exitosamente",
-    "[13:43:22] Pipeline finalizado exitosamente (100% de etapas completadas)"
+    "[9:03:21 p. m.] 🛡️ Iniciando Auto-Sincronización de integridad en Dashboard...",
+    "[21:03:21] Iniciando modo Auto-Sincronización de llamadas huérfanas...",
+    "[21:03:22] 🛡️ [INTEGRIDAD OK] Todas las llamadas transcritas están 100% sincronizadas en el Dashboard.",
+    "[21:03:22] Auto-sincronización finalizada exitosamente.",
+    "[9:03:22 p. m.] Sincronización finalizada (código 0)."
   ],
-  "stats": {
-    "gestiones": 6956,
-    "grabaciones": 9842,
-    "matches": 1695,
-    "transcripciones": 1644,
-    "analizadas": 1644,
-    "calidad_promedio": "52.82%",
-    "eficiencia_audio": {
-      "total_segundos_audio": 112546,
-      "total_segundos_transcripcion": 6160,
-      "ratio": 0.0547,
-      "ratio_porcentaje": "5.47%",
-      "factor_aceleracion": "18.27x"
-    },
-    "tiempos": {
-      "gestiones": { "duracion_seg": 2, "registros": 6956, "unitario_seg": 0.0003, "tasa": "3478 gest/s" },
-      "descarga": { "duracion_seg": 452, "registros": 9842, "unitario_seg": 0.046, "tasa": "21.6 audios/s" },
-      "match": { "duracion_seg": 70, "registros": 1695, "unitario_seg": 0.041, "tasa": "24.2 conv/s" },
-      "transcripcion": { "duracion_seg": 6160, "registros": 1644, "unitario_seg": 3.75, "tasa": "16.0 llam/min", "rtf_ratio": "5.47%", "rtf_speedup": "18.27x" },
-      "analisis": { "duracion_seg": 125, "registros": 1644, "unitario_seg": 0.076, "tasa": "13.2 anal/s" },
-      "resumen": { "duracion_seg": 10, "registros": 1644, "unitario_seg": 0.006, "tasa": "164.4 reg/s" }
-    }
-  },
+  "stats": {},
   "error": null,
-  "startedAt": "2026-10-09T13:24:22.076Z"
+  "startedAt": "2026-10-10T00:03:21.289Z"
 }
