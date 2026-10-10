@@ -10,6 +10,7 @@ import Ppm from './pages/Ppm';
 import TextMining from './pages/TextMining'; 
 import Cubo from './pages/Cubo'; 
 import Pipeline from './pages/Pipeline';
+import Operacion from './pages/Operacion';
 import Login from './components/Login';
 import logo from './assets/logo.jpg';
 
@@ -305,6 +306,7 @@ function App() {
 
   const modulos = [
     { id: 'pipeline', icon: '⚡', name: 'PIPELINE CORE', kpi: 'CORE', color: '#10b981', colorClass: 'text-emerald-400', desc: 'Descarga SFTP, cruce BBDD, transcripción Whisper Turbo GPU y scoring analítico.' },
+    { id: 'operacion', icon: '⚙️', name: 'OPERACIÓN & RATIOS', kpi: 'OPS', color: '#38bdf8', colorClass: 'text-sky-400', desc: 'Embudo de conversión: Gestiones CRM vs Grabaciones PBX vs Transcripciones Whisper vs QA.' },
     { id: 'resumen', icon: '📊', name: 'RESUMEN EJECUTIVO', kpi: 'LIVE', color: '#3b82f6', colorClass: 'text-blue-500', desc: 'Panel macro de tendencias, efectividad global, contacto y comparativas.' },
     { id: 'calidad', icon: '🎯', name: 'PAUTA DE CALIDAD', kpi: 'CALI', color: '#8b5cf6', colorClass: 'text-purple-500', desc: 'Cumplimiento normativo, notas por protocolo, saludo y validación legal.' },
     { id: 'riesgo', icon: '🚨', name: 'MATRIZ DE RIESGO', kpi: 'RISK', color: '#ef4444', colorClass: 'text-red-500', desc: 'Alertas de reclamos Sernac, CMF, amenazas judiciales y trato agresivo.' },
@@ -561,6 +563,7 @@ function App() {
                   if (m.id === 'ppm') return Number(stats.promedio_ppm || 0).toFixed(1);
                   if (m.id === 'textmining') return palabraKPI.toUpperCase();
                   if (m.id === 'pipeline') return pipelineTelemetry.isRunning ? `${pipelineTelemetry.progress}%` : 'CORE';
+                  if (m.id === 'operacion') return 'EMBUDO';
                   return 'DATA';
                 };
 
@@ -600,7 +603,7 @@ function App() {
         ) : (
           /* VISTAS DE MÓDULOS Y FILTROS */
           <div className="space-y-6">
-            {view !== 'pipeline' && (
+            {view !== 'pipeline' && view !== 'operacion' && (
               <div className="flex flex-col md:flex-row items-center gap-4 bg-[#111827]/90 backdrop-blur-md p-5 md:p-6 rounded-2xl lg:rounded-3xl border border-gray-800 shadow-2xl">
                 
                 {/* 1. SELECTORES DE FECHA */}
@@ -678,6 +681,7 @@ function App() {
                {view === 'textmining' && <TextMining data={datosTextMining} isFetching={cargando} />}
                {view === 'cubo' && <Cubo data={datosCubo} />}
                {view === 'pipeline' && <Pipeline />}
+               {view === 'operacion' && <Operacion />}
             </div>
           </div>
         )}

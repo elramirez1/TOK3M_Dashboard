@@ -1,5 +1,5 @@
 {
-  "contextPrompt": "Llamada telefónica de cobranza en Chile. Gestor y cliente conversando sobre RUT, InverCard, Caja Los Andes, pagos, cuotas, transferencias, bancos y acuerdos.",
+  "contextPrompt": "Llamada telefónica de cobranza en Chile. Gestor y cliente conversando sobre RUT, InverCard, pagos, cuotas.",
   "minSilenceMs": 500,
-  "updatedAt": "2026-10-10T00:32:13.035Z"
+  "updatedAt": "2026-10-10T00:36:40.370Z"
 }

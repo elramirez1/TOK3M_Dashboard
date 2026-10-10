@@ -1217,6 +1217,11 @@ def main():
     finally:
         # GARANTÍA TOTAL: Auto-sincronizar cualquier llamada pendiente en el período de ejecución
         auto_sanar_y_sincronizar_dashboard(stats, inicio_filtro=inicio, fin_filtro=fin)
+        try:
+            from calcular_operacion import calcular_resumen_operativo
+            calcular_resumen_operativo()
+        except Exception:
+            pass
 
 if __name__ == "__main__":
     main()

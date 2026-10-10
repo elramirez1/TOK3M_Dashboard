@@ -1,16 +1,63 @@
 {
   "isRunning": false,
-  "version": "2.0.0-ULTRA",
-  "currentStage": "completado",
-  "progress": 100,
+  "version": "2.1.0-LIGHTNING",
+  "currentStage": "error",
+  "progress": 80,
   "logs": [
-    "[9:03:21 p. m.] 🛡️ Iniciando Auto-Sincronización de integridad en Dashboard...",
-    "[21:03:21] Iniciando modo Auto-Sincronización de llamadas huérfanas...",
-    "[21:03:22] 🛡️ [INTEGRIDAD OK] Todas las llamadas transcritas están 100% sincronizadas en el Dashboard.",
-    "[21:03:22] Auto-sincronización finalizada exitosamente.",
-    "[9:03:22 p. m.] Sincronización finalizada (código 0)."
+    "[9:37:43 p. m.] Inicializando TOK3M Pipeline v2.0 Ultra (Motor Acelerado) para rango 20250609 - 20250630...",
+    "[21:37:43] Iniciando TOK3M Pipeline v2.1.0-LIGHTNING (Faster-Whisper Turbo CTranslate2 (CUDA FP16) + Silero VAD + Context Biasing) para período: 20250609 - 20250630",
+    "[21:37:43] Conectando a SQL Server InverCard...",
+    "[21:37:43] Consultando gestiones para período 20250609 - 20250630...",
+    "[21:37:53] Error en ejecución del pipeline: ('08001', '[08001] [Microsoft][ODBC Driver 17 for SQL Server]TCP Provider: Timeout error [258].  (258) (SQLDriverConnect); [08001] [Microsoft][ODBC Driver 17 for SQL Server]Login timeout expired (0); [08001] [Microsoft][ODBC Driver 17 for SQL Server]Unable to complete login process due to delay in prelogin response (258)')",
+    "[21:37:54] 🛡️ [SELF-HEALING] Detectados 12 días con transcripciones pendientes de reflejar en Dashboard...",
+    "[21:37:54] 🛡️ [SELF-HEALING] Sincronizando día 20250616 (Transcritas: 3075 | En Dashboard: 0)...",
+    "[21:37:54] Ejecutando auditoría y análisis de calidad...",
+    "[21:37:57] Llamadas leídas para análisis: 3075",
+    "[21:38:19] ⏱️ Etapa Auditoría finalizada en 25.4s (0.0083s por auditoría | 120.9 audit/s).",
+    "[21:38:19] Análisis finalizado: 3075 llamadas auditadas. Promedio calidad: 53.32%",
+    "[21:38:19] Auditoría completada (3075 analizadas, 53.32% calidad)",
+    "[21:38:19] Actualizando métricas para el Dashboard...",
+    "[21:38:19] ⏱️ Etapa Actualizar Dashboard finalizada en 0.3s.",
+    "[21:38:19] Base de datos local actualizada con las nuevas métricas (resumen_maestro).",
+    "[21:38:19] Pipeline finalizado exitosamente.",
+    "[21:38:19] 🛡️ [SELF-HEALING] Sincronizando día 20250617 (Transcritas: 2677 | En Dashboard: 0)...",
+    "[21:38:19] Ejecutando auditoría y análisis de calidad...",
+    "[21:38:21] Llamadas leídas para análisis: 2677",
+    "[21:38:41] ⏱️ Etapa Auditoría finalizada en 21.1s (0.0079s por auditoría | 126.8 audit/s).",
+    "[21:38:41] Análisis finalizado: 2677 llamadas auditadas. Promedio calidad: 53.17%",
+    "[21:38:41] Auditoría completada (2677 analizadas, 53.17% calidad)",
+    "[21:38:41] Actualizando métricas para el Dashboard...",
+    "[21:38:41] ⏱️ Etapa Actualizar Dashboard finalizada en 0.2s.",
+    "[21:38:41] Base de datos local actualizada con las nuevas métricas (resumen_maestro).",
+    "[21:38:41] Pipeline finalizado exitosamente.",
+    "[21:38:41] 🛡️ [SELF-HEALING] Sincronizando día 20250618 (Transcritas: 2377 | En Dashboard: 0)...",
+    "[21:38:41] Ejecutando auditoría y análisis de calidad...",
+    "[21:38:42] Llamadas leídas para análisis: 2377",
+    "[9:38:53 p. m.] Proceso cancelado por el usuario.",
+    "[ERROR] El proceso terminó con error (código null)."
   ],
-  "stats": {},
-  "error": null,
-  "startedAt": "2026-10-10T00:03:21.289Z"
+  "stats": {
+    "gestiones": 0,
+    "grabaciones": 0,
+    "matches": 0,
+    "transcripciones": 0,
+    "analizadas": 2677,
+    "calidad_promedio": "53.17%",
+    "tiempos": {
+      "analisis": {
+        "duracion_seg": 21.11,
+        "registros": 2677,
+        "unitario_seg": 0.0079,
+        "tasa": "126.8 audit/s"
+      },
+      "resumen": {
+        "duracion_seg": 0.17,
+        "registros": 2677,
+        "unitario_seg": 0.0001,
+        "tasa": "16142.3 reg/s"
+      }
+    }
+  },
+  "error": "Proceso terminado con código de salida null",
+  "startedAt": "2026-10-10T00:37:43.171Z"
 }
