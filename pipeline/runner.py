@@ -25,8 +25,8 @@ import pandas as pd
 import numpy as np
 
 # Metadatos de Versión
-PIPELINE_VERSION = "2.0.0-ULTRA"
-PIPELINE_ENGINE = "Whisper Turbo (CUDA Greedy FP16) + Multi-Threaded IO"
+PIPELINE_VERSION = "2.1.0-LIGHTNING"
+PIPELINE_ENGINE = "Faster-Whisper Turbo CTranslate2 (CUDA FP16) + Silero VAD + Context Biasing"
 
 # Configurar stdout con autoflush y codificación utf-8
 sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
@@ -507,13 +507,12 @@ def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
     return exitos
 
 # -----------------------------------------------------------------------------
-# ETAPA 4: TRANSCRIPCIÓN CON WHISPER TURBO (GPU CUDA + GREEDY FP16)
+# -----------------------------------------------------------------------------
+# ETAPA 4: TRANSCRIPCIÓN CON FASTER-WHISPER TURBO (CTRANSLATE2 CUDA FP16 + VAD)
 # -----------------------------------------------------------------------------
 def etapa_transcripcion(stats):
     t0_etapa = time.perf_counter()
-    emitir("progreso", "Cargando modelo de IA Whisper Turbo en GPU con aceleración Greedy FP16...", porcentaje=55, etapa="transcripcion", stats=stats)
-    import whisper
-    from pydub import AudioSegment
+    emitir("progreso", "Cargando motor Faster-Whisper Turbo en GPU con aceleración CTranslate2 FP16 + Silero VAD...", porcentaje=55, etapa="transcripcion", stats=stats)
 
     archivos = [f for f in os.listdir(AUDIO_DEST_DIR) if f.lower().endswith((".mp3", ".wav"))]
     emitir("log", f"Archivos en cola para transcripción: {len(archivos)}")
@@ -522,9 +521,21 @@ def etapa_transcripcion(stats):
         emitir("log", "No hay archivos pendientes para transcribir.")
         return 0
 
-    model = whisper.load_model("turbo")
-    emitir("log", "Modelo Whisper Turbo cargado exitosamente en GPU (Aceleración Greedy FP16 activa).")
-    
+    # Inicializar Faster-Whisper (CTranslate2 nativo en GPU) con fallback seguro
+    usar_faster = True
+    try:
+        import faster_whisper
+        model = faster_whisper.WhisperModel("turbo", device="cuda", compute_type="float16")
+        emitir("log", "⚡ Motor Faster-Whisper Turbo activo en GPU (CTranslate2 CUDA FP16 + Silero VAD + Prompt Léxico).")
+    except Exception as e:
+        emitir("log", f"Aviso de compatibilidad: Cargando fallback Whisper PyTorch ({e})")
+        import whisper
+        model = whisper.load_model("turbo")
+        usar_faster = False
+
+    # Prompt léxico de dominio chileno de cobranza (100% local, 0 costo, mejora fidelidad de nombres y marcas)
+    context_prompt = "Llamada telefónica de cobranza en Chile. Gestor y cliente conversando sobre RUT, InverCard, Caja Los Andes, pagos, cuotas, transferencias, bancos y acuerdos."
+
     conn = get_db_connection()
     insertados = 0
     total_archivos = len(archivos)
@@ -536,33 +547,43 @@ def etapa_transcripcion(stats):
         ruta = os.path.join(AUDIO_DEST_DIR, f)
         try:
             t0 = time.perf_counter()
-            # Inferencia acelerada con Greedy Decoding
-            res = model.transcribe(
-                ruta,
-                language="es",
-                fp16=True,
-                beam_size=1,
-                best_of=1,
-                temperature=0.0,
-                condition_on_previous_text=False
-            )
+            if usar_faster:
+                # Inferencia acelerada CTranslate2 con filtrado de silencio VAD y sesgo léxico
+                segments, info = model.transcribe(
+                    ruta,
+                    language="es",
+                    beam_size=1,
+                    temperature=0.0,
+                    condition_on_previous_text=False,
+                    vad_filter=True,
+                    vad_parameters=dict(min_silence_duration_ms=500),
+                    initial_prompt=context_prompt
+                )
+                texto = " ".join([s.text for s in segments]).strip().upper()
+                segundos = float(info.duration) if info and info.duration else 1.0
+            else:
+                res = model.transcribe(
+                    ruta,
+                    language="es",
+                    fp16=True,
+                    beam_size=1,
+                    best_of=1,
+                    temperature=0.0,
+                    condition_on_previous_text=False,
+                    initial_prompt=context_prompt
+                )
+                texto = res["text"].upper()
+                if "segments" in res and res["segments"]:
+                    segundos = float(res["segments"][-1]["end"])
+                else:
+                    segundos = 1.0
+
             t_total = time.perf_counter() - t0
             tiempos_recientes.append(t_total)
             if len(tiempos_recientes) > 30:
                 tiempos_recientes.pop(0)
 
-            texto = res["text"].upper()
             palabras = len(texto.split())
-            
-            # Obtener duración del audio
-            if "segments" in res and res["segments"]:
-                segundos = float(res["segments"][-1]["end"])
-            else:
-                try:
-                    segundos = len(AudioSegment.from_file(ruta)) / 1000.0
-                except Exception:
-                    segundos = 1.0
-
             total_segundos_audio_acum += segundos
             total_segundos_trans_acum += t_total
 
@@ -624,7 +645,8 @@ def etapa_transcripcion(stats):
                 }
                 pct_trans = 55 + int((idx / total_archivos) * 20)
                 prom_t = sum(tiempos_recientes) / len(tiempos_recientes)
-                emitir("log", f"Transcritas {idx}/{total_archivos} llamadas con Whisper ({t_total:.1f}s | prom: {prom_t:.2f}s | RTF: {rtf_live*100:.2f}% [{speedup_live:.1f}x])...")
+                motor_nombre = "Faster-Whisper" if usar_faster else "Whisper"
+                emitir("log", f"Transcritas {idx}/{total_archivos} llamadas con {motor_nombre} ({t_total:.1f}s | prom: {prom_t:.2f}s | RTF: {rtf_live*100:.2f}% [{speedup_live:.1f}x])...")
                 emitir("progreso", f"Transcribiendo ({idx}/{total_archivos})...", porcentaje=pct_trans, etapa="transcripcion", stats=stats)
         except Exception as e:
             emitir("log", f"Error transcribiendo {f}: {e}")
@@ -652,8 +674,9 @@ def etapa_transcripcion(stats):
         "rtf_ratio": f"{rtf_final * 100:.2f}%",
         "rtf_speedup": f"{speedup_final:.1f}x"
     }
+    motor_label = "Faster-Whisper Turbo (CTranslate2 FP16 + VAD)" if usar_faster else "Whisper Turbo"
     emitir("log", f"⏱️ Etapa Transcripción finalizada en {t_total_trans:.1f}s ({u_final:.2f}s por llamada | {(insertados/max(0.001, t_total_trans))*60:.1f} llam/min).")
-    emitir("log", f"⚡ Eficiencia RTF Whisper: {total_segundos_audio_acum/3600:.2f}h audio procesadas en {total_segundos_trans_acum/3600:.2f}h cómputo (Ratio Transcripción/Duración: {rtf_final*100:.2f}% | Aceleración: {speedup_final:.2f}x tiempo real).")
+    emitir("log", f"⚡ Eficiencia RTF {motor_label}: {total_segundos_audio_acum/3600:.2f}h audio procesadas en {total_segundos_trans_acum/3600:.2f}h cómputo (Ratio: {rtf_final*100:.2f}% | Aceleración: {speedup_final:.2f}x tiempo real).")
     emitir("log", f"Total transcripciones guardadas: {insertados}")
     emitir("progreso", f"Transcripción finalizada ({insertados} llamadas)", porcentaje=75, etapa="transcripcion", stats=stats)
     return insertados

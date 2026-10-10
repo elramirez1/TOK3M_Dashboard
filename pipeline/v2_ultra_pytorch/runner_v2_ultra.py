@@ -1,0 +1,1181 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+TOK3M Pipeline Runner v2.0-ULTRA - Orquestador Core de Alto Rendimiento
+Optimizado para procesamiento acelerado:
+  - Descarga SFTP multi-hilo independiente con verificación por tamaño
+  - Auto-indexación e inserciones SQLite en modo WAL de alta velocidad
+  - Conversión paralela a MP3 multi-núcleo
+  - Inferencia neuronal Whisper Turbo acelerada con Greedy FP16 en GPU CUDA
+  - Inserciones por lotes (batch commits) en SQLite
+  - Scoring analítico vectorizado sin advertencias deprecadas
+"""
+
+import os
+import sys
+import json
+import sqlite3
+import re
+import time
+import argparse
+from datetime import datetime, timedelta
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import pandas as pd
+import numpy as np
+
+# Metadatos de Versión
+PIPELINE_VERSION = "2.0.0-ULTRA"
+PIPELINE_ENGINE = "Whisper Turbo (CUDA Greedy FP16) + Multi-Threaded IO"
+
+# Configurar stdout con autoflush y codificación utf-8
+sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
+
+# Rutas del entorno TOK3M
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = r"C:\Users\akros\Documents\Tok3m\database\TOKEM.db"
+AUDIO_RAW_DIR = r"C:\Users\akros\Documents\Grabaciones"
+AUDIO_DEST_DIR = r"C:\Users\akros\Documents\Audios"
+SQL_QUERY_PATH = os.path.join(SCRIPT_DIR, "gestion_invercard.sql")
+
+# Credenciales de red (vía puente en Mac 192.168.100.6)
+SQL_SERVER_HOST = "192.168.100.6"
+SQL_SERVER_PORT = 1433
+SQL_SERVER_DB = "InverCard"
+SQL_SERVER_USER = "invercard"
+SQL_SERVER_PASS = "InverCard2021"
+SQL_SERVER_DRIVER = "ODBC Driver 17 for SQL Server"
+
+SFTP_HOST = "192.168.100.6"
+SFTP_PORT = 2222
+SFTP_USER = "root"
+SFTP_PASS = "ADMSoporte2025$$##"
+SFTP_REMOTE_PATH = "/var/spool/asterisk/monitor"
+
+# Importar diccionarios léxicos
+try:
+    import diccionarios as dvar
+except ImportError:
+    from pipeline import diccionarios as dvar
+
+def get_db_connection():
+    """Retorna una conexión SQLite optimizada con WAL mode y timeout extendido"""
+    conn = sqlite3.connect(DB_PATH, timeout=60.0)
+    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA cache_size = -64000;")  # 64MB cache
+    conn.execute("PRAGMA temp_store = MEMORY;")
+    return conn
+
+def asegurar_indices_bd():
+    """Garantiza la existencia de índices para consultas instantáneas"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_grabaciones_fecha_tel ON GRABACIONES(FECHA_GESTION, TELEFONO);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_gestion_fecha_tel ON GESTION(FECHA_GESTION, TELEFONO);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_transcripcion_fecha ON TRANSCRIPCION(FECHA_GESTION);")
+    conn.commit()
+    conn.close()
+
+def emitir(tipo, mensaje="", porcentaje=None, etapa=None, stats=None):
+    payload = {
+        "tipo": tipo,
+        "version": PIPELINE_VERSION,
+        "engine": PIPELINE_ENGINE,
+        "timestamp": datetime.now().strftime("%H:%M:%S"),
+        "mensaje": mensaje,
+        "porcentaje": porcentaje,
+        "etapa": etapa,
+        "stats": stats or {}
+    }
+    print(json.dumps(payload, ensure_ascii=False), flush=True)
+
+# -----------------------------------------------------------------------------
+# ETAPA 1: CARGAR GESTIONES DESDE SQL SERVER
+# -----------------------------------------------------------------------------
+def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
+    t0_etapa = time.perf_counter()
+    emitir("progreso", "Conectando a SQL Server InverCard...", porcentaje=5, etapa="gestiones", stats=stats)
+    import pyodbc
+
+    conn_str = (
+        f"DRIVER={{{SQL_SERVER_DRIVER}}};"
+        f"SERVER={SQL_SERVER_HOST};"
+        f"DATABASE={SQL_SERVER_DB};"
+        f"UID={SQL_SERVER_USER};"
+        f"PWD={SQL_SERVER_PASS};"
+    )
+    
+    with open(SQL_QUERY_PATH, "r", encoding="utf-8") as f:
+        query_template = f.read()
+    
+    query = query_template.format(
+        Inicio=inicio_ymd,
+        Termino=fin_ymd,
+        Hora_Inicio='08:00:00',
+        Hora_Termino='20:00:00'
+    )
+
+    emitir("log", f"Consultando gestiones para período {inicio_ymd} - {fin_ymd}...")
+    conn_sql = pyodbc.connect(conn_str, timeout=10)
+    df = pd.read_sql(query, conn_sql)
+    conn_sql.close()
+    
+    emitir("log", f"Registros recuperados de SQL Server: {len(df)}")
+    if df.empty:
+        emitir("log", "No se encontraron gestiones en el período.")
+        return 0
+
+    # Normalización ultra-segura contra nulos, 'None' y formatos no estándar
+    df['FECHA GESTION'] = pd.to_datetime(pd.to_numeric(df['FECHA GESTION'], errors='coerce').fillna(inicio_ymd).astype(np.int64).astype(str), format='%Y%m%d', errors='coerce').dt.strftime('%d/%m/%Y')
+    
+    fc_num = pd.to_numeric(df['FECHA COMPROMISO'], errors='coerce').fillna(0).astype(np.int64).astype(str)
+    df['FECHA COMPROMISO'] = pd.to_datetime(fc_num, format='%Y%m%d', errors='coerce')
+    df.loc[df['COD TIPO CONTACTO'] != 'CP', 'FECHA COMPROMISO'] = pd.NaT
+    mask = (df['COD TIPO CONTACTO'] == 'CP') & df['FECHA COMPROMISO'].isna()
+    df.loc[mask, 'FECHA COMPROMISO'] = (pd.to_datetime(df.loc[mask, 'FECHA GESTION'], format='%d/%m/%Y', errors='coerce') + pd.Timedelta(days=3))
+    df['FECHA COMPROMISO'] = df['FECHA COMPROMISO'].dt.strftime('%d/%m/%Y')
+    
+    # Extracción de RUT y DV a prueba de nulos y cadenas erróneas
+    def safe_rut(x):
+        try:
+            s = str(x).strip()
+            digits = re.sub(r'\D', '', s[:-1] if len(s) > 1 else s)
+            return int(digits) if digits else 0
+        except Exception:
+            return 0
+
+    df = df[df['RUT COMPLETO'].apply(lambda x: isinstance(x, str) and len(x) > 0 and bool(re.search(r'\d', x)))]
+    df['RUT'] = df['RUT COMPLETO'].apply(safe_rut)
+    df['DV'] = df['RUT COMPLETO'].astype(str).str[-1].str.upper()
+    df['TIPO CONTACTO'] = df['COD TIPO CONTACTO'].apply(lambda x: 'DIRECTO' if x in ['CP', 'CD'] else 'INDIRECTO' if x == 'CI' else 'SIN CONTACTO')
+    df['NOMBRE CEDENTE'] = df['NOMBRE CEDENTE'].fillna('DESCONOCIDO').astype(str).str.upper()
+    df['NOMBRE GESTOR'] = df['NOMBRE GESTOR'].fillna('DESCONOCIDO').astype(str).str.strip()
+    df['TELEFONO'] = pd.to_numeric(df['TELEFONO'], errors='coerce').fillna(0).astype(np.int64)
+    df['OBSERVACION'] = df['OBSERVACION'].fillna('').astype(str).str.replace(';', '').str.replace(',', '')
+
+    df.rename(columns={
+        'RUT COMPLETO': 'RUT_COMPLETO',
+        'FECHA GESTION': 'FECHA_GESTION',
+        'HORA GESTION': 'HORA_GESTION',
+        'RESULTADO GESTION': 'RESULTADO_GESTION',
+        'TIPO CONTACTO': 'TIPO_CONTACTO',
+        'COD TIPO CONTACTO': 'COD_TIPO_CONTACTO',
+        'OBSERVACION': 'OBSERVACION',
+        'FECHA COMPROMISO': 'FECHA_COMPROMISO',
+        'MONTO COMPROMISO': 'MONTO_COMPROMISO',
+        'RUT GESTOR': 'RUT_GESTOR',
+        'NOMBRE GESTOR': 'NOMBRE_GESTOR',
+        'COD CEDENTE': 'COD_CEDENTE',
+        'NOMBRE CEDENTE': 'NOMBRE_CEDENTE'
+    }, inplace=True)
+
+    fg_series = pd.to_datetime(df['FECHA_GESTION'], format='%d/%m/%Y', errors='coerce').dt.strftime('%Y%m%d')
+    df['FECHA_GESTION'] = pd.to_numeric(fg_series, errors='coerce').fillna(inicio_ymd).astype(np.int64)
+    fc_series = pd.to_datetime(df['FECHA_COMPROMISO'], format='%d/%m/%Y', errors='coerce').dt.strftime('%Y%m%d')
+    df['FECHA_COMPROMISO'] = pd.to_numeric(fc_series, errors='coerce').fillna(0).astype(np.int64)
+
+    # Inserción en SQLite optimizado
+    conn_lite = get_db_connection()
+    cur = conn_lite.cursor()
+    cur.execute(f"DELETE FROM GESTION WHERE FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd}")
+    df.to_sql('GESTION', conn_lite, if_exists='append', index=False)
+    conn_lite.commit()
+    conn_lite.close()
+
+    total_cargados = len(df)
+    t_duracion = time.perf_counter() - t0_etapa
+    u_tiempo = t_duracion / max(1, total_cargados)
+    stats["gestiones"] = total_cargados
+    stats.setdefault("tiempos", {})["gestiones"] = {
+        "duracion_seg": round(t_duracion, 2),
+        "registros": total_cargados,
+        "unitario_seg": round(u_tiempo, 4),
+        "tasa": f"{total_cargados/max(0.001, t_duracion):.1f} reg/s"
+    }
+    emitir("log", f"⏱️ Ingesta Gestiones finalizada en {t_duracion:.1f}s ({u_tiempo:.4f}s/gestión | {total_cargados/max(0.001, t_duracion):.1f} reg/s).")
+    emitir("log", f"Gestiones guardadas en base de datos: {total_cargados}")
+    emitir("progreso", f"Gestiones guardadas ({total_cargados})", porcentaje=18, etapa="gestiones", stats=stats)
+    return total_cargados
+
+# -----------------------------------------------------------------------------
+# ETAPA 2: DESCARGAR GRABACIONES POR SFTP (MULTI-HILO ACELERADO)
+# -----------------------------------------------------------------------------
+def etapa_descargar_grabaciones(fechas_ymd, stats):
+    t0_etapa = time.perf_counter()
+    import paramiko
+    import stat
+
+    emitir("progreso", "Conectando al SFTP de Issabel...", porcentaje=20, etapa="descarga", stats=stats)
+    total_descargados = 0
+
+    try:
+        transport = paramiko.Transport((SFTP_HOST, SFTP_PORT))
+        transport.connect(username=SFTP_USER, password=SFTP_PASS)
+        sftp = paramiko.SFTPClient.from_transport(transport)
+    except Exception as e:
+        emitir("log", f"Error conectando a SFTP: {e}")
+        return 0
+
+    for f_ymd in fechas_ymd:
+        f_str = str(f_ymd)
+        if len(f_str) != 8:
+            continue
+        anio, mes, dia = f_str[0:4], f_str[4:6], f_str[6:8]
+        remote_path = f"{SFTP_REMOTE_PATH}/{anio}/{mes}/{dia}/"
+        local_path = os.path.join(AUDIO_RAW_DIR, anio, mes, dia)
+        os.makedirs(local_path, exist_ok=True)
+
+        emitir("log", f"Buscando grabaciones remotas en {remote_path}...")
+        try:
+            entries = sftp.listdir_attr(remote_path)
+        except Exception as e:
+            emitir("log", f"No se pudo acceder a {remote_path}: {e}")
+            continue
+
+        emitir("log", f"Archivos encontrados en conmutador para {f_str}: {len(entries)}")
+        
+        # Filtrar grabaciones ya existentes en disco con tamaño idéntico
+        pendientes = []
+        ya_presentes = 0
+        for entry in entries:
+            if stat.S_ISDIR(entry.st_mode):
+                continue
+            local_file = os.path.join(local_path, entry.filename)
+            if os.path.exists(local_file) and os.path.getsize(local_file) == entry.st_size and entry.st_size > 44:
+                ya_presentes += 1
+                continue
+            pendientes.append(entry)
+
+        emitir("log", f"Grabaciones sincronizadas previamente: {ya_presentes}. Nuevas por descargar: {len(pendientes)}")
+
+        if not pendientes:
+            descargados_dia = ya_presentes
+            total_descargados += ya_presentes
+            continue
+
+        # Descarga multi-hilo independiente con 3 workers concurrentes y reporte en vivo
+        num_workers = min(3, len(pendientes))
+        chunk_size = (len(pendientes) + num_workers - 1) // num_workers
+        chunks = [pendientes[i:i + chunk_size] for i in range(0, len(pendientes), chunk_size)]
+
+        import threading
+        progreso_lock = threading.Lock()
+        contador_descargados = [0]
+        total_nuevas = len(pendientes)
+        total_conmutador = len(entries)
+
+        def worker_download(file_chunk):
+            count = 0
+            try:
+                ssh_w = paramiko.SSHClient()
+                ssh_w.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                ssh_w.connect(SFTP_HOST, port=SFTP_PORT, username=SFTP_USER, password=SFTP_PASS, timeout=15)
+                sftp_w = ssh_w.open_sftp()
+                for item in file_chunk:
+                    r_file = f"{remote_path}{item.filename}"
+                    l_file = os.path.join(local_path, item.filename)
+                    try:
+                        sftp_w.get(r_file, l_file)
+                        count += 1
+                        with progreso_lock:
+                            contador_descargados[0] += 1
+                            cur = contador_descargados[0]
+                            if cur % 25 == 0 or cur == total_nuevas:
+                                t_act = time.perf_counter() - t0_etapa
+                                u_act = t_act / max(1, cur)
+                                stats["grabaciones"] = ya_presentes + cur
+                                stats.setdefault("tiempos", {})["descarga"] = {
+                                    "duracion_seg": round(t_act, 2),
+                                    "registros": ya_presentes + cur,
+                                    "unitario_seg": round(u_act, 4),
+                                    "tasa": f"{cur/max(0.001, t_act):.1f} arch/s"
+                                }
+                                pct_desc = 20 + int((cur / max(1, total_nuevas)) * 15)
+                                emitir("log", f"Descargando audios SFTP: {cur}/{total_nuevas} ({ya_presentes + cur}/{total_conmutador} totales | {u_act:.3f}s/audio)...")
+                                emitir("progreso", f"Descargando audios ({ya_presentes + cur}/{total_conmutador})...", porcentaje=pct_desc, etapa="descarga", stats=stats)
+                    except Exception:
+                        pass
+                sftp_w.close()
+                ssh_w.close()
+            except Exception:
+                pass
+            return count
+
+        descargados_nuevos = 0
+        with ThreadPoolExecutor(max_workers=num_workers) as executor:
+            future_to_chunk = [executor.submit(worker_download, ch) for ch in chunks]
+            for future in as_completed(future_to_chunk):
+                try:
+                    descargados_nuevos += future.result()
+                except Exception:
+                    pass
+
+        descargados_dia = ya_presentes + descargados_nuevos
+        total_descargados += descargados_dia
+        emitir("log", f"Descarga finalizada para {f_str}: {descargados_nuevos} archivos nuevos descargados ({descargados_dia} totales listos).")
+
+    sftp.close()
+    transport.close()
+    t_etapa_desc = time.perf_counter() - t0_etapa
+    u_etapa_desc = t_etapa_desc / max(1, total_descargados)
+    stats["grabaciones"] = total_descargados
+    stats.setdefault("tiempos", {})["descarga"] = {
+        "duracion_seg": round(t_etapa_desc, 2),
+        "registros": total_descargados,
+        "unitario_seg": round(u_etapa_desc, 4),
+        "tasa": f"{total_descargados/max(0.001, t_etapa_desc):.1f} arch/s"
+    }
+    emitir("log", f"⏱️ Etapa Descarga SFTP finalizada en {t_etapa_desc:.1f}s ({u_etapa_desc:.4f}s por archivo | {total_descargados/max(0.001, t_etapa_desc):.1f} arch/s).")
+    emitir("progreso", f"Descarga completa ({total_descargados} grabaciones listas)", porcentaje=35, etapa="descarga", stats=stats)
+    return total_descargados
+
+# -----------------------------------------------------------------------------
+# ETAPA 2.5: AUTO-INDEXACIÓN DE GRABACIONES EN TABLA GRABACIONES
+# -----------------------------------------------------------------------------
+def indexar_grabaciones_en_bd(fechas_ymd):
+    """Indexa los audios descargados en disco directamente a la tabla GRABACIONES de SQLite en modo WAL"""
+    emitir("log", "Indexando grabaciones descargadas en la tabla GRABACIONES de SQLite...")
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    total_indexados = 0
+    for f_ymd in fechas_ymd:
+        f_str = str(f_ymd)
+        if len(f_str) != 8:
+            continue
+        anio, mes, dia = f_str[0:4], f_str[4:6], f_str[6:8]
+        folder = os.path.join(AUDIO_RAW_DIR, anio, mes, dia)
+        if not os.path.exists(folder):
+            continue
+
+        archivos = os.listdir(folder)
+        nuevos = []
+        for f in archivos:
+            ruta_comp = os.path.join(folder, f)
+            # Descartar archivos sin audio
+            try:
+                if os.path.getsize(ruta_comp) <= 44:
+                    continue
+            except OSError:
+                continue
+
+            # Parsear teléfono, hora, anexo y tipo del nombre de la grabación
+            m_fono = re.search(r"(?:56|0056)?(9\d{8}|2\d{8})", f)
+            m_hora = re.search(r"-(\d{2})(\d{2})(\d{2})-", f)
+            m_anexo = re.search(r"(?:exten-|out-\d+-)(\d{4})-", f)
+            m_cola = re.search(r"q-(\d{4})-", f)
+
+            if m_fono:
+                tel = int(m_fono.group(1))
+                hora = f"{m_hora.group(1)}:{m_hora.group(2)}:{m_hora.group(3)}" if m_hora else "12:00:00"
+                anexo = int(m_anexo.group(1)) if m_anexo else 0
+                cola = int(m_cola.group(1)) if m_cola else 0
+                tipo = "DISCADOR" if "q-" in f else "MANUAL"
+                formato = f.split(".")[-1]
+                nuevos.append((tel, int(f_ymd), hora, tipo, "ANSWERED", anexo, cola, f, formato, 0))
+
+        if nuevos:
+            cur.execute(f"DELETE FROM GRABACIONES WHERE FECHA_GESTION = {f_ymd}")
+            cur.executemany("""
+                INSERT INTO GRABACIONES (
+                    TELEFONO, FECHA_GESTION, HORA_GESTION, TIPO, ESTADO, ANEXO, COLA_DISCADOR,
+                    NOMBRE_GRABACION, FORMATO_GRABACION, DURACION_SEGUNDOS
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, nuevos)
+            conn.commit()
+            total_indexados += len(nuevos)
+            emitir("log", f"Indexados {len(nuevos)} audios en tabla GRABACIONES para el día {f_str}")
+
+    # Asegurar índice para acelerar el emparejamiento (Match)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_grabaciones_fecha_tel ON GRABACIONES(FECHA_GESTION, TELEFONO);")
+    conn.commit()
+    conn.close()
+    return total_indexados
+
+# -----------------------------------------------------------------------------
+# ETAPA 3: MATCH Y CONVERSIÓN A MP3 (MULTI-NÚCLEO)
+# -----------------------------------------------------------------------------
+def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
+    t0_etapa = time.perf_counter()
+    emitir("progreso", "Emparejando llamadas con grabaciones de audio...", porcentaje=40, etapa="match", stats=stats)
+    from pydub import AudioSegment
+
+    os.makedirs(AUDIO_DEST_DIR, exist_ok=True)
+
+    query = f"""
+    SELECT 
+        GESTION.COD_TIPO_CONTACTO,
+        GESTION.FECHA_GESTION,
+        GESTION.RUT,
+        GESTION.DV,
+        GESTION.TELEFONO,
+        REPLACE(GESTION.HORA_GESTION, ':', '') AS HORA_NUMERICA,
+        GESTION.NOMBRE_GESTOR,
+        GESTION.NOMBRE_CEDENTE,
+        GRABACIONES.NOMBRE_GRABACION,
+        GRABACIONES.FORMATO_GRABACION
+    FROM GESTION
+    INNER JOIN GRABACIONES
+      ON GESTION.FECHA_GESTION = GRABACIONES.FECHA_GESTION
+      AND GESTION.TELEFONO = GRABACIONES.TELEFONO
+    WHERE GESTION.COD_TIPO_CONTACTO IN ('CP', 'CD', 'CI')
+      AND GESTION.FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd};
+    """
+
+    conn = get_db_connection()
+    conn.row_factory = sqlite3.Row
+    registros = [dict(r) for r in conn.cursor().execute(query).fetchall()]
+    conn.close()
+
+    emitir("log", f"Coincidencias encontradas entre Gestiones y Grabaciones: {len(registros)}")
+    if not registros:
+        emitir("log", "No se encontraron coincidencias entre las gestiones y las grabaciones.")
+        return 0
+
+    exitos = 0
+    total_reg = len(registros)
+    a_convertir = []
+
+    for reg in registros:
+        fecha_str = str(reg["FECHA_GESTION"])
+        anio, mes, dia = fecha_str[0:4], fecha_str[4:6], fecha_str[6:8]
+        ruta_origen = os.path.join(AUDIO_RAW_DIR, anio, mes, dia, reg["NOMBRE_GRABACION"])
+        
+        if not os.path.exists(ruta_origen):
+            continue
+
+        nombre_nuevo = (
+            f"{reg['COD_TIPO_CONTACTO']}_{reg['FECHA_GESTION']}_"
+            f"{reg['RUT']}-{reg['DV']}_{reg['TELEFONO']}_{reg['HORA_NUMERICA']}_"
+            f"{reg['NOMBRE_GESTOR']}_{reg['NOMBRE_CEDENTE']}.mp3"
+        )
+        nombre_nuevo = re.sub(r'[\\/*?:"<>|]', "", nombre_nuevo)
+        ruta_destino = os.path.join(AUDIO_DEST_DIR, nombre_nuevo)
+
+        # Si ya fue convertido previamente, reutilizar directamente
+        if os.path.exists(ruta_destino) and os.path.getsize(ruta_destino) > 100:
+            exitos += 1
+            continue
+
+        a_convertir.append((ruta_origen, ruta_destino))
+
+    # Conversión paralela multi-hilo
+    if a_convertir:
+        emitir("log", f"Iniciando conversión multi-hilo a MP3 para {len(a_convertir)} audios...")
+        
+        def convertir_un_audio(par):
+            src, dst = par
+            try:
+                ext = os.path.splitext(src)[1].lower()
+                if ext == ".wav":
+                    audio = AudioSegment.from_wav(src)
+                elif ext == ".gsm":
+                    audio = AudioSegment.from_file(src, format="gsm")
+                else:
+                    return False
+                audio.export(dst, format="mp3", bitrate="192k")
+                return True
+            except Exception:
+                return False
+
+        max_workers = min(6, os.cpu_count() or 4)
+        convertidos = 0
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            future_to_task = [executor.submit(convertir_un_audio, item) for item in a_convertir]
+            for future in as_completed(future_to_task):
+                if future.result():
+                    convertidos += 1
+                    exitos += 1
+                    if exitos % 50 == 0:
+                        stats["matches"] = exitos
+                        pct_conv = 40 + int((convertidos / len(a_convertir)) * 10)
+                        emitir("progreso", f"Convirtiendo a MP3 ({exitos}/{total_reg})...", porcentaje=pct_conv, etapa="match", stats=stats)
+
+    stats["matches"] = exitos
+    t_etapa_match = time.perf_counter() - t0_etapa
+    u_etapa_match = t_etapa_match / max(1, exitos)
+    stats.setdefault("tiempos", {})["match"] = {
+        "duracion_seg": round(t_etapa_match, 2),
+        "registros": exitos,
+        "unitario_seg": round(u_etapa_match, 4),
+        "tasa": f"{exitos/max(0.001, t_etapa_match):.1f} conv/s"
+    }
+    emitir("log", f"⏱️ Etapa Match & Conversión finalizada en {t_etapa_match:.1f}s ({u_etapa_match:.4f}s por conversión | {exitos/max(0.001, t_etapa_match):.1f} conv/s).")
+    emitir("log", f"Audios convertidos y preparados en formato MP3: {exitos}")
+    emitir("progreso", f"Match completado ({exitos} audios listos)", porcentaje=50, etapa="match", stats=stats)
+    return exitos
+
+# -----------------------------------------------------------------------------
+# ETAPA 4: TRANSCRIPCIÓN CON WHISPER TURBO (GPU CUDA + GREEDY FP16)
+# -----------------------------------------------------------------------------
+def etapa_transcripcion(stats):
+    t0_etapa = time.perf_counter()
+    emitir("progreso", "Cargando modelo de IA Whisper Turbo en GPU con aceleración Greedy FP16...", porcentaje=55, etapa="transcripcion", stats=stats)
+    import whisper
+    from pydub import AudioSegment
+
+    archivos = [f for f in os.listdir(AUDIO_DEST_DIR) if f.lower().endswith((".mp3", ".wav"))]
+    emitir("log", f"Archivos en cola para transcripción: {len(archivos)}")
+
+    if not archivos:
+        emitir("log", "No hay archivos pendientes para transcribir.")
+        return 0
+
+    model = whisper.load_model("turbo")
+    emitir("log", "Modelo Whisper Turbo cargado exitosamente en GPU (Aceleración Greedy FP16 activa).")
+    
+    conn = get_db_connection()
+    insertados = 0
+    total_archivos = len(archivos)
+    tiempos_recientes = []
+    total_segundos_audio_acum = 0.0
+    total_segundos_trans_acum = 0.0
+
+    for idx, f in enumerate(archivos, 1):
+        ruta = os.path.join(AUDIO_DEST_DIR, f)
+        try:
+            t0 = time.perf_counter()
+            # Inferencia acelerada con Greedy Decoding
+            res = model.transcribe(
+                ruta,
+                language="es",
+                fp16=True,
+                beam_size=1,
+                best_of=1,
+                temperature=0.0,
+                condition_on_previous_text=False
+            )
+            t_total = time.perf_counter() - t0
+            tiempos_recientes.append(t_total)
+            if len(tiempos_recientes) > 30:
+                tiempos_recientes.pop(0)
+
+            texto = res["text"].upper()
+            palabras = len(texto.split())
+            
+            # Obtener duración del audio
+            if "segments" in res and res["segments"]:
+                segundos = float(res["segments"][-1]["end"])
+            else:
+                try:
+                    segundos = len(AudioSegment.from_file(ruta)) / 1000.0
+                except Exception:
+                    segundos = 1.0
+
+            total_segundos_audio_acum += segundos
+            total_segundos_trans_acum += t_total
+
+            duracion_str = f"{int(segundos//3600):02}:{int((segundos%3600)//60):02}:{int(segundos%60):02}"
+            tiempo_trans = f"{int(t_total//3600):02}:{int((t_total%3600)//60):02}:{int(t_total%60):02}"
+
+            partes = f.replace(".mp3", "").split("_")
+            codigo = partes[0] if len(partes) > 0 else "CP"
+            fecha = partes[1] if len(partes) > 1 else ""
+            rut = partes[2] if len(partes) > 2 else ""
+            fono = partes[3] if len(partes) > 3 else ""
+            hora = partes[4] if len(partes) > 4 else "00:00:00"
+            if len(hora) == 6:
+                hora = f"{hora[0:2]}:{hora[2:4]}:{hora[4:6]}"
+            ejecutivo = partes[5] if len(partes) > 5 else "DESCONOCIDO"
+            empresa = partes[6] if len(partes) > 6 else "INVERCARD"
+
+            conn.execute("""
+                INSERT INTO TRANSCRIPCION (
+                    CODIGO_CONTACTO, FECHA_GESTION, RUT_CLIENTE, TELEFONO,
+                    HORA_GESTION, NOMBRE_EJECUTIVO, EMPRESA, DURACION,
+                    TRANSCRIPCION, TIEMPO_TRANSCRIPCION, CONTEO_PALABRAS
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                codigo, fecha, rut, fono, hora, ejecutivo, empresa,
+                duracion_str, texto, tiempo_trans, palabras
+            ))
+            insertados += 1
+            os.remove(ruta)
+
+            # Inserción por lotes para minimizar latencia de I/O de disco
+            if insertados % 25 == 0:
+                conn.commit()
+
+            if idx % 2 == 0 or idx == total_archivos:
+                t_transcurrido = time.perf_counter() - t0_etapa
+                u_trans = t_transcurrido / max(1, insertados)
+                stats["transcripciones"] = insertados
+                
+                # Ratio RTF (Tiempo Transcripción / Duración Audio)
+                rtf_live = total_segundos_trans_acum / max(0.001, total_segundos_audio_acum)
+                speedup_live = total_segundos_audio_acum / max(0.001, total_segundos_trans_acum)
+                
+                stats["eficiencia_audio"] = {
+                    "total_segundos_audio": round(total_segundos_audio_acum, 1),
+                    "total_segundos_transcripcion": round(total_segundos_trans_acum, 1),
+                    "ratio": round(rtf_live, 4),
+                    "ratio_porcentaje": f"{rtf_live * 100:.2f}%",
+                    "factor_aceleracion": f"{speedup_live:.2f}x"
+                }
+                
+                stats.setdefault("tiempos", {})["transcripcion"] = {
+                    "duracion_seg": round(t_transcurrido, 2),
+                    "registros": insertados,
+                    "unitario_seg": round(u_trans, 2),
+                    "tasa": f"{(insertados/max(0.001, t_transcurrido))*60:.1f} llam/min",
+                    "rtf_ratio": f"{rtf_live * 100:.2f}%",
+                    "rtf_speedup": f"{speedup_live:.1f}x"
+                }
+                pct_trans = 55 + int((idx / total_archivos) * 20)
+                prom_t = sum(tiempos_recientes) / len(tiempos_recientes)
+                emitir("log", f"Transcritas {idx}/{total_archivos} llamadas con Whisper ({t_total:.1f}s | prom: {prom_t:.2f}s | RTF: {rtf_live*100:.2f}% [{speedup_live:.1f}x])...")
+                emitir("progreso", f"Transcribiendo ({idx}/{total_archivos})...", porcentaje=pct_trans, etapa="transcripcion", stats=stats)
+        except Exception as e:
+            emitir("log", f"Error transcribiendo {f}: {e}")
+
+    conn.commit()
+    conn.close()
+    t_total_trans = time.perf_counter() - t0_etapa
+    u_final = t_total_trans / max(1, insertados)
+    rtf_final = total_segundos_trans_acum / max(0.001, total_segundos_audio_acum)
+    speedup_final = total_segundos_audio_acum / max(0.001, total_segundos_trans_acum)
+    
+    stats["transcripciones"] = insertados
+    stats["eficiencia_audio"] = {
+        "total_segundos_audio": round(total_segundos_audio_acum, 1),
+        "total_segundos_transcripcion": round(total_segundos_trans_acum, 1),
+        "ratio": round(rtf_final, 4),
+        "ratio_porcentaje": f"{rtf_final * 100:.2f}%",
+        "factor_aceleracion": f"{speedup_final:.2f}x"
+    }
+    stats.setdefault("tiempos", {})["transcripcion"] = {
+        "duracion_seg": round(t_total_trans, 2),
+        "registros": insertados,
+        "unitario_seg": round(u_final, 2),
+        "tasa": f"{(insertados/max(0.001, t_total_trans))*60:.1f} llam/min",
+        "rtf_ratio": f"{rtf_final * 100:.2f}%",
+        "rtf_speedup": f"{speedup_final:.1f}x"
+    }
+    emitir("log", f"⏱️ Etapa Transcripción finalizada en {t_total_trans:.1f}s ({u_final:.2f}s por llamada | {(insertados/max(0.001, t_total_trans))*60:.1f} llam/min).")
+    emitir("log", f"⚡ Eficiencia RTF Whisper: {total_segundos_audio_acum/3600:.2f}h audio procesadas en {total_segundos_trans_acum/3600:.2f}h cómputo (Ratio Transcripción/Duración: {rtf_final*100:.2f}% | Aceleración: {speedup_final:.2f}x tiempo real).")
+    emitir("log", f"Total transcripciones guardadas: {insertados}")
+    emitir("progreso", f"Transcripción finalizada ({insertados} llamadas)", porcentaje=75, etapa="transcripcion", stats=stats)
+    return insertados
+
+# -----------------------------------------------------------------------------
+# ETAPA 5: ANÁLISIS DE VARIABLES Y SCORING
+# -----------------------------------------------------------------------------
+def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
+    t0_etapa = time.perf_counter()
+    emitir("progreso", "Ejecutando auditoría y análisis de calidad...", porcentaje=80, etapa="analisis", stats=stats)
+
+    conn = get_db_connection()
+    # Consulta robusta con limpieza de caracteres separadores en SQLite
+    query = f"""
+        SELECT 
+            CODIGO_CONTACTO, FECHA_GESTION, RUT_CLIENTE, TELEFONO,
+            HORA_GESTION, NOMBRE_EJECUTIVO, EMPRESA, DURACION,
+            TRANSCRIPCION, TIEMPO_TRANSCRIPCION, CONTEO_PALABRAS
+        FROM TRANSCRIPCION 
+        WHERE CAST(replace(replace(substr(FECHA_GESTION, 1, 10), '-', ''), '/', '') AS INTEGER) BETWEEN {inicio_ymd} AND {fin_ymd}
+    """
+    df = pd.read_sql_query(query, conn)
+    conn.close()
+
+    emitir("log", f"Llamadas leídas para análisis: {len(df)}")
+    if df.empty:
+        emitir("log", "No hay transcripciones en ese rango para auditar.")
+        return 0, 0
+
+    df.rename(columns={
+        'CODIGO_CONTACTO': 'CODIGO CONTACTO',
+        'FECHA_GESTION': 'FECHA GESTION',
+        'RUT_CLIENTE': 'RUT CLIENTE',
+        'HORA_GESTION': 'HORA GESTION',
+        'NOMBRE_EJECUTIVO': 'NOMBRE EJECUTIVO',
+        'TIEMPO_TRANSCRIPCION': 'TIEMPO TRANSCRIPCION',
+        'CONTEO_PALABRAS': 'CONTEO PALABRAS'
+    }, inplace=True)
+
+    # Limpieza de acentos
+    def clean_acc(t):
+        if isinstance(t, str):
+            return ''.join(c for c in unicodedata.normalize('NFKD', t) if not unicodedata.combining(c))
+        return t
+
+    if hasattr(df, 'map'):
+        df = df.map(clean_acc)
+    else:
+        df = df.applymap(clean_acc)
+
+    # 1. RUT y Cliente
+    df['RUT CLIENTE'] = df['RUT CLIENTE'].fillna('').astype(str).str.strip()
+    df['RT'] = df['RUT CLIENTE'].apply(lambda x: x.split('-')[0] if '-' in x else x)
+
+    # 2. Extracción de Fechas 100% blindada contra 'None', vacíos o formatos mixtos
+    def extract_ymd(v, fallback):
+        try:
+            s = re.sub(r'\D', '', str(v).strip())
+            if len(s) == 8:
+                return int(s)
+            elif len(s) > 8:
+                return int(s[:8])
+            return int(fallback)
+        except Exception:
+            return int(fallback)
+
+    df['FECHA GESTION'] = df['FECHA GESTION'].apply(lambda x: extract_ymd(x, inicio_ymd))
+    df['FECHA'] = df['FECHA GESTION'].astype(str)
+    df['YEAR'] = df['FECHA'].apply(lambda s: int(s[:4]) if len(s) >= 4 and s[:4].isdigit() else 2026)
+    df['MES'] = df['FECHA'].apply(lambda s: int(s[4:6]) if len(s) >= 6 and s[4:6].isdigit() else 10)
+    df['DIA'] = df['FECHA'].apply(lambda s: int(s[6:8]) if len(s) >= 8 and s[6:8].isdigit() else 1)
+    df['YMD'] = (df['YEAR']*10000 + df['MES']*100 + df['DIA']).astype(np.int64)
+    df['YM'] = (df['YEAR']*100 + df['MES']).astype(np.int64)
+
+    # 3. Horas y tolerancias
+    def extract_hr(v):
+        try:
+            s = str(v).strip()
+            digits = re.findall(r'\d+', s)
+            if digits:
+                h = int(digits[0])
+                if 0 <= h <= 23:
+                    return h
+            return 12
+        except Exception:
+            return 12
+
+    df['HR'] = df['HORA GESTION'].apply(extract_hr)
+    df['HORA'] = df['HORA GESTION'].fillna('12:00:00').astype(str)
+
+    # 4. Duración en segundos totalmente protegida
+    def to_sec(x):
+        try:
+            if isinstance(x, (int, float)):
+                return max(1, int(x))
+            s = str(x).strip().split('.')[0]
+            parts = [int(p) for p in s.split(':') if p.isdigit()]
+            if not parts:
+                return 1
+            return max(1, sum(t * (60 ** i) for i, t in enumerate(reversed(parts))))
+        except Exception:
+            return 1
+
+    df['DUR'] = df['DURACION'].apply(to_sec)
+    df['DURACION_CLEAN'] = df['DUR']
+    df['Q'] = 1
+
+    # 5. Conteo de palabras y PPM seguro contra división por cero
+    df['CONTEO PALABRAS'] = pd.to_numeric(df['CONTEO PALABRAS'], errors='coerce').fillna(0).astype(int)
+    df['PPM'] = df.apply(lambda r: round((r['CONTEO PALABRAS'] / max(1, r['DUR'])) * 60, 2), axis=1)
+    df['S_PPM'] = df['PPM']
+    df['ALIAS'] = df['NOMBRE EJECUTIVO'].fillna('DESCONOCIDO').astype(str)
+
+    df['TRANSCRIPCION'] = df['TRANSCRIPCION'].fillna('').astype(str).str.lower()
+
+    # Pre-compilación de patrones regex para evitar errores sintácticos y maximizar velocidad
+    def build_kw_matcher(kws):
+        safe_pats = [re.compile(rf"\b{re.escape(kw)}\b") for kw in kws if kw]
+        return lambda t: int(any(p.search(t) for p in safe_pats))
+
+    df['SALUDO']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_saludo))
+    df['TITULAR']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_titular))
+    df['FAMILIAR']     = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_familiar))
+    df['PRESENTACION'] = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_presentacion))
+    df['CORDIALIDAD']  = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_cordialidad))
+    df['RECADO']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_recado))
+    df['EMPEX']        = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_empresa))
+    df['ENCARGO']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_encargo))
+    df['GRABADO']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_grabado))
+    
+    info_pats = [re.compile(rf"\b{re.escape(kw)}\b") for kw in dvar.k_informacion if kw]
+    def check_info(t):
+        try:
+            kw_m = any(p.search(t) for p in info_pats)
+            nums = re.findall(r'\b\d{1,3}(?:\.\d{3})*(?:,\d{2})?\b', t)
+            monto = any(float(n.replace('.','').replace(',','.')) > 10000 for n in nums)
+            return int(kw_m or monto)
+        except Exception:
+            return 0
+
+    df['INFORMACION']  = df['TRANSCRIPCION'].apply(check_info)
+    df['MOTIVO']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_motivo))
+    df['OFERTA']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_oferta))
+    df['CANALES']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_canales))
+    df['COPA']         = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_copa))
+    df['DUDAS']        = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_dudas))
+    df['CIERRE']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_cierre))
+
+    # Puntajes y Evaluación
+    conds = [df['CODIGO CONTACTO']=='CP', df['CODIGO CONTACTO']=='CD', df['CODIGO CONTACTO']=='CI']
+    calc = [
+        df[['SALUDO','TITULAR','PRESENTACION','CORDIALIDAD','EMPEX','ENCARGO','GRABADO','INFORMACION','MOTIVO','OFERTA','CANALES','COPA','DUDAS','CIERRE']].sum(axis=1),
+        df[['SALUDO','TITULAR','PRESENTACION','CORDIALIDAD','EMPEX','ENCARGO','GRABADO','INFORMACION','MOTIVO','OFERTA','CANALES','CIERRE']].sum(axis=1),
+        df[['SALUDO','TITULAR','FAMILIAR','PRESENTACION','CORDIALIDAD','RECADO','EMPEX','ENCARGO','CIERRE']].sum(axis=1)
+    ]
+    df['PUNTAJE'] = np.select(conds, calc, default=0)
+    puntos_max = {'CP':14, 'CD':12, 'CI':9}
+    df['EVALUACION'] = df.apply(lambda r: r['PUNTAJE']/puntos_max.get(r['CODIGO CONTACTO'], np.nan) if r['PUNTAJE']>0 else np.nan, axis=1)
+    df['TENDENCIA'] = 0
+    df['PUNTAJE_MAXIMO'] = df['CODIGO CONTACTO'].map(puntos_max).fillna(14).astype(int)
+
+    # Emociones
+    df['TRISTEZA']     = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.e_triste))
+    df['MIEDO']        = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.e_miedo))
+    df['ENOJO']        = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.e_enojo))
+    df['ALIVIO']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.e_alivio))
+    df['PREOCUPACION'] = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.e_preocupacion))
+
+    # Riesgos y Motivos
+    df['INSULTO']   = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.r_groserias))
+    df['RECLAMO']   = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.r_reclamos))
+    df['EQUIVOCADO']= df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.r_equivocados))
+    df['INCUMPLIMIENTO'] = df.apply(lambda r: 1 if r['CODIGO CONTACTO']=='CI' and r['INFORMACION']==1 else 0, axis=1)
+
+    # Ya Pagó
+    r_yapago = ['ya pague', 'ya cancele', 'pague ayer', 'pague hoy', 'esta pagado', 'ya transferi', 'ya cancele']
+    df['YA_PAGO'] = df['TRANSCRIPCION'].apply(build_kw_matcher(r_yapago))
+
+    # Motivos No Pago
+    df['CESANTE']        = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_cesante))
+    df['SOBREENDEUDADO'] = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_sobreendeudado))
+    df['ENFERMEDAD']     = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_enfermo))
+    df['DESCONOCE']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_desconoce))
+    df['SINIESTRO']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_siniestro))
+    df['FUERA_PAIS']     = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_fuerapais))
+    df['OLVIDO']         = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_olvido))
+    df['FALLECIDO']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_fallecido))
+    df['CATASTROFE']     = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_catastrofe))
+    df['NO_QUIERE']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_noquiere))
+
+    # Sentimiento y Polarizadas
+    df['POSITIVO'] = df['TRANSCRIPCION'].apply(lambda t: sum(len(re.findall(rf"\b{re.escape(w)}\b", t, re.I)) for w in dvar.palabras_positivas if w))
+    df['NEGATIVO'] = df['TRANSCRIPCION'].apply(lambda t: sum(len(re.findall(rf"\b{re.escape(w)}\b", t, re.I)) for w in dvar.palabras_negativas if w))
+    df['POLARIZADAS'] = df['POSITIVO'] + df['NEGATIVO']
+
+    # Guardar en TRANSCRIPCION_PROCESADA
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(f"DELETE FROM TRANSCRIPCION_PROCESADA WHERE YMD BETWEEN {inicio_ymd} AND {fin_ymd}")
+    df_out = df.drop(columns=['TRANSCRIPCION'], errors='ignore')
+    df_out.to_sql('TRANSCRIPCION_PROCESADA', conn, if_exists='append', index=False)
+    conn.commit()
+    conn.close()
+
+    eval_mean = df['EVALUACION'].mean()
+    prom_cal = round(eval_mean * 100, 2) if pd.notna(eval_mean) else 0.0
+    t_etapa_analisis = time.perf_counter() - t0_etapa
+    u_etapa_analisis = t_etapa_analisis / max(1, len(df_out))
+    stats["analizadas"] = len(df_out)
+    stats["calidad_promedio"] = f"{prom_cal}%"
+    stats.setdefault("tiempos", {})["analisis"] = {
+        "duracion_seg": round(t_etapa_analisis, 2),
+        "registros": len(df_out),
+        "unitario_seg": round(u_etapa_analisis, 4),
+        "tasa": f"{len(df_out)/max(0.001, t_etapa_analisis):.1f} audit/s"
+    }
+    emitir("log", f"⏱️ Etapa Auditoría finalizada en {t_etapa_analisis:.1f}s ({u_etapa_analisis:.4f}s por auditoría | {len(df_out)/max(0.001, t_etapa_analisis):.1f} audit/s).")
+    emitir("log", f"Análisis finalizado: {len(df_out)} llamadas auditadas. Promedio calidad: {prom_cal}%")
+    emitir("progreso", f"Auditoría completada ({len(df_out)} analizadas, {prom_cal}% calidad)", porcentaje=90, etapa="analisis", stats=stats)
+    return len(df_out), prom_cal
+
+# -----------------------------------------------------------------------------
+# ETAPA 6: ACTUALIZAR RESUMEN PARA DASHBOARD
+# -----------------------------------------------------------------------------
+def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
+    t0_etapa = time.perf_counter()
+    emitir("progreso", "Actualizando métricas para el Dashboard...", porcentaje=95, etapa="resumen", stats=stats)
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    # Recrear vista Analisis_tok3m si no existe
+    cur.execute("""
+    CREATE VIEW IF NOT EXISTS Analisis_tok3m AS
+    SELECT 
+        EMPRESA,
+        [CODIGO CONTACTO] AS CODIGO_CONTACTO,
+        [NOMBRE EJECUTIVO] AS NOMBRE_EJECUTIVO,
+        YEAR, MES, DIA, YMD, YM,
+        SUM(Q) AS cantidad,
+        ROUND(AVG(EVALUACION) * 100, 2) AS EvCal_Final
+    FROM TRANSCRIPCION_PROCESADA
+    GROUP BY EMPRESA, [CODIGO CONTACTO], [NOMBRE EJECUTIVO], YMD;
+    """)
+
+    # Asegurar tabla física resumen_maestro para el dashboard
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS resumen_maestro (
+        ymd INTEGER,
+        empresa TEXT,
+        nombre_ejecutivo TEXT,
+        codigo_contacto TEXT,
+        total_gestiones INTEGER,
+        SALUDO REAL,
+        TITULAR REAL,
+        FAMILIAR REAL,
+        PRESENTACION REAL,
+        CORDIALIDAD REAL,
+        RECADO REAL,
+        EMPEX REAL,
+        ENCARGO REAL,
+        GRABADO REAL,
+        INFORMACION REAL,
+        MOTIVO REAL,
+        OFERTA REAL,
+        CANALES REAL,
+        COPA REAL,
+        DUDAS REAL,
+        CIERRE REAL,
+        FINAL REAL,
+        INSULTO REAL,
+        RECLAMO REAL,
+        INCUMPLIMIENTO REAL,
+        EQUIVOCADO REAL,
+        "YA PAGO" REAL,
+        tiene_riesgo REAL,
+        CESANTE REAL,
+        SOBREENDEUDADO REAL,
+        ENFERMEDAD REAL,
+        DESCONOCE REAL,
+        SINIESTRO REAL,
+        "FUERA PAIS" REAL,
+        OLVIDO REAL,
+        FALLECIDO REAL,
+        CATASTROFE REAL,
+        "NO QUIERE" REAL,
+        tiene_motivo REAL,
+        TRISTEZA REAL,
+        MIEDO REAL,
+        ENOJO REAL,
+        ALIVIO REAL,
+        PREOCUPACION REAL,
+        TOTAL_EMOCION REAL,
+        PPM_PROMEDIO REAL
+    )
+    """)
+
+    cur.execute(f"DELETE FROM resumen_maestro WHERE ymd BETWEEN {inicio_ymd} AND {fin_ymd}")
+    cur.execute(f"""
+    INSERT INTO resumen_maestro
+    SELECT 
+        YMD as ymd,
+        EMPRESA as empresa,
+        [NOMBRE EJECUTIVO] as nombre_ejecutivo,
+        [CODIGO CONTACTO] as codigo_contacto,
+        SUM(Q) as total_gestiones,
+        ROUND(SUM(SALUDO) * 100.0 / SUM(Q), 2) as SALUDO,
+        ROUND(SUM(TITULAR) * 100.0 / SUM(Q), 2) as TITULAR,
+        ROUND(SUM(FAMILIAR) * 100.0 / SUM(Q), 2) as FAMILIAR,
+        ROUND(SUM(PRESENTACION) * 100.0 / SUM(Q), 2) as PRESENTACION,
+        ROUND(SUM(CORDIALIDAD) * 100.0 / SUM(Q), 2) as CORDIALIDAD,
+        ROUND(SUM(RECADO) * 100.0 / SUM(Q), 2) as RECADO,
+        ROUND(SUM(EMPEX) * 100.0 / SUM(Q), 2) as EMPEX,
+        ROUND(SUM(ENCARGO) * 100.0 / SUM(Q), 2) as ENCARGO,
+        ROUND(SUM(GRABADO) * 100.0 / SUM(Q), 2) as GRABADO,
+        ROUND(SUM(INFORMACION) * 100.0 / SUM(Q), 2) as INFORMACION,
+        ROUND(SUM(MOTIVO) * 100.0 / SUM(Q), 2) as MOTIVO,
+        ROUND(SUM(OFERTA) * 100.0 / SUM(Q), 2) as OFERTA,
+        ROUND(SUM(CANALES) * 100.0 / SUM(Q), 2) as CANALES,
+        ROUND(SUM(COPA) * 100.0 / SUM(Q), 2) as COPA,
+        ROUND(SUM(DUDAS) * 100.0 / SUM(Q), 2) as DUDAS,
+        ROUND(SUM(CIERRE) * 100.0 / SUM(Q), 2) as CIERRE,
+        ROUND(AVG(EVALUACION) * 100.0, 2) as FINAL,
+        ROUND(SUM(INSULTO) * 100.0 / SUM(Q), 2) as INSULTO,
+        ROUND(SUM(RECLAMO) * 100.0 / SUM(Q), 2) as RECLAMO,
+        ROUND(SUM(INCUMPLIMIENTO) * 100.0 / SUM(Q), 2) as INCUMPLIMIENTO,
+        ROUND(SUM(EQUIVOCADO) * 100.0 / SUM(Q), 2) as EQUIVOCADO,
+        ROUND(SUM(YA_PAGO) * 100.0 / SUM(Q), 2) as [YA PAGO],
+        SUM(CASE WHEN INSULTO>0 OR RECLAMO>0 OR INCUMPLIMIENTO>0 OR EQUIVOCADO>0 OR YA_PAGO>0 THEN 1 ELSE 0 END) as tiene_riesgo,
+        ROUND(SUM(CESANTE) * 100.0 / SUM(Q), 2) as CESANTE,
+        ROUND(SUM(SOBREENDEUDADO) * 100.0 / SUM(Q), 2) as SOBREENDEUDADO,
+        ROUND(SUM(ENFERMEDAD) * 100.0 / SUM(Q), 2) as ENFERMEDAD,
+        ROUND(SUM(DESCONOCE) * 100.0 / SUM(Q), 2) as DESCONOCE,
+        ROUND(SUM(SINIESTRO) * 100.0 / SUM(Q), 2) as SINIESTRO,
+        ROUND(SUM(FUERA_PAIS) * 100.0 / SUM(Q), 2) as [FUERA PAIS],
+        ROUND(SUM(OLVIDO) * 100.0 / SUM(Q), 2) as OLVIDO,
+        ROUND(SUM(FALLECIDO) * 100.0 / SUM(Q), 2) as FALLECIDO,
+        ROUND(SUM(CATASTROFE) * 100.0 / SUM(Q), 2) as CATASTROFE,
+        ROUND(SUM(NO_QUIERE) * 100.0 / SUM(Q), 2) as [NO QUIERE],
+        ROUND(SUM(CASE WHEN CESANTE>0 OR SOBREENDEUDADO>0 OR ENFERMEDAD>0 OR DESCONOCE>0 OR SINIESTRO>0 OR FUERA_PAIS>0 OR OLVIDO>0 OR FALLECIDO>0 OR CATASTROFE>0 OR NO_QUIERE>0 THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as tiene_motivo,
+        ROUND(SUM(TRISTEZA) * 100.0 / SUM(Q), 2) as TRISTEZA,
+        ROUND(SUM(MIEDO) * 100.0 / SUM(Q), 2) as MIEDO,
+        ROUND(SUM(ENOJO) * 100.0 / SUM(Q), 2) as ENOJO,
+        ROUND(SUM(ALIVIO) * 100.0 / SUM(Q), 2) as ALIVIO,
+        ROUND(SUM(PREOCUPACION) * 100.0 / SUM(Q), 2) as PREOCUPACION,
+        ROUND(SUM(CASE WHEN TRISTEZA>0 OR MIEDO>0 OR ENOJO>0 OR ALIVIO>0 OR PREOCUPACION>0 THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as TOTAL_EMOCION,
+        ROUND(AVG(CASE WHEN PPM > 0 AND PPM < 400 THEN PPM ELSE 130.0 END), 1) as PPM_PROMEDIO
+    FROM TRANSCRIPCION_PROCESADA
+    WHERE YMD BETWEEN {inicio_ymd} AND {fin_ymd}
+    GROUP BY YMD, EMPRESA, [NOMBRE EJECUTIVO], [CODIGO CONTACTO]
+    """)
+
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_maestro_ymd ON resumen_maestro(ymd)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_maestro_emp ON resumen_maestro(empresa)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_maestro_eje ON resumen_maestro(nombre_ejecutivo)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_maestro_con ON resumen_maestro(codigo_contacto)")
+
+    conn.commit()
+    conn.close()
+
+    t_etapa_resumen = time.perf_counter() - t0_etapa
+    total_an = stats.get("analizadas", 0) or stats.get("gestiones", 1)
+    stats.setdefault("tiempos", {})["resumen"] = {
+        "duracion_seg": round(t_etapa_resumen, 2),
+        "registros": total_an,
+        "unitario_seg": round(t_etapa_resumen / max(1, total_an), 4),
+        "tasa": f"{total_an / max(0.001, t_etapa_resumen):.1f} reg/s"
+    }
+    emitir("log", f"⏱️ Etapa Actualizar Dashboard finalizada en {t_etapa_resumen:.1f}s.")
+    emitir("log", "Base de datos local actualizada con las nuevas métricas (resumen_maestro).")
+    emitir("progreso", "Pipeline finalizado exitosamente.", porcentaje=100, etapa="completado", stats=stats)
+
+# -----------------------------------------------------------------------------
+# MOTOR DE AUTO-CURACIÓN Y SINCRONIZACIÓN AUTOMÁTICA (ZERO DATA LOSS GUARANTEE)
+# -----------------------------------------------------------------------------
+def auto_sanar_y_sincronizar_dashboard(stats=None, inicio_filtro=None, fin_filtro=None, max_dias=None):
+    """
+    Motor de Resiliencia y Consistencia (Zero Data Loss Guarantee):
+    Verifica si existen transcripciones en SQLite que no se hayan consolidado
+    en resumen_maestro (Dashboard), ya sea por interrupciones previas, ejecuciones
+    parciales o fallas pasadas. Si detecta días huérfanos o con descalce, ejecuta
+    automáticamente la auditoría y actualización del Dashboard.
+    """
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # 1. Asegurar esquema básico
+        cur.execute("CREATE TABLE IF NOT EXISTS resumen_maestro (ymd INTEGER, empresa TEXT, nombre_ejecutivo TEXT, codigo_contacto TEXT, total_gestiones INTEGER, SALUDO REAL, TITULAR REAL, FAMILIAR REAL, PRESENTACION REAL, CORDIALIDAD REAL, RECADO REAL, EMPEX REAL, ENCARGO REAL, GRABADO REAL, INFORMACION REAL, MOTIVO REAL, OFERTA REAL, CANALES REAL, COPA REAL, DUDAS REAL, CIERRE REAL, FINAL REAL, INSULTO REAL, RECLAMO REAL, INCUMPLIMIENTO REAL, EQUIVOCADO REAL, [YA PAGO] REAL, tiene_riesgo REAL, CESANTE REAL, SOBREENDEUDADO REAL, ENFERMEDAD REAL, DESCONOCE REAL, SINIESTRO REAL, [FUERA PAIS] REAL, OLVIDO REAL, FALLECIDO REAL, CATASTROFE REAL, [NO QUIERE] REAL, tiene_motivo REAL, TRISTEZA REAL, MIEDO REAL, ENOJO REAL, ALIVIO REAL, PREOCUPACION REAL, TOTAL_EMOCION REAL, PPM_PROMEDIO REAL)")
+
+        # 2. Conteo por día en TRANSCRIPCION con filtro opcional de rango
+        where_trans = "WHERE FECHA_GESTION IS NOT NULL AND TRIM(FECHA_GESTION) != ''"
+        if inicio_filtro and fin_filtro:
+            where_trans += f" AND CAST(replace(replace(substr(FECHA_GESTION, 1, 10), '-', ''), '/', '') AS INTEGER) BETWEEN {inicio_filtro} AND {fin_filtro}"
+
+        cur.execute(f"""
+            SELECT 
+                CAST(replace(replace(substr(FECHA_GESTION, 1, 10), '-', ''), '/', '') AS INTEGER) as ymd,
+                COUNT(*) as cant_transcrita
+            FROM TRANSCRIPCION
+            {where_trans}
+            GROUP BY 1
+            HAVING ymd > 20000000
+        """)
+        dias_transcritos = {row[0]: row[1] for row in cur.fetchall()}
+
+        # 3. Conteo por día en resumen_maestro
+        where_mae = ""
+        if inicio_filtro and fin_filtro:
+            where_mae = f"WHERE ymd BETWEEN {inicio_filtro} AND {fin_filtro}"
+
+        cur.execute(f"""
+            SELECT ymd, SUM(total_gestiones) as cant_maestro
+            FROM resumen_maestro
+            {where_mae}
+            GROUP BY ymd
+        """)
+        dias_maestro = {row[0]: row[1] for row in cur.fetchall()}
+        conn.close()
+
+        # 4. Detectar días faltantes o con descalce
+        dias_a_reparar = []
+        for ymd, cant_trans in dias_transcritos.items():
+            cant_mae = dias_maestro.get(ymd, 0)
+            if cant_mae == 0 or cant_mae < cant_trans:
+                dias_a_reparar.append((ymd, cant_trans, cant_mae))
+
+        # Ordenar de más reciente a más antiguo
+        dias_a_reparar.sort(key=lambda x: x[0], reverse=True)
+        if max_dias and len(dias_a_reparar) > max_dias:
+            dias_a_reparar = dias_a_reparar[:max_dias]
+
+        if dias_a_reparar:
+            emitir("log", f"🛡️ [SELF-HEALING] Detectados {len(dias_a_reparar)} días con transcripciones pendientes de reflejar en Dashboard...")
+            for ymd, cant_trans, cant_mae in reversed(dias_a_reparar):
+                emitir("log", f"🛡️ [SELF-HEALING] Sincronizando día {ymd} (Transcritas: {cant_trans} | En Dashboard: {cant_mae})...")
+                dummy_stats = stats or {}
+                etapa_analisis_variables(ymd, ymd, dummy_stats)
+                etapa_actualizar_resumen(ymd, ymd, dummy_stats)
+            emitir("log", "🛡️ [SELF-HEALING] Auto-sincronización completada exitosamente. Todas las llamadas están en el Dashboard.")
+        else:
+            emitir("log", "🛡️ [INTEGRIDAD OK] Todas las llamadas transcritas están 100% sincronizadas en el Dashboard.")
+    except Exception as e:
+        emitir("log", f"⚠️ Aviso preventivo en motor de auto-curación: {e}")
+
+# -----------------------------------------------------------------------------
+# MAIN CLI RUNNER
+# -----------------------------------------------------------------------------
+def main():
+    parser = argparse.ArgumentParser(description=f"TOK3M Core Pipeline Runner v{PIPELINE_VERSION}")
+    parser.add_argument("--inicio", type=int, default=0, help="Fecha inicio YYYYMMDD")
+    parser.add_argument("--fin", type=int, default=0, help="Fecha fin YYYYMMDD")
+    parser.add_argument("--etapas", type=str, default="all", help="Etapas separadas por comas (gestiones,descarga,match,transcripcion,analisis,resumen)")
+    parser.add_argument("--auto-sync", action="store_true", help="Ejecutar únicamente chequeo y auto-sincronización de llamadas huérfanas")
+    args = parser.parse_args()
+
+    stats = {
+        "gestiones": 0,
+        "grabaciones": 0,
+        "matches": 0,
+        "transcripciones": 0,
+        "analizadas": 0,
+        "calidad_promedio": "0%"
+    }
+
+    if args.auto_sync:
+        emitir("inicio", "Iniciando modo Auto-Sincronización de llamadas huérfanas...", porcentaje=50, stats=stats)
+        auto_sanar_y_sincronizar_dashboard(stats, inicio_filtro=args.inicio if args.inicio > 0 else None, fin_filtro=args.fin if args.fin > 0 else None)
+        emitir("fin", "Auto-sincronización finalizada exitosamente.", porcentaje=100, stats=stats)
+        return
+
+    if not args.inicio or not args.fin:
+        parser.error("Debes especificar --inicio y --fin (YYYYMMDD), o usar --auto-sync.")
+
+    inicio = args.inicio
+    fin = args.fin
+    etapas_sel = [e.strip() for e in args.etapas.split(",")] if args.etapas != "all" else [
+        "gestiones", "descarga", "match", "transcripcion", "analisis", "resumen"
+    ]
+
+    # Generar lista de fechas intermedias
+    d_inicio = datetime.strptime(str(inicio), "%Y%m%d")
+    d_fin = datetime.strptime(str(fin), "%Y%m%d")
+    fechas = []
+    curr = d_inicio
+    while curr <= d_fin:
+        fechas.append(int(curr.strftime("%Y%m%d")))
+        curr += timedelta(days=1)
+
+    emitir("inicio", f"Iniciando TOK3M Pipeline v{PIPELINE_VERSION} ({PIPELINE_ENGINE}) para período: {inicio} - {fin}", porcentaje=0, stats=stats)
+
+    try:
+        asegurar_indices_bd()
+
+        if "gestiones" in etapas_sel:
+            etapa_cargar_gestiones(inicio, fin, stats)
+
+        if "descarga" in etapas_sel:
+            etapa_descargar_grabaciones(fechas, stats)
+
+        # Indexación automática de las grabaciones en SQLite
+        if "descarga" in etapas_sel or "match" in etapas_sel:
+            indexar_grabaciones_en_bd(fechas)
+
+        if "match" in etapas_sel:
+            etapa_match_grabaciones(inicio, fin, stats)
+
+        if "transcripcion" in etapas_sel:
+            etapa_transcripcion(stats)
+
+        if "analisis" in etapas_sel:
+            etapa_analisis_variables(inicio, fin, stats)
+
+        if "resumen" in etapas_sel:
+            etapa_actualizar_resumen(inicio, fin, stats)
+
+        emitir("fin", f"Procesamiento finalizado con éxito bajo Pipeline v{PIPELINE_VERSION}.", porcentaje=100, stats=stats)
+    except Exception as e:
+        emitir("error", f"Error en ejecución del pipeline: {str(e)}", stats=stats)
+        raise
+    finally:
+        # GARANTÍA TOTAL: Auto-sincronizar cualquier llamada pendiente en el período de ejecución
+        auto_sanar_y_sincronizar_dashboard(stats, inicio_filtro=inicio, fin_filtro=fin)
+
+if __name__ == "__main__":
+    main()
