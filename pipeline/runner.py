@@ -74,6 +74,8 @@ def asegurar_indices_bd():
     cur.execute("CREATE INDEX IF NOT EXISTS idx_grabaciones_fecha_tel ON GRABACIONES(FECHA_GESTION, TELEFONO);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_gestion_fecha_tel ON GESTION(FECHA_GESTION, TELEFONO);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_transcripcion_fecha ON TRANSCRIPCION(FECHA_GESTION);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_transcripcion_fecha_tel ON TRANSCRIPCION(FECHA_GESTION, TELEFONO);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_resumen_maestro_ymd ON resumen_maestro(ymd);")
     conn.commit()
     conn.close()
 
@@ -526,7 +528,7 @@ def cargar_config_pipeline():
 # -----------------------------------------------------------------------------
 # ETAPA 4: TRANSCRIPCIÓN CON FASTER-WHISPER TURBO (CTRANSLATE2 CUDA FP16 + VAD)
 # -----------------------------------------------------------------------------
-def etapa_transcripcion(stats):
+def etapa_transcripcion(stats, inicio_ymd=None, fin_ymd=None):
     t0_etapa = time.perf_counter()
     emitir("progreso", "Cargando motor Faster-Whisper Turbo en GPU con aceleración CTranslate2 FP16 + Silero VAD...", porcentaje=55, etapa="transcripcion", stats=stats)
 
@@ -555,6 +557,22 @@ def etapa_transcripcion(stats):
         usar_faster = False
 
     conn = get_db_connection()
+    trans_previas = 0
+    if inicio_ymd and fin_ymd:
+        try:
+            trans_previas = conn.execute(
+                "SELECT COUNT(*) FROM TRANSCRIPCION WHERE CAST(replace(replace(substr(FECHA_GESTION, 1, 10), '-', ''), '/', '') AS INTEGER) BETWEEN ? AND ?",
+                (int(inicio_ymd), int(fin_ymd))
+            ).fetchone()[0]
+        except Exception:
+            trans_previas = 0
+    elif stats.get("transcripciones", 0) > 0:
+        trans_previas = stats["transcripciones"]
+
+    total_global = trans_previas + len(archivos)
+    if trans_previas > 0:
+        emitir("log", f"🔄 Modo Reanudación: {trans_previas} llamadas ya transcritas detectadas en base de datos. Restan {len(archivos)} por procesar ({total_global} total lote).")
+
     insertados = 0
     total_archivos = len(archivos)
     tiempos_recientes = []
@@ -563,6 +581,33 @@ def etapa_transcripcion(stats):
 
     for idx, f in enumerate(archivos, 1):
         ruta = os.path.join(AUDIO_DEST_DIR, f)
+        partes = f.replace(".mp3", "").split("_")
+        codigo = partes[0] if len(partes) > 0 else "CP"
+        fecha = partes[1] if len(partes) > 1 else ""
+        rut = partes[2] if len(partes) > 2 else ""
+        fono = partes[3] if len(partes) > 3 else ""
+        hora = partes[4] if len(partes) > 4 else "00:00:00"
+        if len(hora) == 6:
+            hora = f"{hora[0:2]}:{hora[2:4]}:{hora[4:6]}"
+        ejecutivo = partes[5] if len(partes) > 5 else "DESCONOCIDO"
+        empresa = "_".join(partes[6:]) if len(partes) > 6 else "INVERCARD"
+
+        # DEDUPLICACIÓN INTELIGENTE: Si la llamada ya fue transcrita, descartar archivo y no gastar GPU
+        if fecha and fono and fecha.isdigit() and fono.isdigit():
+            try:
+                cur_chk = conn.execute(
+                    "SELECT 1 FROM TRANSCRIPCION WHERE FECHA_GESTION = ? AND TELEFONO = ? AND CODIGO_CONTACTO = ? LIMIT 1",
+                    (int(fecha), int(fono), codigo)
+                )
+                if cur_chk.fetchone():
+                    try:
+                        os.remove(ruta)
+                    except OSError:
+                        pass
+                    continue
+            except Exception:
+                pass
+
         try:
             t0 = time.perf_counter()
             if usar_faster:
@@ -608,16 +653,6 @@ def etapa_transcripcion(stats):
             duracion_str = f"{int(segundos//3600):02}:{int((segundos%3600)//60):02}:{int(segundos%60):02}"
             tiempo_trans = f"{int(t_total//3600):02}:{int((t_total%3600)//60):02}:{int(t_total%60):02}"
 
-            partes = f.replace(".mp3", "").split("_")
-            codigo = partes[0] if len(partes) > 0 else "CP"
-            fecha = partes[1] if len(partes) > 1 else ""
-            rut = partes[2] if len(partes) > 2 else ""
-            fono = partes[3] if len(partes) > 3 else ""
-            hora = partes[4] if len(partes) > 4 else "00:00:00"
-            if len(hora) == 6:
-                hora = f"{hora[0:2]}:{hora[2:4]}:{hora[4:6]}"
-            ejecutivo = partes[5] if len(partes) > 5 else "DESCONOCIDO"
-            empresa = partes[6] if len(partes) > 6 else "INVERCARD"
 
             conn.execute("""
                 INSERT INTO TRANSCRIPCION (
@@ -639,7 +674,8 @@ def etapa_transcripcion(stats):
             if idx % 2 == 0 or idx == total_archivos:
                 t_transcurrido = time.perf_counter() - t0_etapa
                 u_trans = t_transcurrido / max(1, insertados)
-                stats["transcripciones"] = insertados
+                total_transcripciones_acum = trans_previas + insertados
+                stats["transcripciones"] = total_transcripciones_acum
                 
                 # Ratio RTF (Tiempo Transcripción / Duración Audio)
                 rtf_live = total_segundos_trans_acum / max(0.001, total_segundos_audio_acum)
@@ -655,17 +691,17 @@ def etapa_transcripcion(stats):
                 
                 stats.setdefault("tiempos", {})["transcripcion"] = {
                     "duracion_seg": round(t_transcurrido, 2),
-                    "registros": insertados,
+                    "registros": total_transcripciones_acum,
                     "unitario_seg": round(u_trans, 2),
                     "tasa": f"{(insertados/max(0.001, t_transcurrido))*60:.1f} llam/min",
                     "rtf_ratio": f"{rtf_live * 100:.2f}%",
                     "rtf_speedup": f"{speedup_live:.1f}x"
                 }
-                pct_trans = 55 + int((idx / total_archivos) * 20)
+                pct_trans = 55 + int(((trans_previas + idx) / max(1, total_global)) * 20)
                 prom_t = sum(tiempos_recientes) / len(tiempos_recientes)
                 motor_nombre = "Faster-Whisper" if usar_faster else "Whisper"
-                emitir("log", f"Transcritas {idx}/{total_archivos} llamadas con {motor_nombre} ({t_total:.1f}s | prom: {prom_t:.2f}s | RTF: {rtf_live*100:.2f}% [{speedup_live:.1f}x])...")
-                emitir("progreso", f"Transcribiendo ({idx}/{total_archivos})...", porcentaje=pct_trans, etapa="transcripcion", stats=stats)
+                emitir("log", f"Transcritas {trans_previas + idx}/{total_global} llamadas con {motor_nombre} ({t_total:.1f}s | prom: {prom_t:.2f}s | RTF: {rtf_live*100:.2f}% [{speedup_live:.1f}x])...")
+                emitir("progreso", f"Transcribiendo ({trans_previas + idx}/{total_global})...", porcentaje=pct_trans, etapa="transcripcion", stats=stats)
         except Exception as e:
             emitir("log", f"Error transcribiendo {f}: {e}")
 
@@ -676,7 +712,8 @@ def etapa_transcripcion(stats):
     rtf_final = total_segundos_trans_acum / max(0.001, total_segundos_audio_acum)
     speedup_final = total_segundos_audio_acum / max(0.001, total_segundos_trans_acum)
     
-    stats["transcripciones"] = insertados
+    total_final = trans_previas + insertados
+    stats["transcripciones"] = total_final
     stats["eficiencia_audio"] = {
         "total_segundos_audio": round(total_segundos_audio_acum, 1),
         "total_segundos_transcripcion": round(total_segundos_trans_acum, 1),
@@ -686,7 +723,7 @@ def etapa_transcripcion(stats):
     }
     stats.setdefault("tiempos", {})["transcripcion"] = {
         "duracion_seg": round(t_total_trans, 2),
-        "registros": insertados,
+        "registros": total_final,
         "unitario_seg": round(u_final, 2),
         "tasa": f"{(insertados/max(0.001, t_total_trans))*60:.1f} llam/min",
         "rtf_ratio": f"{rtf_final * 100:.2f}%",
@@ -695,9 +732,9 @@ def etapa_transcripcion(stats):
     motor_label = "Faster-Whisper Turbo (CTranslate2 FP16 + VAD)" if usar_faster else "Whisper Turbo"
     emitir("log", f"⏱️ Etapa Transcripción finalizada en {t_total_trans:.1f}s ({u_final:.2f}s por llamada | {(insertados/max(0.001, t_total_trans))*60:.1f} llam/min).")
     emitir("log", f"⚡ Eficiencia RTF {motor_label}: {total_segundos_audio_acum/3600:.2f}h audio procesadas en {total_segundos_trans_acum/3600:.2f}h cómputo (Ratio: {rtf_final*100:.2f}% | Aceleración: {speedup_final:.2f}x tiempo real).")
-    emitir("log", f"Total transcripciones guardadas: {insertados}")
-    emitir("progreso", f"Transcripción finalizada ({insertados} llamadas)", porcentaje=75, etapa="transcripcion", stats=stats)
-    return insertados
+    emitir("log", f"Total transcripciones guardadas: {total_final}")
+    emitir("progreso", f"Transcripción finalizada ({total_final} llamadas)", porcentaje=75, etapa="transcripcion", stats=stats)
+    return total_final
 
 # -----------------------------------------------------------------------------
 # ETAPA 5: ANÁLISIS DE VARIABLES Y SCORING
@@ -1190,9 +1227,23 @@ def main():
 
         if "gestiones" in etapas_sel:
             etapa_cargar_gestiones(inicio, fin, stats)
+        else:
+            try:
+                conn_chk = get_db_connection()
+                stats["gestiones"] = conn_chk.execute(f"SELECT COUNT(*) FROM GESTION WHERE FECHA_GESTION BETWEEN {inicio} AND {fin}").fetchone()[0]
+                conn_chk.close()
+            except Exception:
+                pass
 
         if "descarga" in etapas_sel:
             etapa_descargar_grabaciones(fechas, stats)
+        else:
+            try:
+                conn_chk = get_db_connection()
+                stats["grabaciones"] = conn_chk.execute(f"SELECT COUNT(*) FROM GRABACIONES WHERE FECHA_GESTION BETWEEN {inicio} AND {fin}").fetchone()[0]
+                conn_chk.close()
+            except Exception:
+                pass
 
         # Indexación automática de las grabaciones en SQLite
         if "descarga" in etapas_sel or "match" in etapas_sel:
@@ -1200,9 +1251,21 @@ def main():
 
         if "match" in etapas_sel:
             etapa_match_grabaciones(inicio, fin, stats)
+        else:
+            try:
+                conn_chk = get_db_connection()
+                q_match = f"""
+                SELECT COUNT(*) FROM GESTION
+                INNER JOIN GRABACIONES ON GESTION.FECHA_GESTION = GRABACIONES.FECHA_GESTION AND GESTION.TELEFONO = GRABACIONES.TELEFONO
+                WHERE GESTION.COD_TIPO_CONTACTO IN ('CP', 'CD', 'CI') AND GESTION.FECHA_GESTION BETWEEN {inicio} AND {fin}
+                """
+                stats["matches"] = conn_chk.execute(q_match).fetchone()[0]
+                conn_chk.close()
+            except Exception:
+                pass
 
         if "transcripcion" in etapas_sel:
-            etapa_transcripcion(stats)
+            etapa_transcripcion(stats, inicio, fin)
 
         if "analisis" in etapas_sel:
             etapa_analisis_variables(inicio, fin, stats)
@@ -1215,8 +1278,8 @@ def main():
         emitir("error", f"Error en ejecución del pipeline: {str(e)}", stats=stats)
         raise
     finally:
-        # GARANTÍA TOTAL: Auto-sincronizar cualquier llamada pendiente en el período de ejecución
-        auto_sanar_y_sincronizar_dashboard(stats, inicio_filtro=inicio, fin_filtro=fin)
+        # GARANTÍA TOTAL: Auto-sincronizar cualquier llamada pendiente en cualquier fecha procesada
+        auto_sanar_y_sincronizar_dashboard(stats)
         try:
             from calcular_operacion import calcular_resumen_operativo
             calcular_resumen_operativo()

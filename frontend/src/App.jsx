@@ -11,6 +11,7 @@ import TextMining from './pages/TextMining';
 import Cubo from './pages/Cubo'; 
 import Pipeline from './pages/Pipeline';
 import Operacion from './pages/Operacion';
+import Correlacion from './pages/Correlacion';
 import Login from './components/Login';
 import logo from './assets/logo.jpg';
 
@@ -159,10 +160,10 @@ const Heatmap = ({ data }) => {
           </div>
           <div>
             <h3 className="text-base sm:text-lg font-black uppercase tracking-wider text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]" style={{ fontWeight: 900 }}>
-              MAPA DE ACTIVIDAD ANUAL
+              MAPA DE ACTIVIDAD ANUAL <span className="text-emerald-400 font-black ml-1.5 px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-sm tracking-normal">[{selectedYear}]</span>
             </h3>
             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block">
-              DENSIDAD HISTÓRICA DE GESTIONES Y AUDITORÍAS
+              DENSIDAD HISTÓRICA DE GESTIONES Y AUDITORÍAS — {selectedYear}
             </span>
           </div>
         </div>
@@ -314,7 +315,8 @@ function App() {
     { id: 'pago', icon: '💰', name: 'MOTIVOS DE PAGO', kpi: 'PAGO', color: '#f59e0b', colorClass: 'text-amber-500', desc: 'Clasificación de objeciones, cesantía, insolvencia y excusas de deuda.' },
     { id: 'ppm', icon: '⏱️', name: 'PPM Y RITMO', kpi: 'TIME', color: '#06b6d4', colorClass: 'text-cyan-500', desc: 'Velocidad de locución en palabras por minuto y tiempos de silencio.' },
     { id: 'textmining', icon: '🔍', name: 'TEXT MINING', kpi: 'MINING', color: '#14b8a6', colorClass: 'text-teal-400', desc: 'Frecuencias semánticas, términos recurrentes y léxico de cobranza.' },
-    { id: 'cubo', icon: '🧊', name: 'CUBO MULTIDIMENSIONAL', kpi: 'OLAP', color: '#6366f1', colorClass: 'text-indigo-400', desc: 'Explorador multidimensional flexible por cartera, tramo y ejecutivo.' }
+    { id: 'cubo', icon: '🧊', name: 'CUBO MULTIDIMENSIONAL', kpi: 'OLAP', color: '#6366f1', colorClass: 'text-indigo-400', desc: 'Explorador multidimensional flexible por cartera, tramo y ejecutivo.' },
+    { id: 'correlacion', icon: '📐', name: 'CORRELACIÓN & DISPERSIÓN', kpi: 'R²', color: '#ec4899', colorClass: 'text-pink-400', desc: 'Matriz de Pearson, dispersión interactiva, regresión lineal y cuadrantes de desempeño.' }
   ];
 
   const [pipelineTelemetry, setPipelineTelemetry] = useState({ 
@@ -435,7 +437,7 @@ function App() {
       } else if (view === 'textmining') {
         const resTM = await api.get('/textmining/data', { params, ...config });
         setDatosTextMining(resTM.data);
-      } else if (view === 'cubo') {
+      } else if (view === 'cubo' || view === 'correlacion') {
         const resCB = await api.get('/cubo/data', { params, ...config });
         setDatosCubo(resCB.data);
       }
@@ -458,24 +460,16 @@ function App() {
   return (
     <div className="min-h-screen bg-[#0B0F19] text-white p-4 md:p-8 pb-16 md:pb-[84px] font-['Montserrat'] overflow-x-hidden flex flex-col relative">
 
-      {/* --- MARCA DE AGUA TOK3M REVELADO PARCIAL --- */}
-      <div className="fixed -right-[280px] md:-right-[380px] top-1/2 -translate-y-1/2 w-[650px] md:w-[850px] pointer-events-none opacity-[0.05] z-0 select-none rotate-6">
-        <img src="/icons/tokem_logo_agua.png" alt="Watermark Right" className="w-full h-full object-contain" />
-      </div>
-      <div className="hidden lg:block fixed -left-[280px] md:-left-[380px] top-1/2 -translate-y-1/2 w-[650px] md:w-[850px] pointer-events-none opacity-[0.05] z-0 select-none -rotate-6">
-        <img src="/icons/tokem_logo_agua.png" alt="Watermark Left" className="w-full h-full object-contain" />
-      </div>
-
-      {/* HEADER PRINCIPAL ESTILO AGENTE TOK3M */}
+      {/* HEADER PRINCIPAL */}
       <header className="max-w-7xl mx-auto w-full flex flex-col lg:flex-row justify-between items-center border-b border-gray-800 pb-6 mb-6 md:mb-10 relative z-50 gap-4 lg:gap-0">
         
-        {/* LOGO (GRANDE FLOTANTE SIN EMPUJAR LA LÍNEA DEL ENCABEZADO) */}
-        <div className="relative flex items-center justify-center lg:justify-start w-[180px] h-12 md:h-14 shrink-0 cursor-pointer" onClick={() => { setView('menu'); setMenuAbierto(false); }}>
+        {/* LOGO */}
+        <div className="flex items-center shrink-0 cursor-pointer" onClick={() => { setView('menu'); setMenuAbierto(false); }}>
           <img 
-            src="/Logo_agente.png" 
-            onError={(e) => { e.target.src = '/LogoTok3m.png'; }}
+            src="/LogoTok3m.png" 
+            onError={(e) => { e.target.src = logo; }}
             alt="TOK3M Logo" 
-            className="absolute top-1/2 left-1/2 lg:left-0 -translate-x-1/2 lg:translate-x-0 -translate-y-1/2 h-[95px] md:h-[130px] w-auto max-w-none object-contain transition-transform hover:scale-105 drop-shadow-[0_4px_25px_rgba(0,0,0,0.7)] z-[60]"
+            className="h-10 md:h-12 w-auto object-contain transition-opacity hover:opacity-90"
           />
         </div>
 
@@ -564,6 +558,7 @@ function App() {
                   if (m.id === 'textmining') return palabraKPI.toUpperCase();
                   if (m.id === 'pipeline') return pipelineTelemetry.isRunning ? `${pipelineTelemetry.progress}%` : 'CORE';
                   if (m.id === 'operacion') return 'EMBUDO';
+                  if (m.id === 'correlacion') return 'PEARSON';
                   return 'DATA';
                 };
 
@@ -604,7 +599,7 @@ function App() {
           /* VISTAS DE MÓDULOS Y FILTROS */
           <div className="space-y-6">
             {view !== 'pipeline' && view !== 'operacion' && (
-              <div className="flex flex-col md:flex-row items-center gap-4 bg-[#111827]/90 backdrop-blur-md p-5 md:p-6 rounded-2xl lg:rounded-3xl border border-gray-800 shadow-2xl">
+              <div className="relative z-40 flex flex-col md:flex-row items-center gap-4 bg-[#111827]/90 backdrop-blur-md p-5 md:p-6 rounded-2xl lg:rounded-3xl border border-gray-800 shadow-2xl">
                 
                 {/* 1. SELECTORES DE FECHA */}
                 <div className="flex w-full md:w-auto gap-3">
@@ -634,35 +629,38 @@ function App() {
 
                 {/* 2. FILTROS AVANZADOS */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-row w-full md:w-auto gap-3 items-center">
-                  <div className="w-full md:w-40">
+                  <div className="w-full md:w-44 relative">
                     <ExcelFilter 
                       label="Empresas" 
                       options={listas.empresas} 
                       selected={empsSel} 
                       onChange={setEmpsSel} 
+                      align="left"
                     />
                   </div>
-                  <div className="w-full md:w-40">
+                  <div className="w-full md:w-44 relative">
                     <ExcelFilter 
                       label="Ejecutivos" 
                       options={listas.ejecutivos} 
                       selected={ejesSel} 
                       onChange={setEjesSel} 
+                      align="left"
                     />
                   </div>
-                  <div className="w-full md:w-40">
+                  <div className="w-full md:w-44 relative">
                     <ExcelFilter 
                       label="Contactos" 
                       options={listas.contactos} 
                       selected={contSel} 
                       onChange={setContSel} 
+                      align="right"
                     />
                   </div>
                   
                   {/* 3. BOTÓN RESET */}
                   <button 
                     onClick={resetFiltros} 
-                    className="w-full md:w-auto bg-blue-900/20 text-blue-400 h-11 px-6 rounded-xl text-[10px] font-black border border-blue-500/30 hover:bg-blue-600 hover:text-white active:scale-95 transition-all uppercase tracking-widest"
+                    className="w-full md:w-auto bg-blue-900/20 text-blue-400 h-11 px-6 rounded-xl text-[10px] font-black border border-blue-500/30 hover:bg-blue-600 hover:text-white active:scale-95 transition-all uppercase tracking-widest cursor-pointer"
                   >
                     🔄 RESET
                   </button>
@@ -680,6 +678,7 @@ function App() {
                {view === 'ppm' && <Ppm data={datosPpm} evolucion={datosEvolucionPpm} />}
                {view === 'textmining' && <TextMining data={datosTextMining} isFetching={cargando} />}
                {view === 'cubo' && <Cubo data={datosCubo} />}
+               {view === 'correlacion' && <Correlacion data={datosCubo} />}
                {view === 'pipeline' && <Pipeline />}
                {view === 'operacion' && <Operacion />}
             </div>

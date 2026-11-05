@@ -567,6 +567,24 @@ const Pipeline = () => {
     }
   };
 
+  const sincronizarDashboard = async () => {
+    setCargandoAccion(true);
+    try {
+      await api.post('/pipeline/sync', { fechaInicio, fechaFin });
+      setStatus(prev => ({
+        ...prev,
+        isRunning: true,
+        progress: 10,
+        logs: ['[Iniciando auto-sincronización de integridad en Dashboard...]'],
+        startedAt: new Date().toISOString()
+      }));
+    } catch (e) {
+      alert("Error iniciando sincronización: " + (e.response?.data?.error || e.message));
+    } finally {
+      setCargandoAccion(false);
+    }
+  };
+
   const getStageBadge = (stageId) => {
     if (!etapasSel.includes(stageId)) {
       return { text: 'Omitida', color: 'bg-gray-800 text-gray-500 border-gray-700' };
@@ -674,13 +692,22 @@ const Pipeline = () => {
               <span>⏹</span> DETENER PIPELINE
             </button>
           ) : (
-            <button
-              onClick={iniciarPipeline}
-              disabled={cargandoAccion}
-              className="w-full sm:w-auto bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-black font-black px-10 py-3.5 rounded-2xl transition-all uppercase tracking-widest shadow-xl shadow-emerald-500/20 active:scale-95 flex items-center justify-center gap-2 text-xs"
-            >
-              <span>▶</span> EJECUTAR PIPELINE COMPLETO
-            </button>
+            <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
+              <button
+                onClick={sincronizarDashboard}
+                disabled={cargandoAccion}
+                className="w-full sm:w-auto bg-blue-600/20 hover:bg-blue-600 text-blue-400 hover:text-white border border-blue-500/40 font-black px-6 py-3.5 rounded-2xl transition-all uppercase tracking-widest shadow-lg active:scale-95 flex items-center justify-center gap-2 text-xs"
+              >
+                <span>🛡️</span> SINCRONIZAR INTEGRIDAD
+              </button>
+              <button
+                onClick={iniciarPipeline}
+                disabled={cargandoAccion}
+                className="w-full sm:w-auto bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-black font-black px-8 py-3.5 rounded-2xl transition-all uppercase tracking-widest shadow-xl shadow-emerald-500/20 active:scale-95 flex items-center justify-center gap-2 text-xs"
+              >
+                <span>▶</span> EJECUTAR PIPELINE COMPLETO
+              </button>
+            </div>
           )}
         </div>
       </div>

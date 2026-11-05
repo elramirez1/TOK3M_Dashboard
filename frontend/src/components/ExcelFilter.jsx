@@ -1,94 +1,176 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
-const ExcelFilter = ({ label, options, selected, onToggle, onClear }) => {
+const ExcelFilter = ({ label, options = [], selected = [], onChange, onToggle, onClear, align = 'left' }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const dropdownRef = useRef(null);
 
-  // Filtramos las opciones basadas en lo que el usuario escribe
-  const filteredOptions = options.filter(opt => 
-    opt.toString().toLowerCase().includes(searchTerm.toLowerCase())
+  // Cerrar al hacer clic fuera del dropdown de forma confiable
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setIsOpen(false);
+        setSearchTerm('');
+      }
+    };
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isOpen]);
+
+  // Manejador unificado de selección individual compatible con onChange y onToggle
+  const handleToggle = (opt) => {
+    if (onToggle) {
+      onToggle(opt);
+    } else if (onChange) {
+      if (selected.includes(opt)) {
+        onChange(selected.filter(item => item !== opt));
+      } else {
+        onChange([...selected, opt]);
+      }
+    }
+  };
+
+  // Manejador unificado de limpiar selección
+  const handleClear = () => {
+    if (onClear) {
+      onClear();
+    } else if (onChange) {
+      onChange([]);
+    }
+  };
+
+  // Filtrar opciones según búsqueda
+  const safeOptions = Array.isArray(options) ? options : [];
+  const safeSelected = Array.isArray(selected) ? selected : [];
+
+  const filteredOptions = safeOptions.filter(opt => 
+    opt && opt.toString().toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  // Seleccionar o deseleccionar todos los elementos filtrados
+  const handleToggleAllVisible = () => {
+    if (!onChange) return;
+    const allFilteredSelected = filteredOptions.length > 0 && filteredOptions.every(opt => safeSelected.includes(opt));
+    if (allFilteredSelected) {
+      onChange(safeSelected.filter(item => !filteredOptions.includes(item)));
+    } else {
+      const newSel = Array.from(new Set([...safeSelected, ...filteredOptions]));
+      onChange(newSel);
+    }
+  };
+
   return (
-    <div className="relative inline-block text-left">
+    <div 
+      className={`relative inline-block text-left w-full transition-all ${isOpen ? 'z-[70]' : 'z-20'}`} 
+      ref={dropdownRef}
+    >
       <div>
         <button
+          type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className={`px-6 h-12 rounded-2xl text-[10px] font-black border transition-all cursor-pointer flex items-center gap-2 ${
-            selected.length > 0 
-            ? 'bg-blue-600 border-blue-400 text-white' 
-            : 'bg-[#0B0F19] border-gray-700 text-gray-400 hover:border-gray-500'
+          className={`w-full px-4 h-11 rounded-xl text-[10px] sm:text-[11px] font-black border transition-all cursor-pointer flex items-center justify-between gap-2 shadow-sm ${
+            safeSelected.length > 0 
+            ? 'bg-blue-600 border-blue-400 text-white shadow-blue-500/25 shadow-md' 
+            : 'bg-[#0B0F19] border-gray-700/80 text-gray-300 hover:border-gray-500 hover:text-white'
           }`}
+          title={`${label}: ${safeSelected.length > 0 ? safeSelected.join(', ') : 'Todos'}`}
         >
-          {label} {selected.length > 0 && `(${selected.length})`}
-          <span className="text-[8px] opacity-50">{isOpen ? '▲' : '▼'}</span>
+          <span className="truncate">
+            {label} {safeSelected.length > 0 && `(${safeSelected.length})`}
+          </span>
+          <span className="text-[8px] opacity-70 shrink-0 ml-1">{isOpen ? '▲' : '▼'}</span>
         </button>
       </div>
 
       {isOpen && (
-        <div className="absolute z-50 mt-2 w-72 bg-[#1F2937] border border-gray-700 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-150">
-          {/* CABECERA CON BOTÓN LIMPIAR */}
-          <div className="p-3 border-b border-gray-700 flex justify-between items-center bg-[#111827]">
-            <span className="text-[9px] font-black text-gray-500 uppercase px-2 tracking-tighter">{label}</span>
-            <button 
-              onClick={(e) => { e.stopPropagation(); onClear(); }}
-              className="text-[9px] font-black text-red-400 hover:text-red-300 px-2 cursor-pointer transition-colors"
-            >
-              LIMPIAR SELECCIÓN
-            </button>
+        <div 
+          className={`absolute top-full z-[100] mt-2 w-72 sm:w-80 bg-[#1F2937] border-2 border-gray-700 rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
+            align === 'right' ? 'right-0' : 'left-0'
+          }`}
+        >
+          {/* CABECERA CON BOTONES SELECCIONAR / LIMPIAR */}
+          <div className="p-3 border-b border-gray-700/80 flex justify-between items-center bg-[#111827]">
+            <span className="text-[9px] font-black text-gray-400 uppercase px-2 tracking-wider truncate">
+              {label} {safeSelected.length > 0 && `(${safeSelected.length}/${safeOptions.length})`}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {filteredOptions.length > 0 && onChange && (
+                <button 
+                  type="button"
+                  onClick={handleToggleAllVisible}
+                  className="text-[9px] font-black text-blue-400 hover:text-blue-300 px-2 py-1 rounded bg-blue-500/10 hover:bg-blue-500/20 cursor-pointer transition-colors"
+                >
+                  {filteredOptions.every(opt => safeSelected.includes(opt)) ? 'DESELECCIONAR' : 'TODOS'}
+                </button>
+              )}
+              {safeSelected.length > 0 && (
+                <button 
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); handleClear(); }}
+                  className="text-[9px] font-black text-red-400 hover:text-red-300 px-2 py-1 rounded bg-red-500/10 hover:bg-red-500/20 cursor-pointer transition-colors"
+                >
+                  LIMPIAR
+                </button>
+              )}
+            </div>
           </div>
 
           {/* BARRA DE BÚSQUEDA TIPO EXCEL */}
-          <div className="p-2 bg-[#111827] border-b border-gray-700">
+          <div className="p-2.5 bg-[#111827] border-b border-gray-700/80">
             <input
               type="text"
               placeholder={`Buscar ${label.toLowerCase()}...`}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-[#0B0F19] border border-gray-700 rounded-xl px-3 py-2 text-[11px] text-white focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full bg-[#0B0F19] border border-gray-700 rounded-xl px-3 py-2 text-[11px] text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-colors"
               autoFocus
             />
           </div>
 
           {/* LISTA DE OPCIONES FILTRADAS */}
-          <div className="max-h-64 overflow-y-auto custom-scrollbar bg-[#1F2937]">
+          <div className="max-h-64 overflow-y-auto custom-scrollbar bg-[#1F2937] divide-y divide-gray-800/40">
             {filteredOptions.length > 0 ? (
-              filteredOptions.map((opt) => (
-                <label
-                  key={opt}
-                  className="flex items-center px-4 py-3 hover:bg-gray-700 transition-colors cursor-pointer group"
-                >
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(opt)}
-                    onChange={() => onToggle(opt)}
-                    className="hidden"
-                  />
-                  <div className={`w-4 h-4 rounded border flex items-center justify-center mr-3 transition-all ${
-                    selected.includes(opt) ? 'bg-blue-500 border-blue-400' : 'border-gray-600 group-hover:border-gray-400'
-                  }`}>
-                    {selected.includes(opt) && <span className="text-[10px] text-white">✓</span>}
-                  </div>
-                  <span className={`text-[11px] font-bold ${selected.includes(opt) ? 'text-white' : 'text-gray-400 group-hover:text-gray-200'}`}>
-                    {opt}
-                  </span>
-                </label>
-              ))
+              filteredOptions.map((opt) => {
+                const isChecked = safeSelected.includes(opt);
+                return (
+                  <label
+                    key={opt}
+                    className={`flex items-center px-4 py-2.5 hover:bg-gray-700/60 transition-colors cursor-pointer group ${
+                      isChecked ? 'bg-blue-600/10' : ''
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => handleToggle(opt)}
+                      className="hidden"
+                    />
+                    <div className={`w-4 h-4 rounded border flex items-center justify-center mr-3 shrink-0 transition-all ${
+                      isChecked 
+                        ? 'bg-blue-500 border-blue-400 shadow-[0_0_8px_rgba(59,130,246,0.5)]' 
+                        : 'border-gray-600 group-hover:border-gray-400 bg-[#0B0F19]'
+                    }`}>
+                      {isChecked && <span className="text-[10px] text-white font-black leading-none">✓</span>}
+                    </div>
+                    <span className={`text-[11px] font-bold truncate ${
+                      isChecked ? 'text-white' : 'text-gray-300 group-hover:text-white'
+                    }`}>
+                      {opt}
+                    </span>
+                  </label>
+                );
+              })
             ) : (
-              <div className="px-4 py-6 text-center text-gray-500 text-[10px] font-bold uppercase">
+              <div className="px-4 py-6 text-center text-gray-500 text-[10px] font-bold uppercase tracking-wider">
                 No se encontraron resultados
               </div>
             )}
           </div>
         </div>
-      )}
-      
-      {/* Overlay para cerrar al hacer clic fuera */}
-      {isOpen && (
-        <div 
-          className="fixed inset-0 z-40" 
-          onClick={() => { setIsOpen(false); setSearchTerm(''); }}
-        ></div>
       )}
     </div>
   );
