@@ -79,6 +79,9 @@ router.post('/config', (req, res) => {
 });
 
 router.get('/status', (req, res) => {
+    if (!activeProcess) {
+        pipelineState = loadState();
+    }
     res.json(pipelineState);
 });
 

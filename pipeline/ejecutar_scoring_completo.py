@@ -8,7 +8,9 @@ Procesa todos los días que tienen transcripciones brutas pero carecen de scorin
 import os
 import sys
 import time
+import json
 import sqlite3
+from datetime import datetime
 
 # Configurar stdout con autoflush
 sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
@@ -20,6 +22,31 @@ from runner import (
     auto_sanar_y_sincronizar_dashboard
 )
 from calcular_operacion import calcular_resumen_operativo
+
+STATE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'server', 'pipeline_state.json')
+
+def update_pipeline_state(is_running, stage, progress, log_msg=None, error=None):
+    try:
+        data = {}
+        if os.path.exists(STATE_FILE):
+            with open(STATE_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+        data['isRunning'] = is_running
+        data['currentStage'] = stage
+        data['progress'] = progress
+        if 'logs' not in data:
+            data['logs'] = []
+        if log_msg:
+            timestamp = datetime.now().strftime("%H:%M:%S")
+            data['logs'].append(f"[{timestamp}] {log_msg}")
+            if len(data['logs']) > 500:
+                data['logs'] = data['logs'][-500:]
+        if error:
+            data['error'] = error
+        with open(STATE_FILE, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
 
 def main():
     print("="*70)
@@ -52,8 +79,11 @@ def main():
 
     if total_dias == 0:
         print("✅ ¡Todas las llamadas ya tienen su scoring al día!")
+        update_pipeline_state(False, 'completado', 100, "✅ Todas las llamadas ya están evaluadas y al día.")
         calcular_resumen_operativo()
         return
+
+    update_pipeline_state(True, 'analisis', 15, f"🛡️ Reanudando proceso: {total_dias} días pendientes ({total_llamadas:,} llamadas a procesar)...")
 
     t0_global = time.perf_counter()
     procesadas_acum = 0
@@ -70,7 +100,10 @@ def main():
     # Procesar día a día
     for idx, (dia, c_trans, c_proc, diff) in enumerate(pendientes, 1):
         t0_dia = time.perf_counter()
-        print(f"[{idx}/{total_dias}] Procesando día {dia} (Transcritas: {c_trans:,} | Actual en QA: {c_proc:,} | Faltan: {diff:,})...")
+        pct_actual = int(15 + (idx / total_dias) * 75)
+        log_dia_ini = f"[{idx}/{total_dias}] Procesando día {dia} (Transcritas: {c_trans:,} | En QA: {c_proc:,} | Faltan: {diff:,})..."
+        print(log_dia_ini)
+        update_pipeline_state(True, 'analisis', pct_actual, log_dia_ini)
         
         try:
             # Etapa 5: Scoring
@@ -87,9 +120,13 @@ def main():
             
             eta_str = f"{int(eta_seg//60)}m {int(eta_seg%60)}s" if eta_seg < 3600 else f"{int(eta_seg//3600)}h {int((eta_seg%3600)//60)}m"
 
-            print(f"  ✓ Día {dia} finalizado en {t_dia:.1f}s | Tasa: {diff/max(0.001, t_dia):.1f} llam/s | ETA restante: {eta_str}")
+            log_dia_fin = f"  ✓ Día {dia} finalizado en {t_dia:.1f}s | Tasa: {diff/max(0.001, t_dia):.1f} llam/s | ETA: {eta_str}"
+            print(log_dia_fin)
+            update_pipeline_state(True, 'resumen', pct_actual, log_dia_fin)
         except Exception as e:
-            print(f"  ❌ Error en día {dia}: {e}")
+            err_msg = f"  ❌ Error en día {dia}: {e}"
+            print(err_msg)
+            update_pipeline_state(True, 'error', pct_actual, err_msg, error=str(e))
 
     t_total = time.perf_counter() - t0_global
     print("\n" + "="*70)
@@ -99,11 +136,14 @@ def main():
 
     # Actualizar módulo de operación consolidado
     print("\nActualizando métricas consolidadas en módulo de Operación...")
+    update_pipeline_state(True, 'operacion', 95, "Actualizando métricas operativas consolidadas...")
     try:
         calcular_resumen_operativo()
         print("✅ Módulo de Operación y Dashboards 100% actualizados.")
+        update_pipeline_state(False, 'completado', 100, f"🎉 Proceso completado exitosamente: {procesadas_acum:,} llamadas sincronizadas en el Dashboard.")
     except Exception as e:
         print(f"Aviso actualizando operacion: {e}")
+        update_pipeline_state(False, 'completado', 100, f"Proceso finalizado ({procesadas_acum:,} llamadas). Aviso en operación: {e}")
 
 if __name__ == '__main__':
     main()
