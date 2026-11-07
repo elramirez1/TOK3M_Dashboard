@@ -52,7 +52,7 @@ app.use(express.json());
 
 // --- PUENTE PARA DESARROLLO LOCAL (Solo si no hay DB local ni Postgres) ---
 app.use('/api', async (req, res, next) => {
-    if (req.path.startsWith('/auth/') || req.path.startsWith('/pipeline') || req.path.startsWith('/operacion')) return next();
+    if (req.path.startsWith('/auth/') || req.path.startsWith('/pipeline') || req.path.startsWith('/operacion') || req.path.startsWith('/ia')) return next();
     if (!dbConectada && (!sqliteAdapter || !sqliteAdapter.ready) && !process.env.RAILWAY_ENVIRONMENT) {
         try {
             const queryStr = req.url.includes('?') ? '?' + req.url.split('?')[1] : '';
@@ -164,6 +164,7 @@ app.use('/api/textmining', require('./routes/textmining'));
 app.use('/api/cubo', require('./routes/cubo'));
 app.use('/api/pipeline', require('./routes/pipeline'));
 app.use('/api/operacion', require('./routes/operacion'));
+app.use('/api/ia', require('./routes/ia'));
 
 // --- INICIO DEL SERVIDOR ---
 const PORT = process.env.PORT || 8000;

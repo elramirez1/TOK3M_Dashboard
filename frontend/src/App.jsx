@@ -12,6 +12,7 @@ import Cubo from './pages/Cubo';
 import Pipeline from './pages/Pipeline';
 import Operacion from './pages/Operacion';
 import Correlacion from './pages/Correlacion';
+import AuditoriaIA from './pages/AuditoriaIA';
 import Login from './components/Login';
 import logo from './assets/logo.jpg';
 
@@ -310,6 +311,7 @@ function App() {
     { id: 'operacion', icon: '⚙️', name: 'OPERACIÓN & RATIOS', kpi: 'OPS', color: '#38bdf8', colorClass: 'text-sky-400', desc: 'Embudo de conversión: Gestiones CRM vs Grabaciones PBX vs Transcripciones Whisper vs QA.' },
     { id: 'resumen', icon: '📊', name: 'RESUMEN EJECUTIVO', kpi: 'LIVE', color: '#3b82f6', colorClass: 'text-blue-500', desc: 'Panel macro de tendencias, efectividad global, contacto y comparativas.' },
     { id: 'calidad', icon: '🎯', name: 'PAUTA DE CALIDAD', kpi: 'CALI', color: '#8b5cf6', colorClass: 'text-purple-500', desc: 'Cumplimiento normativo, notas por protocolo, saludo y validación legal.' },
+    { id: 'auditoria_ia', icon: '🧠', name: 'AUDITORÍA IA & COACHING', kpi: 'IA', color: '#a855f7', colorClass: 'text-purple-400', desc: 'Resumen semántico, detección de acuerdos, pauta objetiva y coaching LLM.' },
     { id: 'riesgo', icon: '🚨', name: 'MATRIZ DE RIESGO', kpi: 'RISK', color: '#ef4444', colorClass: 'text-red-500', desc: 'Alertas de reclamos Sernac, CMF, amenazas judiciales y trato agresivo.' },
     { id: 'emocional', icon: '🎭', name: 'ANÁLISIS EMOCIONAL', kpi: 'EMOC', color: '#ec4899', colorClass: 'text-pink-500', desc: 'Detección de estados anímicos, frustración, enojo y cordialidad.' },
     { id: 'pago', icon: '💰', name: 'MOTIVOS DE PAGO', kpi: 'PAGO', color: '#f59e0b', colorClass: 'text-amber-500', desc: 'Clasificación de objeciones, cesantía, insolvencia y excusas de deuda.' },
@@ -679,6 +681,16 @@ function App() {
                {view === 'textmining' && <TextMining data={datosTextMining} isFetching={cargando} />}
                {view === 'cubo' && <Cubo data={datosCubo} />}
                {view === 'correlacion' && <Correlacion data={datosCubo} />}
+               {view === 'auditoria_ia' && (
+                 <AuditoriaIA 
+                   fechaInicio={fechaInicio} 
+                   fechaFin={fechaFin} 
+                   empsSel={empsSel} 
+                   ejesSel={ejesSel} 
+                   contSel={contSel} 
+                   onNavigateToPipeline={() => setView('pipeline')} 
+                 />
+               )}
                {view === 'pipeline' && <Pipeline />}
                {view === 'operacion' && <Operacion />}
             </div>
