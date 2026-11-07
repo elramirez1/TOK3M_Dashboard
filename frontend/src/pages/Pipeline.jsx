@@ -14,7 +14,7 @@ const ETAPAS_DISPONIBLES = [
   { id: 'transcripcion', label: '4. Transcripción IA (Greedy FP16)', desc: 'Whisper Turbo CUDA acelerado 1.76x', icon: '🤖' },
   { id: 'analisis', label: '5. Auditoría y Scoring', desc: 'Reglas léxicas, emociones y riesgos vectorizados', icon: '📊' },
   { id: 'resumen', label: '6. Actualizar Dashboard (WAL)', desc: 'Métricas instantáneas en SQLite WAL', icon: '💾' },
-  { id: 'ia', label: '7. Auditoría Semántica IA (Qwen 7B)', desc: 'Resumen ejecutivo, pauta objetiva y acuerdos con LLM local', icon: '🧠' }
+  { id: 'ia', label: '7. Auditoría Semántica IA Turbo (Qwen 1.5B)', desc: 'Resumen semántico, acuerdos y pauta objetiva paralela', icon: '🧠' }
 ];
 
 const formatDuracion = (totalSegundos) => {
@@ -676,7 +676,7 @@ const Pipeline = () => {
             SQLITE WAL HIGH-SPEED
           </span>
           <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-purple-300">
-            AUDITORÍA SEMÁNTICA QWEN 2.5 7B
+            AUDITORÍA SEMÁNTICA QWEN 2.5 1.5B TURBO
           </span>
         </div>
 
