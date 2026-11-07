@@ -27,88 +27,51 @@ import pandas as pd
 import numpy as np
 
 # Metadatos de Versión
-PIPELINE_VERSION = "2.2.0-LIGHTNING-IA"
-PIPELINE_ENGINE = "Faster-Whisper Turbo (CUDA FP16) + Qwen 2.5 7B Local LLM"
+PIPELINE_VERSION = "2.3.0-LIGHTNING-TURBO-IA"
+PIPELINE_ENGINE = "Faster-Whisper Turbo (CUDA FP16) + Qwen 2.5 1.5B Turbo LLM (Parallel)"
 
 # Endpoints y Configuración del Motor LLM Local (Ollama)
 OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
 OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
-OLLAMA_MODEL = "qwen2.5:7b"
+OLLAMA_MODEL = "qwen2.5:1.5b"
 
-SYSTEM_PROMPT_IA = """Eres el Auditor Principal de Calidad y Speech Analytics para centros de cobranza telefónica en Chile.
-Tu tarea es auditar de forma 100% objetiva la transcripción de una llamada entre un gestor de cobranza y un cliente/tercero.
-
-Debes responder ÚNICAMENTE con un objeto JSON válido, sin texto adicional, sin introducciones ni bloques de código markdown tipo ```json.
-
-El esquema JSON requerido es:
+SYSTEM_PROMPT_IA = """Eres el Auditor de Speech Analytics de cobranza telefónica en Chile.
+Tu tarea es auditar objetivamente la llamada y responder ÚNICAMENTE con un JSON válido y compacto:
 {
-  "resumen_ejecutivo": "Resumen claro de 20 a 30 palabras explicando: motivo de contacto, postura/situación del cliente y desenlace de la llamada.",
-  
+  "resumen_ejecutivo": "Síntesis en 25 palabras del motivo, postura del cliente y desenlace.",
   "motivo_no_pago": {
-    "categoria": "Debe ser EXACTAMENTE UNA de estas opciones: CESANTE | SOBREENDEUDADO | ENFERMEDAD | DESCONOCE | SINIESTRO | FUERA_PAIS | OLVIDO | FALLECIDO | NO_QUIERE | YA_PAGO | SIN_OBJECION",
-    "detalle_submotivo": "Explicación breve de lo que dijo el cliente respecto al motivo de atraso o si no presentó objeción.",
-    "evidencia_cita": "Cita textual breve de la transcripción donde el cliente menciona su situación o 'No aplica'."
+    "categoria": "EXACTAMENTE UNO: CESANTE | SOBREENDEUDADO | ENFERMEDAD | DESCONOCE | SINIESTRO | FUERA_PAIS | OLVIDO | FALLECIDO | NO_QUIERE | YA_PAGO | SIN_OBJECION",
+    "detalle_submotivo": "Breve explicación en 1 frase",
+    "evidencia_cita": "Frase textual del cliente (máx 15 palabras) o 'No aplica'"
   },
-
   "negociacion_y_acuerdo": {
-    "estado_acuerdo": "Debe ser EXACTAMENTE UNO de estos: COMPROMISO_FIRME | COMPROMISO_CONDICIONAL | NEGOCIACION_ABIERTA | SIN_ACUERDO",
-    "fecha_compromiso": "Fecha pactada en formato YYYY-MM-DD o día mencionado (ej: 'el 15', 'este viernes') o 'No aplica'",
-    "monto_comprometido": "Monto acordado en pesos, 'Total cuota', 'Pago parcial' o 'No aplica'",
-    "canal_pago": "Canal acordado (ej: Portal Web, Servipag, Transferencia, Sucursal, o 'No especificado')",
-    "postura_cliente": "Colaboradora / Evasiva / Agresiva / Indecisa / Sin fondos"
+    "estado_acuerdo": "EXACTAMENTE UNO: COMPROMISO_FIRME | COMPROMISO_CONDICIONAL | NEGOCIACION_ABIERTA | SIN_ACUERDO",
+    "fecha_compromiso": "Fecha o 'No aplica'",
+    "monto_comprometido": "Monto o 'No aplica'",
+    "canal_pago": "Canal acordado o 'No especificado'",
+    "postura_cliente": "Colaboradora | Evasiva | Agresiva | Indecisa | Sin fondos"
   },
-
   "auditoria_calidad_objetiva": {
-    "nota_final_porcentaje": 85.0,
-    "puntos_obtenidos": 6,
+    "nota_final_porcentaje": 70.0,
+    "puntos_obtenidos": 5,
     "puntos_maximos": 7,
     "checklist_items": {
-      "saludo_y_presentacion": {
-        "cumple": true,
-        "evaluacion": "Saluda cordialmente e indica su nombre",
-        "cita": "Frase textual o motivo de reprobación"
-      },
-      "identificacion_interlocutor": {
-        "cumple": true,
-        "evaluacion": "Verifica titularidad o identifica parentesco si es tercero",
-        "cita": "Frase textual"
-      },
-      "aviso_llamada_grabada": {
-        "cumple": false,
-        "evaluacion": "Informa expresamente que la llamada es grabada por seguridad o respaldo",
-        "cita": "Frase textual o 'Omite aviso normativo'"
-      },
-      "informacion_deuda_y_empresa": {
-        "cumple": true,
-        "evaluacion": "Indica empresa mandante y/o monto adeudado (NUNCA dar montos a terceros por Ley de Privacidad)",
-        "cita": "Frase textual"
-      },
-      "indagacion_motivo_no_pago": {
-        "cumple": true,
-        "evaluacion": "Consulta respetuosamente la causa del atraso o escucha activamente la objeción",
-        "cita": "Frase textual"
-      },
-      "oferta_y_canales_pago": {
-        "cumple": true,
-        "evaluacion": "Ofrece alternativas de solución, convenios, descuentos o explica canales habilitados",
-        "cita": "Frase textual"
-      },
-      "cierre_formal_y_compromiso": {
-        "cumple": true,
-        "evaluacion": "Intenta concretar compromiso de pago con fecha y realiza despedida cordial",
-        "cita": "Frase textual"
-      }
+      "saludo_y_presentacion": {"cumple": true, "evaluacion": "Saluda y se presenta", "cita": "Frase breve (máx 10 palabras)"},
+      "identificacion_interlocutor": {"cumple": true, "evaluacion": "Verifica titular o tercero", "cita": "Frase breve"},
+      "aviso_llamada_grabada": {"cumple": false, "evaluacion": "Informa grabación legal", "cita": "Frase breve o 'Omite'"},
+      "informacion_deuda_y_empresa": {"cumple": true, "evaluacion": "Menciona mandante o deuda", "cita": "Frase breve"},
+      "indagacion_motivo_no_pago": {"cumple": true, "evaluacion": "Indaga atraso", "cita": "Frase breve"},
+      "oferta_y_canales_pago": {"cumple": true, "evaluacion": "Ofrece alternativas de pago", "cita": "Frase breve"},
+      "cierre_formal_y_compromiso": {"cumple": true, "evaluacion": "Despedida y compromiso", "cita": "Frase breve"}
     },
-    "items_fallados": ["Lista de los nombres de los ítems en los que no cumplió"]
+    "items_fallados": ["aviso_llamada_grabada"]
   },
-
   "compliance_y_riesgo": {
     "infraccion_ley_cobranza": false,
     "tipo_riesgo_detectado": "Ninguno | Reclamo Sernac | Agresividad Gestor | Insulto Cliente | Revelacion Datos a Tercero",
-    "observacion_compliance": "Evaluación breve de apego a la ley de cobranzas extrajudiciales en Chile."
+    "observacion_compliance": "Breve dictamen en 1 frase"
   },
-
-  "justificacion_ia": "Análisis pedagógico conciso (30 a 50 palabras) explicando por qué se asignó esa nota final, destacando los aciertos del gestor y las oportunidades de mejora específicas para su coaching."
+  "justificacion_ia": "Coaching pedagógico directo en 2 frases (fortaleza y oportunidad de mejora)."
 }"""
 
 # Configurar stdout con autoflush y codificación utf-8
@@ -1229,10 +1192,10 @@ def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
     emitir("progreso", "Métricas del Dashboard consolidadas.", porcentaje=91, etapa="resumen", stats=stats)
 
 # -----------------------------------------------------------------------------
-# ETAPA 7: AUDITORÍA SEMÁNTICA IA (QWEN 7B LOCAL VÍA OLLAMA)
+# ETAPA 7: AUDITORÍA SEMÁNTICA IA (QWEN 1.5B TURBO PARALLEL VÍA OLLAMA)
 # -----------------------------------------------------------------------------
 def consultar_ollama_auditoria(transcripcion, ollama_url=OLLAMA_CHAT_URL, model_name=OLLAMA_MODEL):
-    prompt_usuario = f"Transcripción de la llamada a auditar:\n\"\"\"\n{transcripcion}\n\"\"\"\n\nRealiza la auditoría exhaustiva y entrega el JSON:"
+    prompt_usuario = f"Transcripción:\n\"\"\"\n{transcripcion}\n\"\"\"\n\nJSON:"
     
     payload = {
         "model": model_name,
@@ -1244,7 +1207,8 @@ def consultar_ollama_auditoria(transcripcion, ollama_url=OLLAMA_CHAT_URL, model_
         "stream": False,
         "options": {
             "temperature": 0.1,
-            "num_ctx": 4096
+            "num_ctx": 3072,
+            "num_predict": 750
         }
     }
     
@@ -1253,7 +1217,7 @@ def consultar_ollama_auditoria(transcripcion, ollama_url=OLLAMA_CHAT_URL, model_
     
     t0 = time.time()
     try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
+        with urllib.request.urlopen(req, timeout=50) as resp:
             t1 = time.time()
             res_json = json.loads(resp.read().decode('utf-8'))
             contenido = res_json.get('message', {}).get('content', '{}')
@@ -1284,9 +1248,107 @@ def consultar_ollama_auditoria(transcripcion, ollama_url=OLLAMA_CHAT_URL, model_
     except Exception as e:
         return {"error": str(e), "tiempo_total_seg": round(time.time() - t0, 2)}
 
+def procesar_llamada_individual(row):
+    r_id, fecha, tel, rut, ejec, emp, cod_cont, dur, texto = row
+    texto_limpio = (texto or "").strip()
+    
+    # Fast-Path: Llamadas cortadas, buzones o sin diálogo sustantivo (< 25s o <= 150 caracteres)
+    if (dur and dur < '00:00:25') or len(texto_limpio) <= 150:
+        return {
+            "rowid": r_id, "fecha": fecha, "tel": tel, "rut": rut, "ejec": ejec, "emp": emp,
+            "cod_cont": cod_cont, "dur": dur,
+            "resumen": "Contacto breve o cortado sin interacción sustantiva (<25s).",
+            "motivo_cat": "SIN_OBJECION", "motivo_det": "Llamada breve sin objeción formulada",
+            "motivo_cita": "No aplica",
+            "acuerdo_est": "SIN_ACUERDO", "acuerdo_fec": "", "acuerdo_mon": "", "acuerdo_can": "",
+            "acuerdo_pos": "No determinado",
+            "nota": 0.0, "pts_ob": 0, "pts_mx": 7,
+            "chk_json": json.dumps({
+                "saludo_y_presentacion": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
+                "identificacion_interlocutor": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
+                "aviso_llamada_grabada": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
+                "informacion_deuda_y_empresa": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
+                "indagacion_motivo_no_pago": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
+                "oferta_y_canales_pago": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
+                "cierre_formal_y_compromiso": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"}
+            }, ensure_ascii=False),
+            "fallados": "Audio breve / Sin contacto efectivo",
+            "infrac": 0, "riesgo": "Ninguno",
+            "obs_comp": "Llamada de corta duración sin riesgo normativo detectado.",
+            "justif": "Gestión breve sin diálogo suficiente para evaluación de protocolo de cobranza.",
+            "tiempo_proc": 0.001, "tokens": 0, "v_tok": 0.0, "es_corta": True
+        }
+
+    # Inferencia acelerada con Qwen 2.5 1.5B Turbo
+    t0_call = time.perf_counter()
+    resultado = consultar_ollama_auditoria(texto_limpio, OLLAMA_CHAT_URL, OLLAMA_MODEL)
+    t_call = time.perf_counter() - t0_call
+
+    if "error" in resultado:
+        return {
+            "rowid": r_id, "fecha": fecha, "tel": tel, "rut": rut, "ejec": ejec, "emp": emp,
+            "cod_cont": cod_cont, "dur": dur,
+            "resumen": f"Error de inferencia: {resultado['error']}",
+            "motivo_cat": "SIN_OBJECION", "motivo_det": "No determinado por error",
+            "motivo_cita": "", "acuerdo_est": "SIN_ACUERDO", "acuerdo_fec": "", "acuerdo_mon": "",
+            "acuerdo_can": "", "acuerdo_pos": "",
+            "nota": 0.0, "pts_ob": 0, "pts_mx": 7, "chk_json": "{}", "fallados": "",
+            "infrac": 0, "riesgo": "Ninguno", "obs_comp": "",
+            "justif": f"Fallo al procesar con modelo {OLLAMA_MODEL}",
+            "tiempo_proc": t_call, "tokens": 0, "v_tok": 0.0, "es_corta": False, "error": resultado['error']
+        }
+
+    d = resultado.get("datos", {})
+    t_proc = resultado.get("tiempo_total_seg", t_call)
+    toks = resultado.get("tokens", 0)
+    v_tok = resultado.get("velocidad_tokens_seg", 0.0)
+
+    d_resumen = str(d.get("resumen_ejecutivo", "")).strip()
+    motivo = d.get("motivo_no_pago", {}) or {}
+    d_motivo_cat = str(motivo.get("categoria", "SIN_OBJECION")).strip().upper()
+    d_motivo_det = str(motivo.get("detalle_submotivo", "")).strip()
+    d_motivo_cita = str(motivo.get("evidencia_cita", "")).strip()
+
+    negoc = d.get("negociacion_y_acuerdo", {}) or {}
+    d_acuerdo_est = str(negoc.get("estado_acuerdo", "SIN_ACUERDO")).strip().upper()
+    d_acuerdo_fec = str(negoc.get("fecha_compromiso", "")).strip()
+    d_acuerdo_mon = str(negoc.get("monto_comprometido", "")).strip()
+    d_acuerdo_can = str(negoc.get("canal_pago", "")).strip()
+    d_acuerdo_pos = str(negoc.get("postura_cliente", "")).strip()
+
+    audit = d.get("auditoria_calidad_objetiva", {}) or {}
+    try:
+        d_nota = float(audit.get("nota_final_porcentaje", 0.0))
+    except Exception:
+        d_nota = 0.0
+    d_pts_ob = int(audit.get("puntos_obtenidos", 0) or 0)
+    d_pts_mx = int(audit.get("puntos_maximos", 7) or 7)
+    d_chk_json = json.dumps(audit.get("checklist_items", {}), ensure_ascii=False)
+    items_f = audit.get("items_fallados", [])
+    d_fallados = ", ".join(items_f) if isinstance(items_f, list) else str(items_f)
+
+    comp = d.get("compliance_y_riesgo", {}) or {}
+    d_infrac = 1 if comp.get("infraccion_ley_cobranza") else 0
+    d_riesgo = str(comp.get("tipo_riesgo_detectado", "Ninguno")).strip()
+    d_obs_comp = str(comp.get("observacion_compliance", "")).strip()
+
+    d_justif = str(d.get("justificacion_ia", "")).strip()
+
+    return {
+        "rowid": r_id, "fecha": fecha, "tel": tel, "rut": rut, "ejec": ejec, "emp": emp,
+        "cod_cont": cod_cont, "dur": dur,
+        "resumen": d_resumen, "motivo_cat": d_motivo_cat, "motivo_det": d_motivo_det, "motivo_cita": d_motivo_cita,
+        "acuerdo_est": d_acuerdo_est, "acuerdo_fec": d_acuerdo_fec, "acuerdo_mon": d_acuerdo_mon,
+        "acuerdo_can": d_acuerdo_can, "acuerdo_pos": d_acuerdo_pos,
+        "nota": d_nota, "pts_ob": d_pts_ob, "pts_mx": d_pts_mx, "chk_json": d_chk_json, "fallados": d_fallados,
+        "infrac": d_infrac, "riesgo": d_riesgo, "obs_comp": d_obs_comp, "justif": d_justif,
+        "tiempo_proc": t_proc, "tokens": toks, "v_tok": v_tok, "es_corta": False
+    }
+
 def etapa_auditoria_ia(inicio_ymd, fin_ymd, stats):
+    from concurrent.futures import ThreadPoolExecutor
     t0_etapa = time.perf_counter()
-    emitir("progreso", "Iniciando Etapa 7: Auditoría Semántica IA (Qwen 7B)...", porcentaje=92, etapa="ia", stats=stats)
+    emitir("progreso", f"Iniciando Etapa 7: Auditoría Semántica IA Turbo ({OLLAMA_MODEL})...", porcentaje=92, etapa="ia", stats=stats)
     
     # 1. Verificar conectividad con Ollama
     try:
@@ -1329,114 +1391,59 @@ def etapa_auditoria_ia(inicio_ymd, fin_ymd, stats):
         emitir("log", f"🛡️ [CHECKPOINT OK] Todas las llamadas ({inicio_ymd} - {fin_ymd}) ya cuentan con auditoría IA consolidada.")
         return 0, 0.0
 
-    emitir("log", f"🧠 Llamadas pendientes de auditoría IA encontradas: {total_pendientes}. Procesando con {OLLAMA_MODEL} en GPU...")
+    emitir("log", f"🧠 Llamadas pendientes de auditoría IA encontradas: {total_pendientes}. Motor Turbo {OLLAMA_MODEL} en GPU (Concurrencia x2)...")
 
     procesadas = 0
     notas_calidad = []
-    tiempos_llamada = []
+    tiempos_sustantivas = []
     
-    for row in pendientes:
-        t0_call = time.perf_counter()
-        r_id, fecha, tel, rut, ejec, emp, cod_cont, dur, texto = row
+    BATCH_SIZE = 10
+    for i in range(0, total_pendientes, BATCH_SIZE):
+        batch = pendientes[i:i + BATCH_SIZE]
         
-        # Inferencia con Ollama
-        resultado = consultar_ollama_auditoria(texto, OLLAMA_CHAT_URL, OLLAMA_MODEL)
-        t_call = time.perf_counter() - t0_call
-        tiempos_llamada.append(t_call)
+        # Procesamiento concurrente del micro-lote (2 hilos saturando GPU)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            resultados = list(executor.map(procesar_llamada_individual, batch))
         
-        if "error" in resultado:
-            emitir("log", f"⚠️ Error en IA para llamada rowid={r_id}: {resultado['error']}")
-            d_resumen = f"Error de inferencia: {resultado['error']}"
-            d_motivo_cat = "SIN_OBJECION"
-            d_motivo_det = "No determinado por error"
-            d_motivo_cita = ""
-            d_acuerdo_est = "SIN_ACUERDO"
-            d_acuerdo_fec = ""
-            d_acuerdo_mon = ""
-            d_acuerdo_can = ""
-            d_acuerdo_pos = ""
-            d_nota = 0.0
-            d_pts_ob = 0
-            d_pts_mx = 7
-            d_chk_json = "{}"
-            d_fallados = ""
-            d_infrac = 0
-            d_riesgo = "Ninguno"
-            d_obs_comp = ""
-            d_justif = f"Fallo al procesar con modelo {OLLAMA_MODEL}"
-            t_proc = t_call
-            toks = 0
-            v_tok = 0.0
-        else:
-            d = resultado.get("datos", {})
-            t_proc = resultado.get("tiempo_total_seg", t_call)
-            toks = resultado.get("tokens", 0)
-            v_tok = resultado.get("velocidad_tokens_seg", 0.0)
-            
-            d_resumen = str(d.get("resumen_ejecutivo", "")).strip()
-            motivo = d.get("motivo_no_pago", {}) or {}
-            d_motivo_cat = str(motivo.get("categoria", "SIN_OBJECION")).strip().upper()
-            d_motivo_det = str(motivo.get("detalle_submotivo", "")).strip()
-            d_motivo_cita = str(motivo.get("evidencia_cita", "")).strip()
-            
-            negoc = d.get("negociacion_y_acuerdo", {}) or {}
-            d_acuerdo_est = str(negoc.get("estado_acuerdo", "SIN_ACUERDO")).strip().upper()
-            d_acuerdo_fec = str(negoc.get("fecha_compromiso", "")).strip()
-            d_acuerdo_mon = str(negoc.get("monto_comprometido", "")).strip()
-            d_acuerdo_can = str(negoc.get("canal_pago", "")).strip()
-            d_acuerdo_pos = str(negoc.get("postura_cliente", "")).strip()
-            
-            audit = d.get("auditoria_calidad_objetiva", {}) or {}
-            try:
-                d_nota = float(audit.get("nota_final_porcentaje", 0.0))
-            except Exception:
-                d_nota = 0.0
-            d_pts_ob = int(audit.get("puntos_obtenidos", 0) or 0)
-            d_pts_mx = int(audit.get("puntos_maximos", 7) or 7)
-            d_chk_json = json.dumps(audit.get("checklist_items", {}), ensure_ascii=False)
-            items_f = audit.get("items_fallados", [])
-            d_fallados = ", ".join(items_f) if isinstance(items_f, list) else str(items_f)
-            
-            comp = d.get("compliance_y_riesgo", {}) or {}
-            d_infrac = 1 if comp.get("infraccion_ley_cobranza") else 0
-            d_riesgo = str(comp.get("tipo_riesgo_detectado", "Ninguno")).strip()
-            d_obs_comp = str(comp.get("observacion_compliance", "")).strip()
-            
-            d_justif = str(d.get("justificacion_ia", "")).strip()
-            notas_calidad.append(d_nota)
-
-        # Inserción con Checkpointing inmediato
+        # Guardado en BBDD con Checkpointing inmediato
         conn_ins = get_db_connection()
         cur_ins = conn_ins.cursor()
-        cur_ins.execute("""
-        INSERT OR REPLACE INTO TRANSCRIPCION_IA (
-            rowid_transcripcion, fecha_gestion, telefono, rut_cliente,
-            nombre_ejecutivo, empresa, codigo_contacto, duracion_audio,
-            resumen_ejecutivo, motivo_categoria, motivo_detalle, motivo_cita,
-            estado_acuerdo, fecha_compromiso, monto_comprometido, canal_pago, postura_cliente,
-            nota_calidad_ia, puntos_obtenidos, puntos_maximos, checklist_json, items_fallados,
-            infraccion_ley, tipo_riesgo, observacion_compliance, justificacion_ia,
-            tiempo_proceso_seg, tokens_eval, velocidad_tokens_seg, modelo_ia, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            r_id, fecha, tel, rut,
-            ejec, emp, cod_cont, dur,
-            d_resumen, d_motivo_cat, d_motivo_det, d_motivo_cita,
-            d_acuerdo_est, d_acuerdo_fec, d_acuerdo_mon, d_acuerdo_can, d_acuerdo_pos,
-            d_nota, d_pts_ob, d_pts_mx, d_chk_json, d_fallados,
-            d_infrac, d_riesgo, d_obs_comp, d_justif,
-            t_proc, toks, v_tok, OLLAMA_MODEL, datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        ))
+        
+        for res in resultados:
+            cur_ins.execute("""
+            INSERT OR REPLACE INTO TRANSCRIPCION_IA (
+                rowid_transcripcion, fecha_gestion, telefono, rut_cliente,
+                nombre_ejecutivo, empresa, codigo_contacto, duracion_audio,
+                resumen_ejecutivo, motivo_categoria, motivo_detalle, motivo_cita,
+                estado_acuerdo, fecha_compromiso, monto_comprometido, canal_pago, postura_cliente,
+                nota_calidad_ia, puntos_obtenidos, puntos_maximos, checklist_json, items_fallados,
+                infraccion_ley, tipo_riesgo, observacion_compliance, justificacion_ia,
+                tiempo_proceso_seg, tokens_eval, velocidad_tokens_seg, modelo_ia, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                res["rowid"], res["fecha"], res["tel"], res["rut"],
+                res["ejec"], res["emp"], res["cod_cont"], res["dur"],
+                res["resumen"], res["motivo_cat"], res["motivo_det"], res["motivo_cita"],
+                res["acuerdo_est"], res["acuerdo_fec"], res["acuerdo_mon"], res["acuerdo_can"], res["acuerdo_pos"],
+                res["nota"], res["pts_ob"], res["pts_mx"], res["chk_json"], res["fallados"],
+                res["infrac"], res["riesgo"], res["obs_comp"], res["justif"],
+                res["tiempo_proc"], res["tokens"], res["v_tok"], OLLAMA_MODEL, datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            ))
+            procesadas += 1
+            if not res.get("es_corta"):
+                notas_calidad.append(res["nota"])
+                tiempos_sustantivas.append(res["tiempo_proc"])
+        
         conn_ins.commit()
         conn_ins.close()
         
-        procesadas += 1
-        
-        # Emisión de progreso
-        prom_sec = sum(tiempos_llamada) / len(tiempos_llamada)
+        # Emisión de progreso al Dashboard
+        prom_sec = (sum(tiempos_sustantivas) / len(tiempos_sustantivas)) if tiempos_sustantivas else 3.5
         pct_ia = 92 + int((procesadas / total_pendientes) * 7) # de 92% a 99%
-        emitir("log", f"Auditadas con IA {procesadas}/{total_pendientes} llamadas ({t_call:.1f}s | prom: {prom_sec:.2f}s | {v_tok:.1f} tok/s)...")
-        if procesadas % 5 == 0 or procesadas == total_pendientes:
+        ultimo_res = resultados[-1]
+        v_tok_last = ultimo_res.get("v_tok", 110.0)
+        emitir("log", f"Auditadas con IA {procesadas}/{total_pendientes} llamadas (GPU prom: {prom_sec:.1f}s | {v_tok_last:.1f} tok/s)...")
+        if procesadas % 20 == 0 or procesadas == total_pendientes:
             emitir("progreso", f"Auditando con IA ({procesadas}/{total_pendientes})...", porcentaje=pct_ia, etapa="ia", stats=stats)
 
     t_etapa_ia = time.perf_counter() - t0_etapa

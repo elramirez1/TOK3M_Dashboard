@@ -1001,3 +1001,4 @@ ${detalleFicha.justificacion_ia}
 };
 
 export default AuditoriaIA;
+
