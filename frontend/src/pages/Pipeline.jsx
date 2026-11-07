@@ -13,7 +13,8 @@ const ETAPAS_DISPONIBLES = [
   { id: 'match', label: '3. Match & Conversión (MT)', desc: 'Cruce llamadas + conversión concurrente MP3', icon: '🔄' },
   { id: 'transcripcion', label: '4. Transcripción IA (Greedy FP16)', desc: 'Whisper Turbo CUDA acelerado 1.76x', icon: '🤖' },
   { id: 'analisis', label: '5. Auditoría y Scoring', desc: 'Reglas léxicas, emociones y riesgos vectorizados', icon: '📊' },
-  { id: 'resumen', label: '6. Actualizar Dashboard (WAL)', desc: 'Métricas instantáneas en SQLite WAL', icon: '💾' }
+  { id: 'resumen', label: '6. Actualizar Dashboard (WAL)', desc: 'Métricas instantáneas en SQLite WAL', icon: '💾' },
+  { id: 'ia', label: '7. Auditoría Semántica IA (Qwen 7B)', desc: 'Resumen ejecutivo, pauta objetiva y acuerdos con LLM local', icon: '🧠' }
 ];
 
 const formatDuracion = (totalSegundos) => {
@@ -282,10 +283,13 @@ const Pipeline = () => {
     const stageMap = {
       gestiones: { name: 'ETAPA 1: BBDD GESTIONES', icon: '🗄️' },
       grabaciones: { name: 'ETAPA 2: DESCARGA SFTP DE GRABACIONES', icon: '📥' },
+      descarga: { name: 'ETAPA 2: DESCARGA SFTP DE GRABACIONES', icon: '📥' },
       match: { name: 'ETAPA 3: EMPAREJAMIENTO CDR Y CONVERSIÓN MP3', icon: '🔄' },
       transcripcion: { name: 'ETAPA 4: TRANSCRIPCIÓN IA NEURONAL WHISPER GPU', icon: '🎙️' },
       analitica: { name: 'ETAPA 5: AUDITORÍA Y MATRIZ DE CALIDAD', icon: '⚖️' },
-      resumen: { name: 'ETAPA 6: RESÚMENES EJECUTIVOS Y CONSOLIDACIÓN', icon: '📊' }
+      analisis: { name: 'ETAPA 5: AUDITORÍA Y MATRIZ DE CALIDAD', icon: '⚖️' },
+      resumen: { name: 'ETAPA 6: RESÚMENES EJECUTIVOS Y CONSOLIDACIÓN', icon: '📊' },
+      ia: { name: 'ETAPA 7: AUDITORÍA SEMÁNTICA IA (QWEN 7B)', icon: '🧠' }
     };
 
     const stageInfo = stageMap[stage] || { name: `ETAPA ACTIVA: ${stage.toUpperCase()}`, icon: '⚡' };
@@ -409,6 +413,15 @@ const Pipeline = () => {
         endPatterns: [/Pipeline finalizado exitosamente/i, /Base de datos local actualizada/i],
         unitName: 'consolidado',
         getRecords: () => stats.analizadas || stats.gestiones || 1
+      },
+      ia: {
+        startPatterns: [/Iniciando Etapa 7/i, /Iniciando auditoría semántica con IA/i, /Auditadas con IA/i],
+        endPatterns: [/Auditoría IA completada/i, /Etapa Auditoría IA finalizada/i],
+        unitName: 'auditoría IA',
+        getRecords: (l) => {
+          const m = l.match(/Auditadas con IA.*?(\d+)\/(\d+)/i) || l.match(/Auditoría IA completada.*?\((\d+)/i);
+          return m ? parseInt(m[1], 10) : stats.ia_auditadas || 0;
+        }
       }
     };
 
@@ -431,6 +444,22 @@ const Pipeline = () => {
           tiempoUnitario: `${item.unitario_seg}s / ${cfg.unitName}`,
           tasa: item.tasa || '',
           estado: 'completado'
+        };
+        continue;
+      }
+
+      // Caso especial: Etapa de auditoría IA activa
+      if (stageId === 'ia' && (status.currentStage === 'ia' || stats.ia_auditadas > 0)) {
+        const recsActuales = stats.ia_auditadas || 0;
+        const item = tiemposStats.ia || {};
+        const durSeg = item.duracion_seg || 0;
+        out[stageId] = {
+          duracionSeg: durSeg,
+          duracionTexto: durSeg > 0 ? (durSeg < 60 ? `${durSeg}s` : formatDuracion(Math.round(durSeg))) : '--',
+          registros: recsActuales,
+          tiempoUnitario: item.unitario_seg ? `${item.unitario_seg}s / auditoría` : '--',
+          tasa: item.tasa || '',
+          estado: status.currentStage === 'ia' ? 'en_proceso' : 'completado'
         };
         continue;
       }
@@ -645,6 +674,9 @@ const Pipeline = () => {
           </span>
           <span className="rounded-full border border-teal-500/40 bg-teal-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-teal-300">
             SQLITE WAL HIGH-SPEED
+          </span>
+          <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-purple-300">
+            AUDITORÍA SEMÁNTICA QWEN 2.5 7B
           </span>
         </div>
 

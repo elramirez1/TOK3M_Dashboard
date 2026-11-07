@@ -205,7 +205,8 @@ router.post('/start', (req, res) => {
     try {
         activeProcess = spawn(pythonExe, args, {
             cwd: path.dirname(scriptPath),
-            env: { ...process.env, PYTHONUNBUFFERED: '1' }
+            env: { ...process.env, PYTHONUNBUFFERED: '1' },
+            windowsHide: true
         });
     } catch (err) {
         pipelineState.isRunning = false;
@@ -315,7 +316,8 @@ router.post('/sync', (req, res) => {
     try {
         activeProcess = spawn(pythonExe, args, {
             cwd: path.dirname(scriptPath),
-            env: { ...process.env, PYTHONUNBUFFERED: '1' }
+            env: { ...process.env, PYTHONUNBUFFERED: '1' },
+            windowsHide: true
         });
     } catch (err) {
         pipelineState.isRunning = false;

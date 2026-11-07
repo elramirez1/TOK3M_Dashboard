@@ -28,7 +28,8 @@ router.post('/refresh', (req, res) => {
         const pythonExe = process.platform === 'win32' ? 'C:\\Python\\python.exe' : 'python3';
         const pyProc = spawn(pythonExe, [SCRIPT_PATH], {
             detached: true,
-            stdio: 'ignore'
+            stdio: 'ignore',
+            windowsHide: true
         });
         pyProc.unref();
 

@@ -21,12 +21,95 @@ import argparse
 from datetime import datetime, timedelta
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import urllib.request
+import urllib.error
 import pandas as pd
 import numpy as np
 
 # Metadatos de Versión
-PIPELINE_VERSION = "2.1.0-LIGHTNING"
-PIPELINE_ENGINE = "Faster-Whisper Turbo CTranslate2 (CUDA FP16) + Silero VAD + Context Biasing"
+PIPELINE_VERSION = "2.2.0-LIGHTNING-IA"
+PIPELINE_ENGINE = "Faster-Whisper Turbo (CUDA FP16) + Qwen 2.5 7B Local LLM"
+
+# Endpoints y Configuración del Motor LLM Local (Ollama)
+OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
+OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
+OLLAMA_MODEL = "qwen2.5:7b"
+
+SYSTEM_PROMPT_IA = """Eres el Auditor Principal de Calidad y Speech Analytics para centros de cobranza telefónica en Chile.
+Tu tarea es auditar de forma 100% objetiva la transcripción de una llamada entre un gestor de cobranza y un cliente/tercero.
+
+Debes responder ÚNICAMENTE con un objeto JSON válido, sin texto adicional, sin introducciones ni bloques de código markdown tipo ```json.
+
+El esquema JSON requerido es:
+{
+  "resumen_ejecutivo": "Resumen claro de 20 a 30 palabras explicando: motivo de contacto, postura/situación del cliente y desenlace de la llamada.",
+  
+  "motivo_no_pago": {
+    "categoria": "Debe ser EXACTAMENTE UNA de estas opciones: CESANTE | SOBREENDEUDADO | ENFERMEDAD | DESCONOCE | SINIESTRO | FUERA_PAIS | OLVIDO | FALLECIDO | NO_QUIERE | YA_PAGO | SIN_OBJECION",
+    "detalle_submotivo": "Explicación breve de lo que dijo el cliente respecto al motivo de atraso o si no presentó objeción.",
+    "evidencia_cita": "Cita textual breve de la transcripción donde el cliente menciona su situación o 'No aplica'."
+  },
+
+  "negociacion_y_acuerdo": {
+    "estado_acuerdo": "Debe ser EXACTAMENTE UNO de estos: COMPROMISO_FIRME | COMPROMISO_CONDICIONAL | NEGOCIACION_ABIERTA | SIN_ACUERDO",
+    "fecha_compromiso": "Fecha pactada en formato YYYY-MM-DD o día mencionado (ej: 'el 15', 'este viernes') o 'No aplica'",
+    "monto_comprometido": "Monto acordado en pesos, 'Total cuota', 'Pago parcial' o 'No aplica'",
+    "canal_pago": "Canal acordado (ej: Portal Web, Servipag, Transferencia, Sucursal, o 'No especificado')",
+    "postura_cliente": "Colaboradora / Evasiva / Agresiva / Indecisa / Sin fondos"
+  },
+
+  "auditoria_calidad_objetiva": {
+    "nota_final_porcentaje": 85.0,
+    "puntos_obtenidos": 6,
+    "puntos_maximos": 7,
+    "checklist_items": {
+      "saludo_y_presentacion": {
+        "cumple": true,
+        "evaluacion": "Saluda cordialmente e indica su nombre",
+        "cita": "Frase textual o motivo de reprobación"
+      },
+      "identificacion_interlocutor": {
+        "cumple": true,
+        "evaluacion": "Verifica titularidad o identifica parentesco si es tercero",
+        "cita": "Frase textual"
+      },
+      "aviso_llamada_grabada": {
+        "cumple": false,
+        "evaluacion": "Informa expresamente que la llamada es grabada por seguridad o respaldo",
+        "cita": "Frase textual o 'Omite aviso normativo'"
+      },
+      "informacion_deuda_y_empresa": {
+        "cumple": true,
+        "evaluacion": "Indica empresa mandante y/o monto adeudado (NUNCA dar montos a terceros por Ley de Privacidad)",
+        "cita": "Frase textual"
+      },
+      "indagacion_motivo_no_pago": {
+        "cumple": true,
+        "evaluacion": "Consulta respetuosamente la causa del atraso o escucha activamente la objeción",
+        "cita": "Frase textual"
+      },
+      "oferta_y_canales_pago": {
+        "cumple": true,
+        "evaluacion": "Ofrece alternativas de solución, convenios, descuentos o explica canales habilitados",
+        "cita": "Frase textual"
+      },
+      "cierre_formal_y_compromiso": {
+        "cumple": true,
+        "evaluacion": "Intenta concretar compromiso de pago con fecha y realiza despedida cordial",
+        "cita": "Frase textual"
+      }
+    },
+    "items_fallados": ["Lista de los nombres de los ítems en los que no cumplió"]
+  },
+
+  "compliance_y_riesgo": {
+    "infraccion_ley_cobranza": false,
+    "tipo_riesgo_detectado": "Ninguno | Reclamo Sernac | Agresividad Gestor | Insulto Cliente | Revelacion Datos a Tercero",
+    "observacion_compliance": "Evaluación breve de apego a la ley de cobranzas extrajudiciales en Chile."
+  },
+
+  "justificacion_ia": "Análisis pedagógico conciso (30 a 50 palabras) explicando por qué se asignó esa nota final, destacando los aciertos del gestor y las oportunidades de mejora específicas para su coaching."
+}"""
 
 # Configurar stdout con autoflush y codificación utf-8
 sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
@@ -68,7 +151,7 @@ def get_db_connection():
     return conn
 
 def asegurar_indices_bd():
-    """Garantiza la existencia de índices para consultas instantáneas"""
+    """Garantiza la existencia de índices y tablas de resiliencia total"""
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("CREATE INDEX IF NOT EXISTS idx_grabaciones_fecha_tel ON GRABACIONES(FECHA_GESTION, TELEFONO);")
@@ -76,6 +159,48 @@ def asegurar_indices_bd():
     cur.execute("CREATE INDEX IF NOT EXISTS idx_transcripcion_fecha ON TRANSCRIPCION(FECHA_GESTION);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_transcripcion_fecha_tel ON TRANSCRIPCION(FECHA_GESTION, TELEFONO);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_resumen_maestro_ymd ON resumen_maestro(ymd);")
+    
+    # Tabla de Auditoría IA con Checkpointing Total
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS TRANSCRIPCION_IA (
+        rowid_transcripcion INTEGER PRIMARY KEY,
+        fecha_gestion INTEGER,
+        telefono INTEGER,
+        rut_cliente TEXT,
+        nombre_ejecutivo TEXT,
+        empresa TEXT,
+        codigo_contacto TEXT,
+        duracion_audio TEXT,
+        resumen_ejecutivo TEXT,
+        motivo_categoria TEXT,
+        motivo_detalle TEXT,
+        motivo_cita TEXT,
+        estado_acuerdo TEXT,
+        fecha_compromiso TEXT,
+        monto_comprometido TEXT,
+        canal_pago TEXT,
+        postura_cliente TEXT,
+        nota_calidad_ia REAL,
+        puntos_obtenidos INTEGER,
+        puntos_maximos INTEGER,
+        checklist_json TEXT,
+        items_fallados TEXT,
+        infraccion_ley INTEGER,
+        tipo_riesgo TEXT,
+        observacion_compliance TEXT,
+        justificacion_ia TEXT,
+        tiempo_proceso_seg REAL,
+        tokens_eval INTEGER,
+        velocidad_tokens_seg REAL,
+        modelo_ia TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_trans_ia_fecha ON TRANSCRIPCION_IA(fecha_gestion);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_trans_ia_ejecutivo ON TRANSCRIPCION_IA(nombre_ejecutivo);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_trans_ia_motivo ON TRANSCRIPCION_IA(motivo_categoria);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_trans_ia_acuerdo ON TRANSCRIPCION_IA(estado_acuerdo);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_trans_ia_riesgo ON TRANSCRIPCION_IA(tipo_riesgo);")
     conn.commit()
     conn.close()
 
@@ -1101,7 +1226,233 @@ def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
     }
     emitir("log", f"⏱️ Etapa Actualizar Dashboard finalizada en {t_etapa_resumen:.1f}s.")
     emitir("log", "Base de datos local actualizada con las nuevas métricas (resumen_maestro).")
-    emitir("progreso", "Pipeline finalizado exitosamente.", porcentaje=100, etapa="completado", stats=stats)
+    emitir("progreso", "Métricas del Dashboard consolidadas.", porcentaje=91, etapa="resumen", stats=stats)
+
+# -----------------------------------------------------------------------------
+# ETAPA 7: AUDITORÍA SEMÁNTICA IA (QWEN 7B LOCAL VÍA OLLAMA)
+# -----------------------------------------------------------------------------
+def consultar_ollama_auditoria(transcripcion, ollama_url=OLLAMA_CHAT_URL, model_name=OLLAMA_MODEL):
+    prompt_usuario = f"Transcripción de la llamada a auditar:\n\"\"\"\n{transcripcion}\n\"\"\"\n\nRealiza la auditoría exhaustiva y entrega el JSON:"
+    
+    payload = {
+        "model": model_name,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT_IA},
+            {"role": "user", "content": prompt_usuario}
+        ],
+        "format": "json",
+        "stream": False,
+        "options": {
+            "temperature": 0.1,
+            "num_ctx": 4096
+        }
+    }
+    
+    data_bytes = json.dumps(payload).encode('utf-8')
+    req = urllib.request.Request(ollama_url, data=data_bytes, headers={'Content-Type': 'application/json', 'User-Agent': 'TOK3M-Pipeline'})
+    
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            t1 = time.time()
+            res_json = json.loads(resp.read().decode('utf-8'))
+            contenido = res_json.get('message', {}).get('content', '{}')
+            eval_count = res_json.get('eval_count', 0)
+            eval_duration = res_json.get('eval_duration', 1) / 1e9
+            tok_per_sec = eval_count / max(0.001, eval_duration)
+            
+            limpio = contenido.strip()
+            if limpio.startswith("```"):
+                limpio = re.sub(r"^```(?:json)?\s*", "", limpio)
+                limpio = re.sub(r"\s*```$", "", limpio)
+            
+            try:
+                datos = json.loads(limpio)
+            except Exception:
+                match = re.search(r'(\{.*\})', limpio, re.DOTALL)
+                if match:
+                    datos = json.loads(match.group(1))
+                else:
+                    raise
+            
+            return {
+                "datos": datos,
+                "tiempo_total_seg": round(t1 - t0, 2),
+                "tokens": eval_count,
+                "velocidad_tokens_seg": round(tok_per_sec, 1)
+            }
+    except Exception as e:
+        return {"error": str(e), "tiempo_total_seg": round(time.time() - t0, 2)}
+
+def etapa_auditoria_ia(inicio_ymd, fin_ymd, stats):
+    t0_etapa = time.perf_counter()
+    emitir("progreso", "Iniciando Etapa 7: Auditoría Semántica IA (Qwen 7B)...", porcentaje=92, etapa="ia", stats=stats)
+    
+    # 1. Verificar conectividad con Ollama
+    try:
+        req_check = urllib.request.Request(OLLAMA_TAGS_URL, headers={'User-Agent': 'TOK3M-Pipeline'})
+        with urllib.request.urlopen(req_check, timeout=4) as resp:
+            pass
+    except Exception as e:
+        emitir("log", f"⚠️ Servidor Ollama no disponible en {OLLAMA_TAGS_URL} ({e}). Omitiendo etapa IA de forma segura sin interrumpir el pipeline.")
+        return 0, 0.0
+
+    # 2. Consultar llamadas pendientes con Checkpointing B-Tree en SQLite
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    query = f"""
+    SELECT 
+        t.rowid, 
+        t.FECHA_GESTION, 
+        t.TELEFONO, 
+        t.RUT_CLIENTE, 
+        t.NOMBRE_EJECUTIVO, 
+        t.EMPRESA, 
+        t.CODIGO_CONTACTO, 
+        t.DURACION, 
+        t.TRANSCRIPCION
+    FROM TRANSCRIPCION t
+    LEFT JOIN TRANSCRIPCION_IA tia ON t.rowid = tia.rowid_transcripcion
+    WHERE tia.rowid_transcripcion IS NULL
+      AND t.FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd}
+      AND t.TRANSCRIPCION IS NOT NULL 
+      AND length(trim(t.TRANSCRIPCION)) > 0
+    ORDER BY t.rowid ASC
+    """
+    cur.execute(query)
+    pendientes = cur.fetchall()
+    conn.close()
+
+    total_pendientes = len(pendientes)
+    if total_pendientes == 0:
+        emitir("log", f"🛡️ [CHECKPOINT OK] Todas las llamadas ({inicio_ymd} - {fin_ymd}) ya cuentan con auditoría IA consolidada.")
+        return 0, 0.0
+
+    emitir("log", f"🧠 Llamadas pendientes de auditoría IA encontradas: {total_pendientes}. Procesando con {OLLAMA_MODEL} en GPU...")
+
+    procesadas = 0
+    notas_calidad = []
+    tiempos_llamada = []
+    
+    for row in pendientes:
+        t0_call = time.perf_counter()
+        r_id, fecha, tel, rut, ejec, emp, cod_cont, dur, texto = row
+        
+        # Inferencia con Ollama
+        resultado = consultar_ollama_auditoria(texto, OLLAMA_CHAT_URL, OLLAMA_MODEL)
+        t_call = time.perf_counter() - t0_call
+        tiempos_llamada.append(t_call)
+        
+        if "error" in resultado:
+            emitir("log", f"⚠️ Error en IA para llamada rowid={r_id}: {resultado['error']}")
+            d_resumen = f"Error de inferencia: {resultado['error']}"
+            d_motivo_cat = "SIN_OBJECION"
+            d_motivo_det = "No determinado por error"
+            d_motivo_cita = ""
+            d_acuerdo_est = "SIN_ACUERDO"
+            d_acuerdo_fec = ""
+            d_acuerdo_mon = ""
+            d_acuerdo_can = ""
+            d_acuerdo_pos = ""
+            d_nota = 0.0
+            d_pts_ob = 0
+            d_pts_mx = 7
+            d_chk_json = "{}"
+            d_fallados = ""
+            d_infrac = 0
+            d_riesgo = "Ninguno"
+            d_obs_comp = ""
+            d_justif = f"Fallo al procesar con modelo {OLLAMA_MODEL}"
+            t_proc = t_call
+            toks = 0
+            v_tok = 0.0
+        else:
+            d = resultado.get("datos", {})
+            t_proc = resultado.get("tiempo_total_seg", t_call)
+            toks = resultado.get("tokens", 0)
+            v_tok = resultado.get("velocidad_tokens_seg", 0.0)
+            
+            d_resumen = str(d.get("resumen_ejecutivo", "")).strip()
+            motivo = d.get("motivo_no_pago", {}) or {}
+            d_motivo_cat = str(motivo.get("categoria", "SIN_OBJECION")).strip().upper()
+            d_motivo_det = str(motivo.get("detalle_submotivo", "")).strip()
+            d_motivo_cita = str(motivo.get("evidencia_cita", "")).strip()
+            
+            negoc = d.get("negociacion_y_acuerdo", {}) or {}
+            d_acuerdo_est = str(negoc.get("estado_acuerdo", "SIN_ACUERDO")).strip().upper()
+            d_acuerdo_fec = str(negoc.get("fecha_compromiso", "")).strip()
+            d_acuerdo_mon = str(negoc.get("monto_comprometido", "")).strip()
+            d_acuerdo_can = str(negoc.get("canal_pago", "")).strip()
+            d_acuerdo_pos = str(negoc.get("postura_cliente", "")).strip()
+            
+            audit = d.get("auditoria_calidad_objetiva", {}) or {}
+            try:
+                d_nota = float(audit.get("nota_final_porcentaje", 0.0))
+            except Exception:
+                d_nota = 0.0
+            d_pts_ob = int(audit.get("puntos_obtenidos", 0) or 0)
+            d_pts_mx = int(audit.get("puntos_maximos", 7) or 7)
+            d_chk_json = json.dumps(audit.get("checklist_items", {}), ensure_ascii=False)
+            items_f = audit.get("items_fallados", [])
+            d_fallados = ", ".join(items_f) if isinstance(items_f, list) else str(items_f)
+            
+            comp = d.get("compliance_y_riesgo", {}) or {}
+            d_infrac = 1 if comp.get("infraccion_ley_cobranza") else 0
+            d_riesgo = str(comp.get("tipo_riesgo_detectado", "Ninguno")).strip()
+            d_obs_comp = str(comp.get("observacion_compliance", "")).strip()
+            
+            d_justif = str(d.get("justificacion_ia", "")).strip()
+            notas_calidad.append(d_nota)
+
+        # Inserción con Checkpointing inmediato
+        conn_ins = get_db_connection()
+        cur_ins = conn_ins.cursor()
+        cur_ins.execute("""
+        INSERT OR REPLACE INTO TRANSCRIPCION_IA (
+            rowid_transcripcion, fecha_gestion, telefono, rut_cliente,
+            nombre_ejecutivo, empresa, codigo_contacto, duracion_audio,
+            resumen_ejecutivo, motivo_categoria, motivo_detalle, motivo_cita,
+            estado_acuerdo, fecha_compromiso, monto_comprometido, canal_pago, postura_cliente,
+            nota_calidad_ia, puntos_obtenidos, puntos_maximos, checklist_json, items_fallados,
+            infraccion_ley, tipo_riesgo, observacion_compliance, justificacion_ia,
+            tiempo_proceso_seg, tokens_eval, velocidad_tokens_seg, modelo_ia, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            r_id, fecha, tel, rut,
+            ejec, emp, cod_cont, dur,
+            d_resumen, d_motivo_cat, d_motivo_det, d_motivo_cita,
+            d_acuerdo_est, d_acuerdo_fec, d_acuerdo_mon, d_acuerdo_can, d_acuerdo_pos,
+            d_nota, d_pts_ob, d_pts_mx, d_chk_json, d_fallados,
+            d_infrac, d_riesgo, d_obs_comp, d_justif,
+            t_proc, toks, v_tok, OLLAMA_MODEL, datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        ))
+        conn_ins.commit()
+        conn_ins.close()
+        
+        procesadas += 1
+        
+        # Emisión de progreso
+        prom_sec = sum(tiempos_llamada) / len(tiempos_llamada)
+        pct_ia = 92 + int((procesadas / total_pendientes) * 7) # de 92% a 99%
+        emitir("log", f"Auditadas con IA {procesadas}/{total_pendientes} llamadas ({t_call:.1f}s | prom: {prom_sec:.2f}s | {v_tok:.1f} tok/s)...")
+        if procesadas % 5 == 0 or procesadas == total_pendientes:
+            emitir("progreso", f"Auditando con IA ({procesadas}/{total_pendientes})...", porcentaje=pct_ia, etapa="ia", stats=stats)
+
+    t_etapa_ia = time.perf_counter() - t0_etapa
+    prom_cal_ia = round(sum(notas_calidad) / max(1, len(notas_calidad)), 2) if notas_calidad else 0.0
+    u_etapa_ia = t_etapa_ia / max(1, procesadas)
+    stats["ia_auditadas"] = procesadas
+    stats["ia_calidad_promedio"] = f"{prom_cal_ia}%"
+    stats.setdefault("tiempos", {})["ia"] = {
+        "duracion_seg": round(t_etapa_ia, 2),
+        "registros": procesadas,
+        "unitario_seg": round(u_etapa_ia, 4),
+        "tasa": f"{procesadas / max(0.001, t_etapa_ia):.2f} audit/s"
+    }
+    emitir("log", f"⏱️ Etapa Auditoría IA finalizada en {t_etapa_ia:.1f}s ({u_etapa_ia:.2f}s por auditoría | {procesadas} llamadas auditadas | Promedio Calidad IA: {prom_cal_ia}%).")
+    emitir("progreso", f"Auditoría IA completada ({procesadas} analizadas, {prom_cal_ia}% calidad)", porcentaje=99, etapa="ia", stats=stats)
+    return procesadas, prom_cal_ia
 
 # -----------------------------------------------------------------------------
 # MOTOR DE AUTO-CURACIÓN Y SINCRONIZACIÓN AUTOMÁTICA (ZERO DATA LOSS GUARANTEE)
@@ -1183,7 +1534,7 @@ def main():
     parser = argparse.ArgumentParser(description=f"TOK3M Core Pipeline Runner v{PIPELINE_VERSION}")
     parser.add_argument("--inicio", type=int, default=0, help="Fecha inicio YYYYMMDD")
     parser.add_argument("--fin", type=int, default=0, help="Fecha fin YYYYMMDD")
-    parser.add_argument("--etapas", type=str, default="all", help="Etapas separadas por comas (gestiones,descarga,match,transcripcion,analisis,resumen)")
+    parser.add_argument("--etapas", type=str, default="all", help="Etapas separadas por comas (gestiones,descarga,match,transcripcion,analisis,resumen,ia)")
     parser.add_argument("--auto-sync", action="store_true", help="Ejecutar únicamente chequeo y auto-sincronización de llamadas huérfanas")
     args = parser.parse_args()
 
@@ -1193,7 +1544,9 @@ def main():
         "matches": 0,
         "transcripciones": 0,
         "analizadas": 0,
-        "calidad_promedio": "0%"
+        "calidad_promedio": "0%",
+        "ia_auditadas": 0,
+        "ia_calidad_promedio": "0%"
     }
 
     if args.auto_sync:
@@ -1208,7 +1561,7 @@ def main():
     inicio = args.inicio
     fin = args.fin
     etapas_sel = [e.strip() for e in args.etapas.split(",")] if args.etapas != "all" else [
-        "gestiones", "descarga", "match", "transcripcion", "analisis", "resumen"
+        "gestiones", "descarga", "match", "transcripcion", "analisis", "resumen", "ia"
     ]
 
     # Generar lista de fechas intermedias
@@ -1273,13 +1626,16 @@ def main():
         if "resumen" in etapas_sel:
             etapa_actualizar_resumen(inicio, fin, stats)
 
+        if "ia" in etapas_sel:
+            etapa_auditoria_ia(inicio, fin, stats)
+
         emitir("fin", f"Procesamiento finalizado con éxito bajo Pipeline v{PIPELINE_VERSION}.", porcentaje=100, stats=stats)
     except Exception as e:
         emitir("error", f"Error en ejecución del pipeline: {str(e)}", stats=stats)
         raise
     finally:
-        # GARANTÍA TOTAL: Auto-sincronizar cualquier llamada pendiente en cualquier fecha procesada
-        auto_sanar_y_sincronizar_dashboard(stats)
+        # GARANTÍA TOTAL: Auto-sincronizar cualquier llamada pendiente en el rango procesado
+        auto_sanar_y_sincronizar_dashboard(stats, inicio_filtro=inicio, fin_filtro=fin)
         try:
             from calcular_operacion import calcular_resumen_operativo
             calcular_resumen_operativo()
