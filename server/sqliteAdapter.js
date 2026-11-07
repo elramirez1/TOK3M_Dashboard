@@ -55,7 +55,7 @@ class SqliteAdapter {
         s = s.replace(/public\./gi, '');
         
         // 3. Float division cast
-        s = s.replace(/::float/gi, ' * 1.0').replace(/::(text|bigint|int|double precision)/gi, '');
+        s = s.replace(/::float/gi, ' * 1.0').replace(/::(text|bigint|int|double precision|numeric)/gi, '');
         
         // 4. PostgreSQL array comparisons: ANY(string_to_array('a,b', ','))
         s = s.replace(/=\s*ANY\s*\(\s*string_to_array\s*\(\s*'([^']*)'\s*,\s*','\s*\)\s*\)/gi, (m, val) => {

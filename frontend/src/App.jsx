@@ -673,7 +673,17 @@ function App() {
             {/* RENDERIZADO DE PÁGINAS */}
             <div className="w-full overflow-hidden">
                {view === 'resumen' && <Resumen graficos={graficos} />}
-               {view === 'calidad' && <Calidad data={datosCalidad} evolucion={datosEvolucion} />}
+               {view === 'calidad' && (
+                 <Calidad 
+                   data={datosCalidad} 
+                   evolucion={datosEvolucion} 
+                   fechaInicio={fechaInicio} 
+                   fechaFin={fechaFin} 
+                   empsSel={empsSel} 
+                   ejesSel={ejesSel} 
+                   contSel={contSel} 
+                 />
+               )}
                {view === 'riesgo' && <Riesgo data={datosRiesgo} evolucion={datosEvolucion} />}
                {view === 'pago' && <Motivos data={datosMotivos} evolucion={datosEvolucion} />}
                {view === 'emocional' && <Emocional data={datosEmocion} evolucion={datosEvolucion} />}

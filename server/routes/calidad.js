@@ -58,4 +58,55 @@ router.get('/evolucion', async (req, res) => {
     }
 });
 
+// NUEVO: Ranking de Ejecutivos con Métricas Detalladas por Dimensión
+router.get('/ranking', async (req, res) => {
+    try {
+        const pool = req.app.get('pool');
+        const w = getFilters(req);
+        const sel = CAL_COLS.map(c => `ROUND(AVG(COALESCE("${c}", 0)), 1) as "${c}"`).join(',');
+        const q = `
+            SELECT 
+                nombre_ejecutivo,
+                SUM(total_gestiones) as total_gestiones,
+                ROUND(AVG(COALESCE("FINAL", 0)), 1) as "FINAL",
+                ${sel}
+            FROM resumen_maestro 
+            ${w}
+            GROUP BY nombre_ejecutivo
+            HAVING SUM(total_gestiones) >= 1
+            ORDER BY "FINAL" DESC
+        `;
+        const r = await pool.query(q);
+        res.json(r.rows);
+    } catch (e) {
+        console.error("Error en calidad ranking:", e);
+        res.status(500).send(e.message);
+    }
+});
+
+// NUEVO: Cumplimiento por Empresa / Cartera
+router.get('/carteras', async (req, res) => {
+    try {
+        const pool = req.app.get('pool');
+        const w = getFilters(req);
+        const sel = CAL_COLS.map(c => `ROUND(AVG(COALESCE("${c}", 0)), 1) as "${c}"`).join(',');
+        const q = `
+            SELECT 
+                empresa,
+                SUM(total_gestiones) as total_gestiones,
+                ROUND(AVG(COALESCE("FINAL", 0)), 1) as "FINAL",
+                ${sel}
+            FROM resumen_maestro 
+            ${w}
+            GROUP BY empresa
+            ORDER BY "FINAL" DESC
+        `;
+        const r = await pool.query(q);
+        res.json(r.rows);
+    } catch (e) {
+        console.error("Error en calidad carteras:", e);
+        res.status(500).send(e.message);
+    }
+});
+
 module.exports = router;
