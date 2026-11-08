@@ -11,10 +11,7 @@ import {
   Cell,
   AreaChart,
   Area,
-  LineChart,
-  Line,
-  ReferenceLine,
-  Legend
+  ReferenceLine
 } from 'recharts';
 
 const SERVER_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
@@ -23,27 +20,143 @@ const SERVER_URL = window.location.hostname === 'localhost' || window.location.h
 
 const api = axios.create({ baseURL: SERVER_URL });
 
-// METADATA DE LAS 16 DIMENSIONES DE CALIDAD SEGMENTADAS EN 4 FASES DE COBRANZA
+// 16 DIMENSIONES DE CALIDAD: CADA UNA CON SU COLOR DISTINTIVO, SEGMENTADAS EN 4 FASES DE COBRANZA
 const PROTOCOL_META = {
-  SALUDO: { name: 'Saludo Protocolar', fase: 'Fase 1: Apertura & Legal', faseNum: 1, icon: '👋', color: '#38bdf8', desc: 'Saludo formal de bienvenida, identificación institucional y respeto inicial.' },
-  PRESENTACION: { name: 'Presentación Ejecutivo', fase: 'Fase 1: Apertura & Legal', faseNum: 1, icon: '👤', color: '#38bdf8', desc: 'Mención clara de nombre y apellido del ejecutivo de cobranza.' },
-  EMPEX: { name: 'Empresa / Mandante', fase: 'Fase 1: Apertura & Legal', faseNum: 1, icon: '🏢', color: '#38bdf8', desc: 'Identificación de la agencia externa y mención del mandante/acreedor.' },
-  GRABADO: { name: 'Aviso Ley Grabación', fase: 'Fase 1: Apertura & Legal', faseNum: 1, icon: '🎙️', color: '#38bdf8', desc: 'Notificación legal obligatoria de llamada grabada/monitoreada para fines de calidad.' },
+  // FASE 1: APERTURA & VALIDACIÓN LEGAL (Azul / Celeste / Índigo)
+  SALUDO: { 
+    name: 'Saludo Protocolar', 
+    fase: 'Fase 1: Apertura & Legal', 
+    faseNum: 1, 
+    icon: '👋', 
+    color: '#0ea5e9', // Sky Blue
+    desc: 'Saludo formal de bienvenida, identificación institucional y respeto inicial.' 
+  },
+  PRESENTACION: { 
+    name: 'Presentación Ejecutivo', 
+    fase: 'Fase 1: Apertura & Legal', 
+    faseNum: 1, 
+    icon: '👤', 
+    color: '#06b6d4', // Cyan
+    desc: 'Mención clara de nombre y apellido del ejecutivo de cobranza.' 
+  },
+  EMPEX: { 
+    name: 'Empresa / Mandante', 
+    fase: 'Fase 1: Apertura & Legal', 
+    faseNum: 1, 
+    icon: '🏢', 
+    color: '#3b82f6', // Electric Blue
+    desc: 'Identificación de la agencia externa y mención del mandante/acreedor.' 
+  },
+  GRABADO: { 
+    name: 'Aviso Ley Grabación', 
+    fase: 'Fase 1: Apertura & Legal', 
+    faseNum: 1, 
+    icon: '🎙️', 
+    color: '#6366f1', // Indigo Neon
+    desc: 'Notificación legal obligatoria de llamada grabada/monitoreada para fines de calidad.' 
+  },
 
-  TITULAR: { name: 'Validación Titular', fase: 'Fase 2: Contacto & Trato', faseNum: 2, icon: '🎯', color: '#10b981', desc: 'Confirmación inequívoca de estar hablando directamente con el deudor titular.' },
-  FAMILIAR: { name: 'Manejo Tercero / Familiar', fase: 'Fase 2: Contacto & Trato', faseNum: 2, icon: '👥', color: '#10b981', desc: 'Protocolo de resguardo de información crediticia ante terceros o familiares.' },
-  CORDIALIDAD: { name: 'Trato Respetuoso', fase: 'Fase 2: Contacto & Trato', faseNum: 2, icon: '✨', color: '#10b981', desc: 'Tono modulado, empático, firme pero libre de hostilidad verbal.' },
-  RECADO: { name: 'Dejar Recado Formal', fase: 'Fase 2: Contacto & Trato', faseNum: 2, icon: '📝', color: '#10b981', desc: 'Mensaje formal de contacto sin vulnerar secreto financiero ante terceros.' },
-  ENCARGO: { name: 'Compromiso de Encargo', fase: 'Fase 2: Contacto & Trato', faseNum: 2, icon: '🤝', color: '#10b981', desc: 'Acuerdo con el tercero para transmitir la urgencia del llamado al titular.' },
+  // FASE 2: CONTACTO, IDENTIFICACIÓN & TRATO (Verde / Esmeralda / Menta / Lima)
+  TITULAR: { 
+    name: 'Validación Titular', 
+    fase: 'Fase 2: Contacto & Trato', 
+    faseNum: 2, 
+    icon: '🎯', 
+    color: '#10b981', // Emerald
+    desc: 'Confirmación inequívoca de estar hablando directamente con el deudor titular.' 
+  },
+  FAMILIAR: { 
+    name: 'Manejo Tercero / Familiar', 
+    fase: 'Fase 2: Contacto & Trato', 
+    faseNum: 2, 
+    icon: '👥', 
+    color: '#14b8a6', // Teal
+    desc: 'Protocolo de resguardo de información crediticia ante terceros o familiares.' 
+  },
+  CORDIALIDAD: { 
+    name: 'Trato Respetuoso', 
+    fase: 'Fase 2: Contacto & Trato', 
+    faseNum: 2, 
+    icon: '✨', 
+    color: '#22c55e', // Vibrant Green
+    desc: 'Tono modulado, empático, firme pero libre de hostilidad verbal.' 
+  },
+  RECADO: { 
+    name: 'Dejar Recado Formal', 
+    fase: 'Fase 2: Contacto & Trato', 
+    faseNum: 2, 
+    icon: '📝', 
+    color: '#84cc16', // Lime
+    desc: 'Mensaje formal de contacto sin vulnerar secreto financiero ante terceros.' 
+  },
+  ENCARGO: { 
+    name: 'Compromiso de Encargo', 
+    fase: 'Fase 2: Contacto & Trato', 
+    faseNum: 2, 
+    icon: '🤝', 
+    color: '#059669', // Deep Mint
+    desc: 'Acuerdo con el tercero para transmitir la urgencia del llamado al titular.' 
+  },
 
-  INFORMACION: { name: 'Información Deuda', fase: 'Fase 3: Negociación & Causal', faseNum: 3, icon: '📊', color: '#f59e0b', desc: 'Explicación detallada de montos adeudados, días de mora e intereses vigentes.' },
-  MOTIVO: { name: 'Indagación Motivo No Pago', fase: 'Fase 3: Negociación & Causal', faseNum: 3, icon: '🔎', color: '#f59e0b', desc: 'Pregunta activa sobre las circunstancias que originaron el retraso.' },
-  OFERTA: { name: 'Propuesta / Alternativa', fase: 'Fase 3: Negociación & Causal', faseNum: 3, icon: '💡', color: '#f59e0b', desc: 'Planteamiento de alternativas de refinanciamiento, convenios o facilidades.' },
-  CANALES: { name: 'Canales de Pago', fase: 'Fase 3: Negociación & Causal', faseNum: 3, icon: '💳', color: '#f59e0b', desc: 'Instrucción precisa sobre portales web, transferencias bancarias o sucursales.' },
+  // FASE 3: NEGOCIACIÓN & CAUSALIDAD (Ámbar / Naranja / Dorado / Carmín)
+  INFORMACION: { 
+    name: 'Información Deuda', 
+    fase: 'Fase 3: Negociación & Causal', 
+    faseNum: 3, 
+    icon: '📊', 
+    color: '#f59e0b', // Amber
+    desc: 'Explicación detallada de montos adeudados, días de mora e intereses vigentes.' 
+  },
+  MOTIVO: { 
+    name: 'Indagación Motivo No Pago', 
+    fase: 'Fase 3: Negociación & Causal', 
+    faseNum: 3, 
+    icon: '🔎', 
+    color: '#f97316', // Orange
+    desc: 'Pregunta activa sobre las circunstancias que originaron el retraso.' 
+  },
+  OFERTA: { 
+    name: 'Propuesta / Alternativa', 
+    fase: 'Fase 3: Negociación & Causal', 
+    faseNum: 3, 
+    icon: '💡', 
+    color: '#eab308', // Warm Gold
+    desc: 'Planteamiento de alternativas de refinanciamiento, convenios o facilidades.' 
+  },
+  CANALES: { 
+    name: 'Canales de Pago', 
+    fase: 'Fase 3: Negociación & Causal', 
+    faseNum: 3, 
+    icon: '💳', 
+    color: '#f43f5e', // Rose Coral
+    desc: 'Instrucción precisa sobre portales web, transferencias bancarias o sucursales.' 
+  },
 
-  COPA: { name: 'Compromiso de Pago (COPA)', fase: 'Fase 4: Cierre & Acuerdos', faseNum: 4, icon: '✍️', color: '#a855f7', desc: 'Fijación de monto específico acordado y fecha perentoria para el abono.' },
-  DUDAS: { name: 'Aclaración de Dudas', fase: 'Fase 4: Cierre & Acuerdos', faseNum: 4, icon: '❓', color: '#a855f7', desc: 'Consulta expresa al cliente sobre dudas antes de culminar la llamada.' },
-  CIERRE: { name: 'Despedida Protocolar', fase: 'Fase 4: Cierre & Acuerdos', faseNum: 4, icon: '🏁', color: '#a855f7', desc: 'Cierre formal, recordatorio del compromiso pactado y despedida cortés.' }
+  // FASE 4: CIERRE FORMAL & ACUERDOS (Violeta / Púrpura / Rosa / Fucsia)
+  COPA: { 
+    name: 'Compromiso de Pago (COPA)', 
+    fase: 'Fase 4: Cierre & Acuerdos', 
+    faseNum: 4, 
+    icon: '✍️', 
+    color: '#8b5cf6', // Violet
+    desc: 'Fijación de monto específico acordado y fecha perentoria para el abono.' 
+  },
+  DUDAS: { 
+    name: 'Aclaración de Dudas', 
+    fase: 'Fase 4: Cierre & Acuerdos', 
+    faseNum: 4, 
+    icon: '❓', 
+    color: '#ec4899', // Pink
+    desc: 'Consulta expresa al cliente sobre dudas antes de culminar la llamada.' 
+  },
+  CIERRE: { 
+    name: 'Despedida Protocolar', 
+    fase: 'Fase 4: Cierre & Acuerdos', 
+    faseNum: 4, 
+    icon: '🏁', 
+    color: '#d946ef', // Fuchsia Neon
+    desc: 'Cierre formal, recordatorio del compromiso pactado y despedida cortés.' 
+  }
 };
 
 const FASES_CONFIG = [
@@ -75,7 +188,31 @@ const CustomTooltip = ({ active, payload, label }) => {
   return null;
 };
 
-const Calidad = ({ data, evolucion, fechaInicio, fechaFin, empsSel = [], ejesSel = [], contSel = [] }) => {
+const SparklineTooltip = ({ active, payload, itemColor, itemName }) => {
+  if (active && payload && payload.length) {
+    const fecha = payload[0].payload?.fecha;
+    const val = payload[0].value;
+    const formatFecha = (f) => {
+      if (!f) return '';
+      const s = String(f);
+      if (s.length === 8) {
+        return `${s.slice(6, 8)}/${s.slice(4, 6)}`;
+      }
+      return s;
+    };
+    return (
+      <div className="bg-[#0B0F19]/95 border border-gray-700/80 p-2 rounded-xl shadow-xl backdrop-blur-md">
+        <p className="text-[9px] text-gray-400 font-bold uppercase">{fecha ? `Día ${formatFecha(fecha)}` : itemName}</p>
+        <p className="text-sm font-black font-mono" style={{ color: itemColor || '#38bdf8' }}>
+          {Number(val).toFixed(1)}%
+        </p>
+      </div>
+    );
+  }
+  return null;
+};
+
+const Calidad = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], ejesSel = [], contSel = [] }) => {
   const [tab, setTab] = useState('protocolo'); // 'protocolo' | 'ranking' | 'carteras' | 'evolucion'
   const [faseFiltro, setFaseFiltro] = useState('todas');
   const [rankingData, setRankingData] = useState([]);
@@ -278,7 +415,7 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-black uppercase tracking-[0.25em] text-emerald-400">Speech Analytics & QA</span>
               <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                16 DIMENSIONES
+                16 DIMENSIONES CROMÁTICAS
               </span>
             </div>
             <h2 className="text-xl md:text-2xl font-black text-white uppercase tracking-tight">
@@ -361,7 +498,6 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
             <span className="text-4xl font-black text-white font-mono">{totalFinal}%</span>
             <span className="text-xs text-gray-400 font-bold">Meta 80%</span>
           </div>
-          {/* Barra de progreso con gradiente */}
           <div className="w-full bg-gray-800/80 h-2 rounded-full overflow-hidden">
             <div 
               className={`h-full rounded-full transition-all duration-1000 ${
@@ -449,7 +585,7 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
             ))}
           </div>
 
-          {/* GRÁFICO PRINCIPAL DE CUMPLIMIENTO */}
+          {/* GRÁFICO PRINCIPAL DE CUMPLIMIENTO CON CADA VARIABLE EN SU COLOR PROPIO */}
           <div className="bg-[#111827] p-5 md:p-8 rounded-[2rem] border border-gray-800/80 shadow-2xl relative">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-2">
               <div>
@@ -457,13 +593,13 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                   <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse"></span>
                   Matriz de Adherencia a Pauta QA
                 </h3>
-                <p className="text-xs text-gray-400 font-medium">Cumplimiento porcentual por ítem auditado en las llamadas seleccionadas</p>
+                <p className="text-xs text-gray-400 font-medium">Cumplimiento porcentual por ítem con código cromático individual</p>
               </div>
-              <div className="flex items-center gap-3 text-xs">
-                <span className="flex items-center gap-1.5 text-sky-400 font-bold"><span className="w-2 h-2 rounded-full bg-sky-400"></span> Fase 1</span>
-                <span className="flex items-center gap-1.5 text-emerald-400 font-bold"><span className="w-2 h-2 rounded-full bg-emerald-400"></span> Fase 2</span>
-                <span className="flex items-center gap-1.5 text-amber-400 font-bold"><span className="w-2 h-2 rounded-full bg-amber-400"></span> Fase 3</span>
-                <span className="flex items-center gap-1.5 text-purple-400 font-bold"><span className="w-2 h-2 rounded-full bg-purple-400"></span> Fase 4</span>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="flex items-center gap-1.5 text-sky-400 font-bold"><span className="w-2 h-2 rounded-full bg-sky-400"></span> Fase 1: Legal</span>
+                <span className="flex items-center gap-1.5 text-emerald-400 font-bold"><span className="w-2 h-2 rounded-full bg-emerald-400"></span> Fase 2: Trato</span>
+                <span className="flex items-center gap-1.5 text-amber-400 font-bold"><span className="w-2 h-2 rounded-full bg-amber-400"></span> Fase 3: Negociación</span>
+                <span className="flex items-center gap-1.5 text-purple-400 font-bold"><span className="w-2 h-2 rounded-full bg-purple-400"></span> Fase 4: Cierre</span>
               </div>
             </div>
 
@@ -496,27 +632,37 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
             </div>
           </div>
 
-          {/* GRID DE LAS 16 DIMENSIONES DETALLADAS */}
+          {/* GRID DE LAS 16 DIMENSIONES DETALLADAS CON MINI GRÁFICO DIARIO INCORPORADO */}
           <div>
-            <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest mb-4">
-              Desglose Individual de Protocolos ({variablesFiltradas.length})
-            </h4>
+            <div className="flex justify-between items-center mb-4">
+              <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
+                <span>📊</span> Desglose Individual y Evolución Diaria ({variablesFiltradas.length} Protocolos)
+              </h4>
+              <span className="text-[11px] text-gray-500 font-medium">
+                Pasa el cursor sobre cada curva para auditar días específicos
+              </span>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {variablesFiltradas.map((variable) => {
                 const meta = PROTOCOL_META[variable.item] || { name: variable.item, fase: 'Protocolo', icon: '📌', color: '#38bdf8' };
                 const score = Number(variable.promedio);
                 const isOptimal = score >= 70;
                 const isWarning = score >= 50 && score < 70;
-                const isDanger = score < 50;
 
                 return (
                   <div
                     key={variable.item}
-                    className="bg-[#111827] p-5 rounded-2xl border border-gray-800 shadow-xl hover:border-cyan-500/40 transition-all duration-300 group flex flex-col justify-between"
+                    className="bg-[#111827] p-5 rounded-2xl border border-gray-800 shadow-xl transition-all duration-300 group flex flex-col justify-between hover:border-gray-600/60"
+                    style={{
+                      borderTopColor: meta.color,
+                      borderTopWidth: '3px'
+                    }}
                   >
                     <div>
+                      {/* HEADER TARJETA: FASE Y STATUS */}
                       <div className="flex justify-between items-start mb-2">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-gray-400 truncate max-w-[140px]" title={meta.fase}>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-gray-400 truncate max-w-[130px]" title={meta.fase}>
                           {meta.fase}
                         </span>
                         <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${
@@ -528,39 +674,127 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                         </span>
                       </div>
 
+                      {/* ICONO Y NOMBRE DE LA VARIABLE */}
                       <div className="flex items-center gap-2 mb-2">
                         <span className="text-xl">{meta.icon}</span>
-                        <h5 className="text-sm font-black text-white tracking-tight truncate group-hover:text-cyan-400 transition-colors" title={meta.name}>
+                        <h5 
+                          className="text-sm font-black text-white tracking-tight truncate transition-colors" 
+                          title={meta.name}
+                        >
                           {meta.name}
                         </h5>
                       </div>
 
-                      <p className="text-[11px] text-gray-400 line-clamp-2 leading-relaxed mb-4 min-h-[32px]">
+                      {/* DESCRIPCIÓN OPERATIVA */}
+                      <p className="text-[11px] text-gray-400 line-clamp-2 leading-relaxed mb-3 min-h-[30px]">
                         {meta.desc}
                       </p>
+
+                      {/* NOTA CONSOLIDADA Y BARRA */}
+                      <div className="mb-2">
+                        <div className="flex justify-between items-baseline mb-1">
+                          <span className="text-[10px] font-bold text-gray-500 uppercase">Cumplimiento Ponderado</span>
+                          <span className="text-xl font-black font-mono" style={{ color: meta.color }}>
+                            {score}%
+                          </span>
+                        </div>
+                        <div className="w-full bg-gray-800 h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-700"
+                            style={{
+                              width: `${Math.min(score, 100)}%`,
+                              backgroundColor: meta.color
+                            }}
+                          />
+                        </div>
+                      </div>
                     </div>
 
-                    <div>
-                      <div className="flex justify-between items-baseline mb-1.5">
-                        <span className="text-[10px] font-bold text-gray-500 uppercase">Cumplimiento</span>
-                        <span className="text-xl font-black font-mono" style={{ color: meta.color }}>
-                          {score}%
+                    {/* MINI GRÁFICO DE EVOLUCIÓN DIARIA (SPARKLINE AREACHART) */}
+                    <div className="mt-3 pt-3 border-t border-gray-800/80">
+                      <div className="flex justify-between items-center mb-1 px-0.5">
+                        <span className="text-[9px] font-black uppercase tracking-wider text-gray-400 flex items-center gap-1">
+                          <span>📈</span> Curva Diaria
+                        </span>
+                        <span className="text-[9px] font-mono text-gray-500 font-bold">
+                          {evolucion.length} días
                         </span>
                       </div>
 
-                      <div className="w-full bg-gray-800 h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-700"
-                          style={{
-                            width: `${Math.min(score, 100)}%`,
-                            backgroundColor: meta.color
-                          }}
-                        />
+                      <div className="h-[75px] w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart data={evolucion} margin={{ top: 4, right: 2, left: 2, bottom: 0 }}>
+                            <defs>
+                              <linearGradient id={`spark-${variable.item}`} x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="5%" stopColor={meta.color} stopOpacity={0.45} />
+                                <stop offset="95%" stopColor={meta.color} stopOpacity={0.0} />
+                              </linearGradient>
+                            </defs>
+                            <Tooltip content={<SparklineTooltip itemColor={meta.color} itemName={meta.name} />} />
+                            <Area
+                              type="monotone"
+                              dataKey={variable.item}
+                              stroke={meta.color}
+                              fill={`url(#spark-${variable.item})`}
+                              strokeWidth={2.5}
+                              dot={false}
+                              animationDuration={800}
+                            />
+                          </AreaChart>
+                        </ResponsiveContainer>
                       </div>
                     </div>
                   </div>
                 );
               })}
+            </div>
+          </div>
+
+          {/* BANNER FOOTER: EVOLUCIÓN PROMEDIO FINAL (ESTILO SIGNATURE RESTAURADO Y POTENCIADO) */}
+          <div className="bg-[#111827] p-6 md:p-8 rounded-[2rem] border-2 border-emerald-500/30 shadow-2xl relative overflow-hidden">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+              <div>
+                <h4 className="text-white font-black text-lg md:text-xl uppercase flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                  Evolución Histórica Promedio Final
+                </h4>
+                <p className="text-xs text-gray-400 font-medium">Tendencia consolidada de adherencia frente a la meta del 80%</p>
+              </div>
+              <div className="text-3xl md:text-4xl font-black text-white bg-emerald-500/10 px-4 py-2 rounded-xl border border-emerald-500/30 font-mono">
+                {totalFinal}%
+              </div>
+            </div>
+
+            <div className="h-[140px] md:h-[180px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={evolucion}>
+                  <defs>
+                    <linearGradient id="gradTotalFinal" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1F2937" vertical={false} />
+                  <XAxis 
+                    dataKey="fecha" 
+                    stroke="#9CA3AF" 
+                    fontSize={10} 
+                    tickFormatter={val => String(val).slice(-4)} 
+                  />
+                  <YAxis stroke="#4B5563" domain={[0, 100]} fontSize={11} axisLine={false} tickLine={false} />
+                  <Tooltip content={<CustomTooltip />} />
+                  <ReferenceLine y={80} stroke="#10b981" strokeDasharray="4 4" label={{ value: 'Meta 80%', fill: '#10b981', fontSize: 10, position: 'right' }} />
+                  <Area 
+                    type="monotone" 
+                    dataKey="FINAL" 
+                    stroke="#34d399" 
+                    fill="url(#gradTotalFinal)" 
+                    strokeWidth={3.5} 
+                    dot={{ r: 3, fill: '#34d399', strokeWidth: 2, stroke: '#111827' }} 
+                    animationDuration={1500}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
             </div>
           </div>
         </div>
