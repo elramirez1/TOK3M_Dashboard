@@ -684,7 +684,18 @@ function App() {
                    contSel={contSel} 
                  />
                )}
-               {view === 'riesgo' && <Riesgo data={datosRiesgo} evolucion={datosEvolucion} />}
+               {view === 'riesgo' && (
+                 <Riesgo 
+                   data={datosRiesgo} 
+                   evolucion={datosEvolucion} 
+                   datosCubo={datosCubo}
+                   fechaInicio={fechaInicio} 
+                   fechaFin={fechaFin} 
+                   empsSel={empsSel} 
+                   ejesSel={ejesSel} 
+                   contSel={contSel} 
+                 />
+               )}
                {view === 'pago' && <Motivos data={datosMotivos} evolucion={datosEvolucion} />}
                {view === 'emocional' && <Emocional data={datosEmocion} evolucion={datosEvolucion} />}
                {view === 'ppm' && <Ppm data={datosPpm} evolucion={datosEvolucionPpm} />}
