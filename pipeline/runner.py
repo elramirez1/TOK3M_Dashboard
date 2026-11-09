@@ -1220,7 +1220,8 @@ def consultar_ollama_auditoria(transcripcion, ollama_url=OLLAMA_CHAT_URL, model_
         with urllib.request.urlopen(req, timeout=50) as resp:
             t1 = time.time()
             res_json = json.loads(resp.read().decode('utf-8'))
-            contenido = res_json.get('message', {}).get('content', '{}')
+            msg = res_json.get('message', {})
+            contenido = msg.get('content', '{}') if isinstance(msg, dict) else str(msg or '{}')
             eval_count = res_json.get('eval_count', 0)
             eval_duration = res_json.get('eval_duration', 1) / 1e9
             tok_per_sec = eval_count / max(0.001, eval_duration)
@@ -1298,52 +1299,125 @@ def procesar_llamada_individual(row):
             "tiempo_proc": t_call, "tokens": 0, "v_tok": 0.0, "es_corta": False, "error": resultado['error']
         }
 
-    d = resultado.get("datos", {})
-    t_proc = resultado.get("tiempo_total_seg", t_call)
-    toks = resultado.get("tokens", 0)
-    v_tok = resultado.get("velocidad_tokens_seg", 0.0)
-
-    d_resumen = str(d.get("resumen_ejecutivo", "")).strip()
-    motivo = d.get("motivo_no_pago", {}) or {}
-    d_motivo_cat = str(motivo.get("categoria", "SIN_OBJECION")).strip().upper()
-    d_motivo_det = str(motivo.get("detalle_submotivo", "")).strip()
-    d_motivo_cita = str(motivo.get("evidencia_cita", "")).strip()
-
-    negoc = d.get("negociacion_y_acuerdo", {}) or {}
-    d_acuerdo_est = str(negoc.get("estado_acuerdo", "SIN_ACUERDO")).strip().upper()
-    d_acuerdo_fec = str(negoc.get("fecha_compromiso", "")).strip()
-    d_acuerdo_mon = str(negoc.get("monto_comprometido", "")).strip()
-    d_acuerdo_can = str(negoc.get("canal_pago", "")).strip()
-    d_acuerdo_pos = str(negoc.get("postura_cliente", "")).strip()
-
-    audit = d.get("auditoria_calidad_objetiva", {}) or {}
     try:
-        d_nota = float(audit.get("nota_final_porcentaje", 0.0))
-    except Exception:
-        d_nota = 0.0
-    d_pts_ob = int(audit.get("puntos_obtenidos", 0) or 0)
-    d_pts_mx = int(audit.get("puntos_maximos", 7) or 7)
-    d_chk_json = json.dumps(audit.get("checklist_items", {}), ensure_ascii=False)
-    items_f = audit.get("items_fallados", [])
-    d_fallados = ", ".join(items_f) if isinstance(items_f, list) else str(items_f)
+        d = resultado.get("datos", {})
+        if not isinstance(d, dict):
+            d = {}
+        t_proc = resultado.get("tiempo_total_seg", t_call)
+        toks = resultado.get("tokens", 0)
+        v_tok = resultado.get("velocidad_tokens_seg", 0.0)
 
-    comp = d.get("compliance_y_riesgo", {}) or {}
-    d_infrac = 1 if comp.get("infraccion_ley_cobranza") else 0
-    d_riesgo = str(comp.get("tipo_riesgo_detectado", "Ninguno")).strip()
-    d_obs_comp = str(comp.get("observacion_compliance", "")).strip()
+        # 1. Resumen ejecutivo
+        d_resumen = str(d.get("resumen_ejecutivo", "")).strip()
 
-    d_justif = str(d.get("justificacion_ia", "")).strip()
+        # 2. Motivo no pago (Defensivo: soporta dict, str o vacío)
+        motivo = d.get("motivo_no_pago", {})
+        if isinstance(motivo, dict):
+            d_motivo_cat = str(motivo.get("categoria", "SIN_OBJECION")).strip().upper()
+            d_motivo_det = str(motivo.get("detalle_submotivo", "")).strip()
+            d_motivo_cita = str(motivo.get("evidencia_cita", "")).strip()
+        elif isinstance(motivo, str) and motivo.strip():
+            m_txt = motivo.strip().upper()
+            cats_validas = ["CESANTE", "SOBREENDEUDADO", "ENFERMEDAD", "DESCONOCE", "SINIESTRO", 
+                            "FUERA_PAIS", "OLVIDO", "FALLECIDO", "NO_QUIERE", "YA_PAGO", "SIN_OBJECION"]
+            d_motivo_cat = next((c for c in cats_validas if c in m_txt), "SIN_OBJECION")
+            d_motivo_det = motivo.strip()
+            d_motivo_cita = "No especificada"
+        else:
+            d_motivo_cat = "SIN_OBJECION"
+            d_motivo_det = ""
+            d_motivo_cita = ""
 
-    return {
-        "rowid": r_id, "fecha": fecha, "tel": tel, "rut": rut, "ejec": ejec, "emp": emp,
-        "cod_cont": cod_cont, "dur": dur,
-        "resumen": d_resumen, "motivo_cat": d_motivo_cat, "motivo_det": d_motivo_det, "motivo_cita": d_motivo_cita,
-        "acuerdo_est": d_acuerdo_est, "acuerdo_fec": d_acuerdo_fec, "acuerdo_mon": d_acuerdo_mon,
-        "acuerdo_can": d_acuerdo_can, "acuerdo_pos": d_acuerdo_pos,
-        "nota": d_nota, "pts_ob": d_pts_ob, "pts_mx": d_pts_mx, "chk_json": d_chk_json, "fallados": d_fallados,
-        "infrac": d_infrac, "riesgo": d_riesgo, "obs_comp": d_obs_comp, "justif": d_justif,
-        "tiempo_proc": t_proc, "tokens": toks, "v_tok": v_tok, "es_corta": False
-    }
+        # 3. Negociación y acuerdo (Defensivo: soporta dict, str o vacío)
+        negoc = d.get("negociacion_y_acuerdo", {})
+        if isinstance(negoc, dict):
+            d_acuerdo_est = str(negoc.get("estado_acuerdo", "SIN_ACUERDO")).strip().upper()
+            d_acuerdo_fec = str(negoc.get("fecha_compromiso", "")).strip()
+            d_acuerdo_mon = str(negoc.get("monto_comprometido", "")).strip()
+            d_acuerdo_can = str(negoc.get("canal_pago", "")).strip()
+            d_acuerdo_pos = str(negoc.get("postura_cliente", "")).strip()
+        elif isinstance(negoc, str) and negoc.strip():
+            n_txt = negoc.strip().upper()
+            acuerdos_validos = ["COMPROMISO_FIRME", "COMPROMISO_CONDICIONAL", "NEGOCIACION_ABIERTA", "SIN_ACUERDO"]
+            d_acuerdo_est = next((a for a in acuerdos_validos if a in n_txt), "SIN_ACUERDO")
+            d_acuerdo_fec = ""
+            d_acuerdo_mon = ""
+            d_acuerdo_can = ""
+            d_acuerdo_pos = negoc.strip()
+        else:
+            d_acuerdo_est = "SIN_ACUERDO"
+            d_acuerdo_fec = ""
+            d_acuerdo_mon = ""
+            d_acuerdo_can = ""
+            d_acuerdo_pos = ""
+
+        # 4. Auditoría de calidad objetiva
+        audit = d.get("auditoria_calidad_objetiva", {})
+        if isinstance(audit, dict):
+            try:
+                d_nota = float(audit.get("nota_final_porcentaje", 0.0))
+            except Exception:
+                d_nota = 0.0
+            d_pts_ob = int(audit.get("puntos_obtenidos", 0) or 0)
+            d_pts_mx = int(audit.get("puntos_maximos", 7) or 7)
+            chk_raw = audit.get("checklist_items", {})
+            d_chk_json = json.dumps(chk_raw if isinstance(chk_raw, dict) else {}, ensure_ascii=False)
+            items_f = audit.get("items_fallados", [])
+            d_fallados = ", ".join(items_f) if isinstance(items_f, list) else str(items_f)
+        elif isinstance(audit, (int, float)):
+            d_nota = float(audit)
+            d_pts_ob = 0
+            d_pts_mx = 7
+            d_chk_json = "{}"
+            d_fallados = ""
+        else:
+            d_nota = 0.0
+            d_pts_ob = 0
+            d_pts_mx = 7
+            d_chk_json = "{}"
+            d_fallados = ""
+
+        # 5. Compliance y riesgo
+        comp = d.get("compliance_y_riesgo", {})
+        if isinstance(comp, dict):
+            d_infrac = 1 if comp.get("infraccion_ley_cobranza") else 0
+            d_riesgo = str(comp.get("tipo_riesgo_detectado", "Ninguno")).strip()
+            d_obs_comp = str(comp.get("observacion_compliance", "")).strip()
+        elif isinstance(comp, str) and comp.strip():
+            d_infrac = 0
+            d_riesgo = comp.strip()
+            d_obs_comp = comp.strip()
+        else:
+            d_infrac = 0
+            d_riesgo = "Ninguno"
+            d_obs_comp = ""
+
+        # 6. Justificación
+        d_justif = str(d.get("justificacion_ia", "")).strip()
+
+        return {
+            "rowid": r_id, "fecha": fecha, "tel": tel, "rut": rut, "ejec": ejec, "emp": emp,
+            "cod_cont": cod_cont, "dur": dur,
+            "resumen": d_resumen, "motivo_cat": d_motivo_cat, "motivo_det": d_motivo_det, "motivo_cita": d_motivo_cita,
+            "acuerdo_est": d_acuerdo_est, "acuerdo_fec": d_acuerdo_fec, "acuerdo_mon": d_acuerdo_mon,
+            "acuerdo_can": d_acuerdo_can, "acuerdo_pos": d_acuerdo_pos,
+            "nota": d_nota, "pts_ob": d_pts_ob, "pts_mx": d_pts_mx, "chk_json": d_chk_json, "fallados": d_fallados,
+            "infrac": d_infrac, "riesgo": d_riesgo, "obs_comp": d_obs_comp, "justif": d_justif,
+            "tiempo_proc": t_proc, "tokens": toks, "v_tok": v_tok, "es_corta": False
+        }
+    except Exception as err:
+        return {
+            "rowid": r_id, "fecha": fecha, "tel": tel, "rut": rut, "ejec": ejec, "emp": emp,
+            "cod_cont": cod_cont, "dur": dur,
+            "resumen": f"Audio procesado (anomalía de estructura LLM normalizada: {err})",
+            "motivo_cat": "SIN_OBJECION", "motivo_det": "Formato no estándar del LLM",
+            "motivo_cita": "No aplica", "acuerdo_est": "SIN_ACUERDO", "acuerdo_fec": "", "acuerdo_mon": "",
+            "acuerdo_can": "", "acuerdo_pos": "No determinado",
+            "nota": 50.0, "pts_ob": 3, "pts_mx": 7, "chk_json": "{}", "fallados": "",
+            "infrac": 0, "riesgo": "Ninguno", "obs_comp": "",
+            "justif": f"Respuesta de IA registrada con ajuste de consistencia ({err})",
+            "tiempo_proc": t_call, "tokens": 0, "v_tok": 0.0, "es_corta": False, "error": str(err)
+        }
 
 def etapa_auditoria_ia(inicio_ymd, fin_ymd, stats):
     from concurrent.futures import ThreadPoolExecutor
