@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import AppleEmoji from '../components/AppleEmoji';
 import axios from 'axios';
 
 const SERVER_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
@@ -96,10 +97,10 @@ export default function Operacion() {
     <div className="space-y-8 animate-in fade-in duration-300">
       
       {/* HEADER DE MÓDULO OPERACIÓN */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-[#111827]/90 backdrop-blur-md p-6 rounded-2xl lg:rounded-3xl border border-gray-800 shadow-2xl">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-[#141d2f]/85 backdrop-blur-md backdrop-blur-md p-6 rounded-2xl lg:rounded-3xl border border-white/10 shadow-2xl">
         <div>
           <div className="flex items-center gap-3">
-            <span className="text-3xl">⚙️</span>
+            <span className="inline-flex items-center justify-center "><AppleEmoji emoji="⚙️" className="w-8 h-8" /></span>
             <div>
               <h1 className="text-xl md:text-2xl font-black text-white tracking-tight flex items-center gap-2">
                 MÓDULO DE OPERACIÓN & EMBUDO GENERAL
@@ -120,14 +121,14 @@ export default function Operacion() {
             onClick={exportCSV}
             className="flex items-center gap-2 bg-emerald-500/10 hover:bg-emerald-500 text-emerald-400 hover:text-black border border-emerald-500/30 font-bold px-4 py-2.5 rounded-xl text-xs transition-all shadow-[0_0_15px_rgba(16,185,129,0.15)]"
           >
-            <span>📥</span> Exportar CSV
+            <AppleEmoji emoji="📥" className="w-4 h-4" /> Exportar CSV
           </button>
           <button
             onClick={handleRefresh}
             disabled={refreshing}
             className={`flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white font-bold px-4 py-2.5 rounded-xl text-xs transition-all shadow-[0_0_15px_rgba(59,130,246,0.3)] ${refreshing ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
-            <span className={refreshing ? 'animate-spin' : ''}>🔄</span>
+            <span className={refreshing ? 'animate-spin' : ''}><AppleEmoji emoji="🔄" className="w-4 h-4" /></span>
             {refreshing ? 'Recalculando...' : 'Recalcular'}
           </button>
         </div>
@@ -141,12 +142,12 @@ export default function Operacion() {
           <div className="bg-[#141d2f]/90 border border-blue-500/20 rounded-2xl p-4 sm:p-5 relative overflow-hidden group hover:border-blue-500/50 transition-all shadow-lg">
             <div className="flex items-center justify-between text-blue-400 mb-2">
               <span className="text-xs font-black uppercase tracking-wider">1. Gestiones CRM</span>
-              <span className="text-xl">📞</span>
+              <span className="inline-flex items-center justify-center "><AppleEmoji emoji="📞" className="w-5 h-5" /></span>
             </div>
             <div className="text-2xl lg:text-3xl font-black text-white tracking-tight">
               {Number(global.total_gestiones || 0).toLocaleString()}
             </div>
-            <div className="mt-3 pt-3 border-t border-gray-800/80 flex flex-col gap-1 text-[11px]">
+            <div className="mt-3 pt-3 border-t border-white/10 flex flex-col gap-1 text-[11px]">
               <div className="flex justify-between text-gray-400">
                 <span>Sin Contacto (SC):</span>
                 <span className="font-bold text-gray-300">{Number(global.sin_contacto || 0).toLocaleString()}</span>
@@ -166,12 +167,12 @@ export default function Operacion() {
           <div className="bg-[#141d2f]/90 border border-indigo-500/20 rounded-2xl p-4 sm:p-5 relative overflow-hidden group hover:border-indigo-500/50 transition-all shadow-lg">
             <div className="flex items-center justify-between text-indigo-400 mb-2">
               <span className="text-xs font-black uppercase tracking-wider">2. Grabaciones PBX</span>
-              <span className="text-xl">🎧</span>
+              <span className="inline-flex items-center justify-center "><AppleEmoji emoji="🎧" className="w-5 h-5" /></span>
             </div>
             <div className="text-2xl lg:text-3xl font-black text-white tracking-tight">
               {Number(global.total_grabaciones || 0).toLocaleString()}
             </div>
-            <div className="mt-3 pt-3 border-t border-gray-800/80 flex flex-col gap-1 text-[11px]">
+            <div className="mt-3 pt-3 border-t border-white/10 flex flex-col gap-1 text-[11px]">
               <div className="flex justify-between text-gray-400">
                 <span>Central PBX:</span>
                 <span className="font-bold text-gray-300">Asterisk / Issabel</span>
@@ -193,12 +194,12 @@ export default function Operacion() {
           <div className="bg-[#141d2f]/90 border border-teal-500/20 rounded-2xl p-4 sm:p-5 relative overflow-hidden group hover:border-teal-500/50 transition-all shadow-lg">
             <div className="flex items-center justify-between text-teal-400 mb-2">
               <span className="text-xs font-black uppercase tracking-wider">3. Whisper GPU</span>
-              <span className="text-xl">🎙️</span>
+              <span className="inline-flex items-center justify-center "><AppleEmoji emoji="🎙️" className="w-5 h-5" /></span>
             </div>
             <div className="text-2xl lg:text-3xl font-black text-white tracking-tight">
               {Number(global.total_transcripciones || 0).toLocaleString()}
             </div>
-            <div className="mt-3 pt-3 border-t border-gray-800/80 flex flex-col gap-1 text-[11px]">
+            <div className="mt-3 pt-3 border-t border-white/10 flex flex-col gap-1 text-[11px]">
               <div className="flex justify-between text-gray-400">
                 <span>Cobertura vs Contacto:</span>
                 <span className="font-bold text-teal-300">{global.tasa_cobertura_transcripcion}%</span>
@@ -218,12 +219,12 @@ export default function Operacion() {
           <div className="bg-[#141d2f]/90 border border-amber-500/20 rounded-2xl p-4 sm:p-5 relative overflow-hidden group hover:border-amber-500/50 transition-all shadow-lg">
             <div className="flex items-center justify-between text-amber-400 mb-2">
               <span className="text-xs font-black uppercase tracking-wider">4. Eficiencia RTF</span>
-              <span className="text-xl">⚡</span>
+              <span className="inline-flex items-center justify-center "><AppleEmoji emoji="⚡" className="w-5 h-5" /></span>
             </div>
             <div className="text-2xl lg:text-3xl font-black text-amber-400 tracking-tight">
               {global.factor_aceleracion}x
             </div>
-            <div className="mt-3 pt-3 border-t border-gray-800/80 flex flex-col gap-1 text-[11px]">
+            <div className="mt-3 pt-3 border-t border-white/10 flex flex-col gap-1 text-[11px]">
               <div className="flex justify-between text-gray-400">
                 <span>Duración Promedio:</span>
                 <span className="font-bold text-gray-300">{global.duracion_audio_prom_seg}s</span>
@@ -243,12 +244,12 @@ export default function Operacion() {
           <div className="bg-[#141d2f]/90 border border-purple-500/20 rounded-2xl p-4 sm:p-5 relative overflow-hidden group hover:border-purple-500/50 transition-all shadow-lg">
             <div className="flex items-center justify-between text-purple-400 mb-2">
               <span className="text-xs font-black uppercase tracking-wider">5. Auditoría QA</span>
-              <span className="text-xl">🎯</span>
+              <span className="inline-flex items-center justify-center "><AppleEmoji emoji="🎯" className="w-5 h-5" /></span>
             </div>
             <div className="text-2xl lg:text-3xl font-black text-white tracking-tight">
               {Number(global.total_auditadas || 0).toLocaleString()}
             </div>
-            <div className="mt-3 pt-3 border-t border-gray-800/80 flex flex-col gap-1 text-[11px]">
+            <div className="mt-3 pt-3 border-t border-white/10 flex flex-col gap-1 text-[11px]">
               <div className="flex justify-between text-gray-400">
                 <span>Cobertura vs Transcritas:</span>
                 <span className="font-bold text-purple-300">{global.tasa_cobertura_qa}%</span>
@@ -268,7 +269,7 @@ export default function Operacion() {
       )}
 
       {/* BARRA DE FILTROS Y CONTROLES */}
-      <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#111827]/80 p-4 rounded-2xl border border-gray-800">
+      <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#141d2f]/85 backdrop-blur-md p-4 rounded-2xl border border-white/10">
         
         {/* FILTROS POR AÑO */}
         <div className="flex items-center gap-2">
@@ -301,9 +302,9 @@ export default function Operacion() {
       </div>
 
       {/* TABLA PRINCIPAL OPERATIVA CON RATIOS, TASAS Y DURACIONES */}
-      <div className="bg-[#111827]/90 backdrop-blur-md rounded-2xl lg:rounded-3xl border border-gray-800 overflow-hidden shadow-2xl">
+      <div className="bg-[#141d2f]/85 backdrop-blur-md backdrop-blur-md rounded-2xl lg:rounded-3xl border border-white/10 overflow-hidden shadow-2xl">
         
-        <div className="p-5 border-b border-gray-800 flex justify-between items-center bg-[#141d2f]/50">
+        <div className="p-5 border-b border-white/10 flex justify-between items-center bg-[#141d2f]/50">
           <div>
             <h2 className="text-sm md:text-base font-black text-white uppercase tracking-wider">
               📊 Matriz Operativa Mensual & Desglose de Ratios
@@ -320,7 +321,7 @@ export default function Operacion() {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-[#0B0F19] text-gray-400 uppercase tracking-wider text-[10px] font-black border-b border-gray-800 select-none">
+              <tr className="bg-[#0B0F19] text-gray-400 uppercase tracking-wider text-[10px] font-black border-b border-white/10 select-none">
                 <th className="p-3.5 pl-5">Periodo</th>
                 <th className="p-3.5 text-right">Gestiones CRM</th>
                 <th className="p-3.5 text-right">Sin Contacto (SC)</th>
@@ -339,7 +340,7 @@ export default function Operacion() {
                 <th className="p-3.5 text-center pr-5">Calidad Prom</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-800/60 font-medium">
+            <tbody className="divide-y divide-white/[0.07] font-medium">
               {loading ? (
                 <tr>
                   <td colSpan="16" className="p-12 text-center text-gray-400">
@@ -365,7 +366,7 @@ export default function Operacion() {
                   return (
                     <tr 
                       key={m.ym} 
-                      className={`hover:bg-[#1a2333]/60 transition-colors ${idx % 2 === 0 ? 'bg-[#111827]/40' : 'bg-[#0f172a]/20'}`}
+                      className={`hover:bg-[#1a2333]/60 transition-colors ${idx % 2 === 0 ? 'bg-[#0d1527]/60' : 'bg-[#0f172a]/20'}`}
                     >
                       {/* PERIODO */}
                       <td className="p-3.5 pl-5 font-black text-white whitespace-nowrap">
@@ -491,7 +492,7 @@ export default function Operacion() {
         </div>
 
         {/* PIE DE TABLA CON EXPLICACIÓN METODOLÓGICA */}
-        <div className="p-4 bg-[#0B0F19]/80 border-t border-gray-800 text-[11px] text-gray-400 flex flex-col md:flex-row justify-between items-center gap-2">
+        <div className="p-4 bg-[#0B0F19]/80 border-t border-white/10 text-[11px] text-gray-400 flex flex-col md:flex-row justify-between items-center gap-2">
           <div>
             <span className="font-bold text-gray-300">💡 Glosario Operativo: </span>
             <span className="text-gray-400">

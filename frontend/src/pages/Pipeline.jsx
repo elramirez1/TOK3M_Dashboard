@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import AppleEmoji from '../components/AppleEmoji';
 import axios from 'axios';
 
 const SERVER_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
@@ -681,7 +682,7 @@ const Pipeline = () => {
         </div>
 
         {/* OBSERVACIONES DEL SISTEMA */}
-        <div className="w-full max-w-4xl border-l-4 border-emerald-500 bg-[#111827]/80 backdrop-blur-md p-4 rounded-r-2xl text-left shadow-lg">
+        <div className="w-full max-w-4xl border-l-4 border-emerald-500 bg-[#141d2f]/85 backdrop-blur-md backdrop-blur-md p-4 rounded-r-2xl text-left shadow-lg">
           <div className="flex items-center justify-between mb-1">
             <div className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
               ARQUITECTURA DE ALTO RENDIMIENTO (v2.0 ULTRA ACTIVA)
@@ -697,7 +698,7 @@ const Pipeline = () => {
       </div>
 
       {/* PANEL RESUMEN Y BOTÓN MAESTRO */}
-      <div className="bg-[#141d2f] backdrop-blur-md border border-white/10 rounded-3xl lg:rounded-[2.5rem] p-6 sm:p-8 shadow-[0_15px_35px_rgba(0,0,0,0.4)] flex flex-col sm:flex-row justify-between items-center gap-6">
+      <div className="bg-[#141d2f] backdrop-blur-md border border-white/10 rounded-3xl lg:rounded-3xl p-6 sm:p-8 shadow-[0_15px_35px_rgba(0,0,0,0.4)] flex flex-col sm:flex-row justify-between items-center gap-6">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-3xl shrink-0">
             ⚡
@@ -721,7 +722,7 @@ const Pipeline = () => {
               disabled={cargandoAccion}
               className="w-full sm:w-auto bg-red-600/90 hover:bg-red-500 text-white font-black px-8 py-3.5 rounded-2xl transition-all uppercase tracking-widest shadow-lg shadow-red-600/30 active:scale-95 flex items-center justify-center gap-2 text-xs"
             >
-              <span>⏹</span> DETENER PIPELINE
+              <AppleEmoji emoji="⏹" className="w-4 h-4" /> DETENER PIPELINE
             </button>
           ) : (
             <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
@@ -730,7 +731,7 @@ const Pipeline = () => {
                 disabled={cargandoAccion}
                 className="w-full sm:w-auto bg-blue-600/20 hover:bg-blue-600 text-blue-400 hover:text-white border border-blue-500/40 font-black px-6 py-3.5 rounded-2xl transition-all uppercase tracking-widest shadow-lg active:scale-95 flex items-center justify-center gap-2 text-xs"
               >
-                <span>🛡️</span> SINCRONIZAR INTEGRIDAD
+                <AppleEmoji emoji="🛡️" className="w-4 h-4" /> SINCRONIZAR INTEGRIDAD
               </button>
               <button
                 onClick={iniciarPipeline}
@@ -747,7 +748,7 @@ const Pipeline = () => {
       {/* PANEL DE MÉTRICAS Y VELOCIDAD DE TIEMPO REAL CON RATIO RTF PERMANENTE */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5">
         {/* KPI 1: TIEMPO TOTAL PIPELINE */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div className="min-w-0 flex-1 pr-2">
               <span className="text-[9px] font-black uppercase tracking-wider text-cyan-400 block truncate">Tiempo Total Pipeline</span>
@@ -755,7 +756,7 @@ const Pipeline = () => {
                 {formatDuracion(segundosTranscurridos)}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-cyan-500/10 rounded-2xl shrink-0">⏱️</span>
+            <span className="inline-flex items-center justify-center  p-2.5 bg-cyan-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="⏱️" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-500 mt-3 flex items-center gap-1.5 font-bold truncate">
             <span className={`w-2 h-2 rounded-full shrink-0 ${status.isRunning ? 'bg-cyan-400 animate-pulse' : 'bg-gray-600'}`}></span>
@@ -764,7 +765,7 @@ const Pipeline = () => {
         </div>
 
         {/* KPI 2: TIEMPO PROCESO ACTIVO (INDEPENDIENTE) */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div className="min-w-0 flex-1 pr-2">
               <span className="text-[9px] font-black uppercase tracking-wider text-amber-400 block truncate">Tiempo Proceso Activo</span>
@@ -774,7 +775,7 @@ const Pipeline = () => {
                   : status.currentStage === 'completado' ? 'Finalizado' : '--'}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-amber-500/10 rounded-2xl shrink-0">⏳</span>
+            <span className="inline-flex items-center justify-center  p-2.5 bg-amber-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="⏳" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 font-bold truncate">
             {status.isRunning 
@@ -784,7 +785,7 @@ const Pipeline = () => {
         </div>
 
         {/* KPI 3: TIEMPO POR REGISTRO (ETAPA ACTIVA) */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div className="min-w-0 flex-1 pr-2">
               <span className="text-[9px] font-black uppercase tracking-wider text-emerald-400 block truncate">Tiempo por Registro</span>
@@ -811,7 +812,7 @@ const Pipeline = () => {
                 );
               })()}
             </div>
-            <span className="text-2xl p-2.5 bg-emerald-500/10 rounded-2xl shrink-0">⚡</span>
+            <span className="inline-flex items-center justify-center  p-2.5 bg-emerald-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="⚡" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-emerald-400/90 mt-3 font-bold truncate">
             {status.isRunning && metricasEtapas[status.currentStage]?.tasa && metricasEtapas[status.currentStage]?.tasa !== '--'
@@ -821,7 +822,7 @@ const Pipeline = () => {
         </div>
 
         {/* KPI 4: RATIO TRANSCRIPCIÓN / AUDIO (OBSERVACIÓN PERMANENTE) */}
-        <div className="bg-[#111827] border border-cyan-500/30 hover:border-cyan-400/60 transition-all rounded-3xl p-6 shadow-xl shadow-cyan-500/5 relative overflow-hidden flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-cyan-500/30 hover:border-cyan-400/60 transition-all rounded-3xl p-6 shadow-xl shadow-cyan-500/5 relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div className="min-w-0 flex-1 pr-2">
               <div className="flex items-center gap-1.5">
@@ -843,7 +844,7 @@ const Pipeline = () => {
                 )}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-cyan-500/10 rounded-2xl shrink-0">🎙️</span>
+            <span className="inline-flex items-center justify-center  p-2.5 bg-cyan-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="🎙️" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 font-bold truncate">
             {metricasEficiencia.disponible
@@ -853,7 +854,7 @@ const Pipeline = () => {
         </div>
 
         {/* KPI 5: TIEMPO RESTANTE (ETA) */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div className="min-w-0 flex-1 pr-2">
               <span className="text-[9px] font-black uppercase tracking-wider text-purple-400 block truncate">Tiempo Restante (ETA)</span>
@@ -861,7 +862,7 @@ const Pipeline = () => {
                 {status.currentStage === 'transcripcion' ? metricasRendimiento.etaTexto : status.currentStage === 'completado' ? '0s' : '--'}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-purple-500/10 rounded-2xl shrink-0">🎯</span>
+            <span className="inline-flex items-center justify-center  p-2.5 bg-purple-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="🎯" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 font-bold truncate">
             {status.currentStage === 'transcripcion' 
@@ -874,10 +875,10 @@ const Pipeline = () => {
       {/* SECCIÓN DE CONTROLES: FECHAS Y ETAPAS */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* SELECTOR DE FECHAS */}
-        <div className="bg-[#111827] border border-gray-800 rounded-[2.5rem] p-8 shadow-xl flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-8 shadow-xl flex flex-col justify-between">
           <div>
             <h2 className="text-xs font-black uppercase tracking-[0.2em] text-cyan-400 mb-6 flex items-center gap-2">
-              <span>📅</span> Rango de Fechas a Procesar
+              <AppleEmoji emoji="📅" className="w-4 h-4" /> Rango de Fechas a Procesar
             </h2>
 
             <div className="space-y-4">
@@ -905,27 +906,27 @@ const Pipeline = () => {
             </div>
           </div>
 
-          <div className="pt-6 border-t border-gray-800/80 mt-6">
+          <div className="pt-6 border-t border-white/10 mt-6">
             <span className="text-[9px] font-black uppercase tracking-wider text-gray-500 block mb-2">Accesos Rápidos:</span>
             <div className="flex gap-2">
               <button
                 onClick={() => { setFechaInicio(hoyStr); setFechaFin(hoyStr); }}
                 disabled={status.isRunning}
-                className="flex-1 bg-[#0B0F19] hover:bg-gray-800 border border-gray-800 rounded-xl py-2 text-[10px] font-black text-gray-300 uppercase transition-all"
+                className="flex-1 bg-[#0B0F19] hover:bg-gray-800 border border-white/10 rounded-xl py-2 text-[10px] font-black text-gray-300 uppercase transition-all"
               >
                 Hoy
               </button>
               <button
                 onClick={() => setPreset(1)}
                 disabled={status.isRunning}
-                className="flex-1 bg-[#0B0F19] hover:bg-gray-800 border border-gray-800 rounded-xl py-2 text-[10px] font-black text-gray-300 uppercase transition-all"
+                className="flex-1 bg-[#0B0F19] hover:bg-gray-800 border border-white/10 rounded-xl py-2 text-[10px] font-black text-gray-300 uppercase transition-all"
               >
                 Ayer
               </button>
               <button
                 onClick={() => setPreset(7)}
                 disabled={status.isRunning}
-                className="flex-1 bg-[#0B0F19] hover:bg-gray-800 border border-gray-800 rounded-xl py-2 text-[10px] font-black text-gray-300 uppercase transition-all"
+                className="flex-1 bg-[#0B0F19] hover:bg-gray-800 border border-white/10 rounded-xl py-2 text-[10px] font-black text-gray-300 uppercase transition-all"
               >
                 7 Días
               </button>
@@ -934,10 +935,10 @@ const Pipeline = () => {
         </div>
 
         {/* SELECTOR DE ETAPAS */}
-        <div className="lg:col-span-2 bg-[#111827] border border-gray-800 rounded-[2.5rem] p-8 shadow-xl">
+        <div className="lg:col-span-2 bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-8 shadow-xl">
           <div className="flex justify-between items-center mb-6">
             <h2 className="text-xs font-black uppercase tracking-[0.2em] text-cyan-400 flex items-center gap-2">
-              <span>⚙️</span> Etapas del Flujo
+              <AppleEmoji emoji="⚙️" className="w-4 h-4" /> Etapas del Flujo
             </h2>
             <div className="flex gap-3 text-[10px] font-bold">
               <button
@@ -975,7 +976,7 @@ const Pipeline = () => {
                 >
                   <div className="flex items-center justify-between w-full">
                     <div className="flex items-center gap-3">
-                      <span className="text-2xl">{etapa.icon}</span>
+                      <span className="inline-flex items-center justify-center "><AppleEmoji emoji={etapa.icon} className="w-6 h-6" /></span>
                       <div>
                         <div className="text-xs font-black text-white">{etapa.label}</div>
                         <div className="text-[10px] text-gray-500">{etapa.desc}</div>
@@ -988,7 +989,7 @@ const Pipeline = () => {
 
                   {/* TIEMPO INDEPENDIENTE DE LA ETAPA Y VELOCIDAD POR REGISTRO */}
                   {metrica.duracionSeg > 0 && (
-                    <div className="pt-2.5 border-t border-gray-800/80 flex flex-wrap items-center justify-between text-[10px] font-mono gap-1">
+                    <div className="pt-2.5 border-t border-white/10 flex flex-wrap items-center justify-between text-[10px] font-mono gap-1">
                       <div className="flex items-center gap-1 text-gray-400">
                         <span>⏱️ Tiempo etapa:</span>
                         <span className="font-bold text-white bg-gray-800/80 px-2 py-0.5 rounded border border-gray-700">
@@ -1008,7 +1009,7 @@ const Pipeline = () => {
                   {etapa.id === 'transcripcion' && metricasEficiencia.disponible && (
                     <div className="pt-2 border-t border-cyan-500/20 flex flex-wrap items-center justify-between text-[10px] font-mono gap-1">
                       <span className="text-gray-400 flex items-center gap-1">
-                        <span>🧠</span> Ratio Transcripción/Audio:
+                        <AppleEmoji emoji="🧠" className="w-4 h-4" /> Ratio Transcripción/Audio:
                       </span>
                       <span className="text-cyan-300 font-bold bg-cyan-500/15 px-2 py-0.5 rounded border border-cyan-500/30">
                         {metricasEficiencia.ratio_porcentaje} ({metricasEficiencia.factor_aceleracion} real)
@@ -1023,10 +1024,10 @@ const Pipeline = () => {
       </div>
 
       {/* SECCIÓN CONFIGURACIÓN LÉXICA WHISPER (PISTA FONÉTICA / PROMPT CONTEXTUAL EDITABLE) */}
-      <div className="bg-[#111827] border border-cyan-500/30 rounded-3xl lg:rounded-[2.5rem] p-6 sm:p-8 shadow-xl relative overflow-hidden transition-all">
+      <div className="bg-[#141d2f]/85 backdrop-blur-md border border-cyan-500/30 rounded-3xl lg:rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden transition-all">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
           <div className="flex items-center gap-3">
-            <span className="text-2xl p-2.5 bg-cyan-500/10 rounded-2xl text-cyan-400 shrink-0">🎙️</span>
+            <span className="inline-flex items-center justify-center  p-2.5 bg-cyan-500/10 rounded-2xl text-cyan-400 shrink-0"><AppleEmoji emoji="🎙️" className="w-6 h-6" /></span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xs sm:text-sm font-black uppercase tracking-[0.2em] text-cyan-400">
@@ -1052,7 +1053,7 @@ const Pipeline = () => {
 
         {/* CONTENIDO EDITABLE */}
         {mostrarConfigAvanzada ? (
-          <div className="space-y-4 pt-4 border-t border-gray-800/80 animate-in fade-in duration-200">
+          <div className="space-y-4 pt-4 border-t border-white/10 animate-in fade-in duration-200">
             <div>
               <div className="flex justify-between items-center mb-1.5">
                 <label className="text-[10px] font-black uppercase text-gray-400">
@@ -1087,7 +1088,7 @@ const Pipeline = () => {
                     key={tag}
                     onClick={() => agregarTagAlPrompt(tag)}
                     disabled={status.isRunning || guardandoConfig}
-                    className="text-[10px] font-bold bg-[#0B0F19] hover:bg-cyan-500/15 border border-gray-800 hover:border-cyan-500/40 text-gray-300 hover:text-cyan-300 px-3 py-1 rounded-xl transition-all active:scale-95"
+                    className="text-[10px] font-bold bg-[#0B0F19] hover:bg-cyan-500/15 border border-white/10 hover:border-cyan-500/40 text-gray-300 hover:text-cyan-300 px-3 py-1 rounded-xl transition-all active:scale-95"
                   >
                     + {tag}
                   </button>
@@ -1108,7 +1109,7 @@ const Pipeline = () => {
                 <button
                   onClick={resetPromptDefault}
                   disabled={guardandoConfig || status.isRunning}
-                  className="bg-[#0B0F19] hover:bg-gray-800 text-gray-400 hover:text-white font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-800 transition-all uppercase tracking-wider"
+                  className="bg-[#0B0F19] hover:bg-gray-800 text-gray-400 hover:text-white font-bold text-xs px-4 py-2.5 rounded-xl border border-white/10 transition-all uppercase tracking-wider"
                 >
                   Restablecer
                 </button>
@@ -1122,7 +1123,7 @@ const Pipeline = () => {
             </div>
           </div>
         ) : (
-          <div className="bg-[#0B0F19]/60 border border-gray-800/80 rounded-2xl p-3.5 text-xs text-gray-300 font-mono truncate flex items-center justify-between gap-3">
+          <div className="bg-[#0B0F19]/60 border border-white/10 rounded-2xl p-3.5 text-xs text-gray-300 font-mono truncate flex items-center justify-between gap-3">
             <span className="truncate">"{contextPrompt}"</span>
             <span className="text-[10px] text-cyan-400 shrink-0 font-bold bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded-lg">
               Activo en GPU ✓
@@ -1132,7 +1133,7 @@ const Pipeline = () => {
       </div>
 
       {/* PANEL DE PROGRESO DUAL: PROCESO ACTIVO & PIPELINE COMPLETO */}
-      <div className="bg-[#141d2f] border border-white/10 rounded-3xl lg:rounded-[2.5rem] p-6 sm:p-8 shadow-[0_15px_35px_rgba(0,0,0,0.4)] space-y-5">
+      <div className="bg-[#141d2f] border border-white/10 rounded-3xl lg:rounded-3xl p-6 sm:p-8 shadow-[0_15px_35px_rgba(0,0,0,0.4)] space-y-5">
         
         {/* 1. BARRA PRINCIPAL: PROCESO ACTIVO (ETAPA EN CURSO) */}
         <div className="bg-[#0B0F19]/90 border border-emerald-500/30 p-5 sm:p-6 rounded-2xl sm:rounded-3xl shadow-lg relative overflow-hidden">
@@ -1193,10 +1194,10 @@ const Pipeline = () => {
         </div>
 
         {/* 2. BARRA SECUNDARIA: PROGRESO GLOBAL DEL PIPELINE */}
-        <div className="bg-[#0B0F19]/60 border border-gray-800/80 p-4 sm:p-5 rounded-2xl">
+        <div className="bg-[#0B0F19]/60 border border-white/10 p-4 sm:p-5 rounded-2xl">
           <div className="flex justify-between items-center mb-2">
             <div className="flex items-center gap-2">
-              <span className="text-base">🌐</span>
+              <span className="inline-flex items-center justify-center "><AppleEmoji emoji="🌐" className="w-4 h-4" /></span>
               <span className="text-xs font-black uppercase tracking-wider text-gray-300">
                 Avance Global del Pipeline (Total 6 Etapas)
               </span>
@@ -1206,7 +1207,7 @@ const Pipeline = () => {
             </span>
           </div>
 
-          <div className="w-full bg-gray-900 h-2.5 rounded-full overflow-hidden p-0.5 border border-gray-800">
+          <div className="w-full bg-gray-900 h-2.5 rounded-full overflow-hidden p-0.5 border border-white/10">
             <div 
               className="h-full bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-400 rounded-full transition-all duration-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]"
               style={{ width: `${status.progress}%` }}
@@ -1215,28 +1216,28 @@ const Pipeline = () => {
         </div>
 
         {/* MÉTRICAS EN VIVO DEL LOTE */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 mt-6 pt-6 border-t border-gray-800/80">
-          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 mt-6 pt-6 border-t border-white/10">
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-white/10 text-center">
             <div className="text-[9px] font-black uppercase tracking-widest text-gray-400">Gestiones BBDD</div>
             <div className="text-xl font-black text-white mt-1">{status.stats.gestiones || 0}</div>
           </div>
-          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-white/10 text-center">
             <div className="text-[9px] font-black uppercase tracking-widest text-gray-400">Grabaciones SFTP</div>
             <div className="text-xl font-black text-white mt-1">{status.stats.grabaciones || 0}</div>
           </div>
-          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-white/10 text-center">
             <div className="text-[9px] font-black uppercase tracking-widest text-gray-400">Matches MP3</div>
             <div className="text-xl font-black text-white mt-1">{status.stats.matches || 0}</div>
           </div>
-          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-white/10 text-center">
             <div className="text-[9px] font-black uppercase tracking-widest text-blue-400">Transcritas GPU</div>
             <div className="text-xl font-black text-emerald-400 mt-1">{status.stats.transcripciones || 0}</div>
           </div>
-          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-white/10 text-center">
             <div className="text-[9px] font-black uppercase tracking-widest text-purple-400">Auditadas IA</div>
             <div className="text-xl font-black text-white mt-1">{status.stats.analizadas || 0}</div>
           </div>
-          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/80 text-center">
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-white/10 text-center">
             <div className="text-[9px] font-black uppercase tracking-widest text-emerald-400">Calidad Prom.</div>
             <div className="text-xl font-black text-emerald-400 mt-1">{status.stats.calidad_promedio || '0%'}</div>
           </div>
@@ -1258,7 +1259,7 @@ const Pipeline = () => {
       </div>
 
       {/* TERMINAL DE LOGS EN TIEMPO REAL */}
-      <div className="bg-[#111827] border border-gray-800 rounded-3xl lg:rounded-[2.5rem] p-6 sm:p-8 shadow-2xl">
+      <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl lg:rounded-3xl p-6 sm:p-8 shadow-2xl">
         <div className="flex justify-between items-center mb-4">
           <div className="flex items-center gap-2">
             <span className="text-xs font-black uppercase tracking-widest text-gray-300">Terminal de Telemetría en Vivo</span>

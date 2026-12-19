@@ -14,3 +14,7 @@ venv/
 .DS_Store
 *.sql
 !pipeline/*.sql
+
+# Runtime temp files & scratch scripts
+server/temp_audios/
+pipeline/scratch_*.py

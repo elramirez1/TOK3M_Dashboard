@@ -72,10 +72,10 @@ const ExcelFilter = ({ label, options = [], selected = [], onChange, onToggle, o
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className={`w-full px-4 h-11 rounded-xl text-[10px] sm:text-[11px] font-black border transition-all cursor-pointer flex items-center justify-between gap-2 shadow-sm ${
+          className={`w-full px-3.5 h-10 rounded-xl text-[10px] sm:text-[11px] font-bold border transition-all cursor-pointer flex items-center justify-between gap-2 shadow-sm ${
             safeSelected.length > 0 
-            ? 'bg-blue-600 border-blue-400 text-white shadow-blue-500/25 shadow-md' 
-            : 'bg-[#0B0F19] border-gray-700/80 text-gray-300 hover:border-gray-500 hover:text-white'
+            ? 'bg-cyan-600/90 border-cyan-400 text-white shadow-[0_0_16px_rgba(34,211,238,0.22)]' 
+            : 'bg-[#0B0F19] border-white/10 text-gray-300 hover:border-cyan-400/50 hover:text-white'
           }`}
           title={`${label}: ${safeSelected.length > 0 ? safeSelected.join(', ') : 'Todos'}`}
         >
@@ -88,12 +88,12 @@ const ExcelFilter = ({ label, options = [], selected = [], onChange, onToggle, o
 
       {isOpen && (
         <div 
-          className={`absolute top-full z-[100] mt-2 w-72 sm:w-80 bg-[#1F2937] border-2 border-gray-700 rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
+          className={`absolute top-full z-[100] mt-2 w-72 sm:w-80 bg-[#141d2f]/95 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >
           {/* CABECERA CON BOTONES SELECCIONAR / LIMPIAR */}
-          <div className="p-3 border-b border-gray-700/80 flex justify-between items-center bg-[#111827]">
+          <div className="p-3 border-b border-white/10 flex justify-between items-center bg-[#0B0F19]/90">
             <span className="text-[9px] font-black text-gray-400 uppercase px-2 tracking-wider truncate">
               {label} {safeSelected.length > 0 && `(${safeSelected.length}/${safeOptions.length})`}
             </span>
@@ -120,27 +120,27 @@ const ExcelFilter = ({ label, options = [], selected = [], onChange, onToggle, o
           </div>
 
           {/* BARRA DE BÚSQUEDA TIPO EXCEL */}
-          <div className="p-2.5 bg-[#111827] border-b border-gray-700/80">
+          <div className="p-2.5 bg-[#0B0F19]/60 border-b border-white/10">
             <input
               type="text"
               placeholder={`Buscar ${label.toLowerCase()}...`}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-[#0B0F19] border border-gray-700 rounded-xl px-3 py-2 text-[11px] text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full bg-[#0B0F19] border border-white/10 rounded-xl px-3 py-2 text-[11px] text-white placeholder-gray-500 focus:outline-none focus:border-cyan-400 transition-colors"
               autoFocus
             />
           </div>
 
           {/* LISTA DE OPCIONES FILTRADAS */}
-          <div className="max-h-64 overflow-y-auto custom-scrollbar bg-[#1F2937] divide-y divide-gray-800/40">
+          <div className="max-h-64 overflow-y-auto custom-scrollbar bg-[#141d2f] divide-y divide-white/5">
             {filteredOptions.length > 0 ? (
               filteredOptions.map((opt) => {
                 const isChecked = safeSelected.includes(opt);
                 return (
                   <label
                     key={opt}
-                    className={`flex items-center px-4 py-2.5 hover:bg-gray-700/60 transition-colors cursor-pointer group ${
-                      isChecked ? 'bg-blue-600/10' : ''
+                    className={`flex items-center px-4 py-2.5 hover:bg-white/5 transition-colors cursor-pointer group ${
+                      isChecked ? 'bg-cyan-500/10' : ''
                     }`}
                   >
                     <input

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import AppleEmoji from '../components/AppleEmoji';
 
 const Cubo = ({ data }) => {
   const [filaPrincipal, setFilaPrincipal] = useState("ejecutivo");
@@ -88,9 +89,9 @@ const Cubo = ({ data }) => {
   return (
     <div className="space-y-6 pb-10">
       {/* PANEL DE CONTROL RESPONSIVO */}
-      <div className="bg-[#111827] border border-gray-800 rounded-[1.5rem] md:rounded-[2.5rem] p-5 md:p-8 shadow-2xl">
+      <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-5 md:p-8 shadow-2xl">
         <div className="flex flex-col gap-6">
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-gray-800 pb-6 gap-4">
+          <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-white/10 pb-6 gap-4">
             <div className="w-full md:w-auto">
               <span className="text-[9px] font-black text-blue-500 uppercase tracking-[0.3em] block mb-3">Dimensión de Análisis</span>
               <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
@@ -110,7 +111,7 @@ const Cubo = ({ data }) => {
               onClick={exportarExcel} 
               className="w-full md:w-auto bg-emerald-600/10 hover:bg-emerald-600 text-emerald-500 hover:text-white border border-emerald-600/30 px-6 py-3 rounded-xl text-[10px] font-black uppercase transition-all flex items-center justify-center gap-2"
             >
-              <span className="text-sm">📊</span> Exportar Excel
+              <span className="inline-flex items-center justify-center "><AppleEmoji emoji="📊" className="w-4 h-4" /></span> Exportar Excel
             </button>
           </div>
 
@@ -140,25 +141,25 @@ const Cubo = ({ data }) => {
       </div>
 
       {/* TABLA MAESTRA CON STICKY COLUMN */}
-      <div className="bg-[#111827] border border-gray-800 rounded-[1.5rem] md:rounded-[2.5rem] shadow-2xl overflow-hidden">
+      <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl shadow-2xl overflow-hidden">
         <div className="overflow-x-auto overflow-y-auto max-h-[500px] md:max-h-[650px] relative no-scrollbar">
           <table className="w-full text-left border-separate border-spacing-0">
             <thead className="sticky top-0 z-40">
               <tr className="bg-[#0B0F19]">
-                <th className="px-5 md:px-8 py-4 md:py-5 text-[10px] md:text-[11px] font-black text-white uppercase border-b border-gray-800 sticky left-0 bg-[#0B0F19] z-50 border-r border-gray-800 min-w-[120px]">
+                <th className="px-5 md:px-8 py-4 md:py-5 text-[10px] md:text-[11px] font-black text-white uppercase border-b border-white/10 sticky left-0 bg-[#0B0F19] z-50 border-r border-gray-800 min-w-[120px]">
                   {filaPrincipal}
                 </th>
-                <th className="px-4 py-4 md:py-5 text-[9px] md:text-[10px] font-black text-emerald-500 border-b border-gray-800 whitespace-nowrap">
+                <th className="px-4 py-4 md:py-5 text-[9px] md:text-[10px] font-black text-emerald-500 border-b border-white/10 whitespace-nowrap">
                   Σ GESTIONES
                 </th>
                 {metricasActivas.map(m => (
-                  <th key={m} className="px-4 py-4 md:py-5 text-[9px] md:text-[10px] font-black text-blue-400 border-b border-gray-800 uppercase whitespace-nowrap">
+                  <th key={m} className="px-4 py-4 md:py-5 text-[9px] md:text-[10px] font-black text-blue-400 border-b border-white/10 uppercase whitespace-nowrap">
                     Ø {m.replace(/_/g, ' ')}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-800/20">
+            <tbody className="divide-y divide-white/[0.07]">
               {datosAgrupados.map((fila, i) => (
                 <tr key={i} className="hover:bg-white/[0.02] transition-colors group">
                   <td className="px-5 md:px-8 py-3 text-[10px] md:text-[11px] font-bold text-gray-400 uppercase sticky left-0 bg-[#111827] border-r border-gray-800 z-10 group-hover:text-white transition-colors truncate max-w-[150px]">
@@ -178,7 +179,7 @@ const Cubo = ({ data }) => {
           </table>
         </div>
         {/* INDICADOR DE SCROLL PARA MÓVIL */}
-        <div className="md:hidden bg-[#0B0F19] p-2 text-center border-t border-gray-800">
+        <div className="md:hidden bg-[#0B0F19] p-2 text-center border-t border-white/10">
           <p className="text-[8px] font-black text-gray-600 uppercase tracking-[0.2em]">↔ Desliza para ver más métricas</p>
         </div>
       </div>

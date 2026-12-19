@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import AppleEmoji from '../components/AppleEmoji';
 import { 
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, 
   CartesianGrid, Tooltip, ResponsiveContainer, 
@@ -39,7 +40,7 @@ const ModernTooltip = ({ active, payload, label, totalRef }) => {
           <span className="text-[10px] text-gray-500 font-bold uppercase">gestiones</span>
         </div>
         {pct && (
-          <div className="mt-1.5 pt-1.5 border-t border-gray-800/80 flex items-center justify-between text-[10px] font-mono">
+          <div className="mt-1.5 pt-1.5 border-t border-white/10 flex items-center justify-between text-[10px] font-mono">
             <span className="text-gray-400">Participación:</span>
             <span className="text-cyan-400 font-bold">{pct}%</span>
           </div>
@@ -179,19 +180,17 @@ const Resumen = ({ graficos = {} }) => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         
         {/* KPI 1: TOTAL GESTIONES */}
-        <div className="bg-[#111827] border border-cyan-500/20 hover:border-cyan-400/50 transition-all rounded-3xl p-6 shadow-xl relative overflow-hidden group flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-cyan-500/20 hover:border-cyan-400/50 transition-all rounded-3xl p-6 shadow-xl relative overflow-hidden group flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div>
               <span className="text-[9px] font-black uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
-                <span>📊</span> Total Gestiones
+                <AppleEmoji emoji="📊" className="w-4 h-4" /> Total Gestiones
               </span>
               <div className="text-3xl sm:text-4xl font-mono font-black text-white mt-2 tracking-tight">
                 {totalFiltrado.toLocaleString()}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-cyan-500/10 rounded-2xl shrink-0 group-hover:scale-110 transition-transform">
-              📈
-            </span>
+            <span className="inline-flex items-center justify-center  p-2.5 bg-cyan-500/10 rounded-2xl shrink-0 group-hover:scale-110 transition-transform"><AppleEmoji emoji="📈" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 font-bold flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
@@ -200,19 +199,17 @@ const Resumen = ({ graficos = {} }) => {
         </div>
 
         {/* KPI 2: PROMEDIO DIARIO */}
-        <div className="bg-[#111827] border border-emerald-500/20 hover:border-emerald-400/50 transition-all rounded-3xl p-6 shadow-xl relative overflow-hidden group flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-emerald-500/20 hover:border-emerald-400/50 transition-all rounded-3xl p-6 shadow-xl relative overflow-hidden group flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div>
               <span className="text-[9px] font-black uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-                <span>⚡</span> Ritmo Diario Promedio
+                <AppleEmoji emoji="⚡" className="w-4 h-4" /> Ritmo Diario Promedio
               </span>
               <div className="text-3xl sm:text-4xl font-mono font-black text-emerald-400 mt-2 tracking-tight">
                 {kpis.promedio_diario.toLocaleString()}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-emerald-500/10 rounded-2xl shrink-0 group-hover:scale-110 transition-transform">
-              🚀
-            </span>
+            <span className="inline-flex items-center justify-center  p-2.5 bg-emerald-500/10 rounded-2xl shrink-0 group-hover:scale-110 transition-transform"><AppleEmoji emoji="🚀" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-emerald-400/80 mt-3 font-bold">
             Gestiones operadas por jornada activa
@@ -220,19 +217,17 @@ const Resumen = ({ graficos = {} }) => {
         </div>
 
         {/* KPI 3: DÍA PICO */}
-        <div className="bg-[#111827] border border-amber-500/20 hover:border-amber-400/50 transition-all rounded-3xl p-6 shadow-xl relative overflow-hidden group flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-amber-500/20 hover:border-amber-400/50 transition-all rounded-3xl p-6 shadow-xl relative overflow-hidden group flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div>
               <span className="text-[9px] font-black uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                <span>🏆</span> Jornada Récord (Pico)
+                <AppleEmoji emoji="🏆" className="w-4 h-4" /> Jornada Récord (Pico)
               </span>
               <div className="text-2xl sm:text-3xl font-mono font-black text-amber-300 mt-2 tracking-tight">
                 {kpis.dia_pico.cantidad.toLocaleString()}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-amber-500/10 rounded-2xl shrink-0 group-hover:scale-110 transition-transform">
-              🔥
-            </span>
+            <span className="inline-flex items-center justify-center  p-2.5 bg-amber-500/10 rounded-2xl shrink-0 group-hover:scale-110 transition-transform"><AppleEmoji emoji="🔥" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 font-bold truncate">
             Alcanzado el <strong className="text-white">{kpis.dia_pico.fecha}</strong>
@@ -240,19 +235,17 @@ const Resumen = ({ graficos = {} }) => {
         </div>
 
         {/* KPI 4: CONTACTABILIDAD EFECTIVA */}
-        <div className="bg-[#111827] border border-purple-500/20 hover:border-purple-400/50 transition-all rounded-3xl p-6 shadow-xl relative overflow-hidden group flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-purple-500/20 hover:border-purple-400/50 transition-all rounded-3xl p-6 shadow-xl relative overflow-hidden group flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div>
               <span className="text-[9px] font-black uppercase tracking-wider text-purple-400 flex items-center gap-1.5">
-                <span>🎯</span> Contactabilidad Efectiva
+                <AppleEmoji emoji="🎯" className="w-4 h-4" /> Contactabilidad Efectiva
               </span>
               <div className="text-3xl sm:text-4xl font-mono font-black text-purple-300 mt-2 tracking-tight">
                 {kpis.tasa_contactabilidad}
               </div>
             </div>
-            <span className="text-2xl p-2.5 bg-purple-500/10 rounded-2xl shrink-0 group-hover:scale-110 transition-transform">
-              📞
-            </span>
+            <span className="inline-flex items-center justify-center  p-2.5 bg-purple-500/10 rounded-2xl shrink-0 group-hover:scale-110 transition-transform"><AppleEmoji emoji="📞" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 font-bold">
             Contactos Directos (CD) e Indirectos (CI)
@@ -262,7 +255,7 @@ const Resumen = ({ graficos = {} }) => {
       </div>
 
       {/* 2. GRÁFICO PRINCIPAL: EVOLUCIÓN TEMPORAL Y CARGA DIARIA */}
-      <div className="bg-[#111827] p-6 md:p-8 rounded-[2rem] border border-gray-800 shadow-2xl relative overflow-hidden">
+      <div className="bg-[#141d2f]/85 backdrop-blur-md p-6 md:p-8 rounded-3xl border border-white/10 shadow-2xl relative overflow-hidden">
         
         {/* Glow de fondo */}
         <div className="absolute top-0 right-0 w-96 h-96 bg-cyan-500/5 rounded-full blur-3xl pointer-events-none"></div>
@@ -278,7 +271,7 @@ const Resumen = ({ graficos = {} }) => {
             </h3>
           </div>
 
-          <div className="bg-[#0B0F19] px-4 py-2.5 rounded-2xl border border-gray-800/80 flex items-center gap-3">
+          <div className="bg-[#0B0F19] px-4 py-2.5 rounded-2xl border border-white/10 flex items-center gap-3">
             <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(6,182,212,0.8)]"></span>
             <div className="text-right">
               <span className="text-[9px] font-bold text-gray-500 uppercase block">Gestiones Totales</span>
@@ -353,7 +346,7 @@ const Resumen = ({ graficos = {} }) => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-8">
         
         {/* RANKING DE EJECUTIVOS CON PODIO */}
-        <div className="bg-[#111827] p-6 md:p-8 rounded-[2rem] border border-gray-800 shadow-xl flex flex-col h-[650px] md:h-[750px] relative overflow-hidden">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md p-6 md:p-8 rounded-3xl border border-white/10 shadow-xl flex flex-col h-[650px] md:h-[750px] relative overflow-hidden">
           
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6">
             <div>
@@ -364,7 +357,7 @@ const Resumen = ({ graficos = {} }) => {
             </div>
 
             {/* Controles de Vista */}
-            <div className="flex gap-1 bg-[#0B0F19] p-1 rounded-xl border border-gray-800 text-[10px] font-bold">
+            <div className="flex gap-1 bg-[#0B0F19] p-1 rounded-xl border border-white/10 text-[10px] font-bold">
               {[10, 20, 0].map((lim) => (
                 <button
                   key={lim}
@@ -383,7 +376,7 @@ const Resumen = ({ graficos = {} }) => {
 
           {/* Mini-Podio de los Top 3 */}
           {top3.length >= 3 && (
-            <div className="grid grid-cols-3 gap-2 mb-4 p-3 bg-[#0B0F19]/80 rounded-2xl border border-gray-800/80">
+            <div className="grid grid-cols-3 gap-2 mb-4 p-3 bg-[#0B0F19]/80 rounded-2xl border border-white/10">
               {top3.map((eje, idx) => {
                 const medallas = ['🥇', '🥈', '🥉'];
                 const colores = ['text-amber-400 border-amber-500/30', 'text-slate-300 border-slate-400/30', 'text-amber-600 border-amber-700/30'];
@@ -438,7 +431,7 @@ const Resumen = ({ graficos = {} }) => {
         <div className="flex flex-col gap-6 md:gap-8">
           
           {/* DISTRIBUCIÓN DE CONTACTABILIDAD (MODERN DONUT) */}
-          <div className="bg-[#111827] p-6 md:p-8 rounded-[2rem] border border-gray-800 shadow-xl flex flex-col relative overflow-hidden flex-1 min-h-[350px]">
+          <div className="bg-[#141d2f]/85 backdrop-blur-md p-6 md:p-8 rounded-3xl border border-white/10 shadow-xl flex flex-col relative overflow-hidden flex-1 min-h-[350px]">
             <div className="flex justify-between items-center mb-4">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-widest text-cyan-400">Embudo de Contacto</span>
@@ -493,7 +486,7 @@ const Resumen = ({ graficos = {} }) => {
                   const color = DONUT_COLORS[c.codigo] || PALETTE[i % PALETTE.length];
                   const pct = totalFiltrado > 0 ? ((c.cantidad / totalFiltrado) * 100).toFixed(1) : '0';
                   return (
-                    <div key={i} className="p-2.5 bg-[#0B0F19] rounded-xl border border-gray-800/80 flex items-center justify-between">
+                    <div key={i} className="p-2.5 bg-[#0B0F19] rounded-xl border border-white/10 flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }}></span>
                         <div>
@@ -513,7 +506,7 @@ const Resumen = ({ graficos = {} }) => {
           </div>
 
           {/* DISTRIBUCIÓN POR EMPRESA / CARTERA */}
-          <div className="bg-[#111827] p-6 md:p-8 rounded-[2rem] border border-gray-800 shadow-xl flex flex-col flex-1 min-h-[320px]">
+          <div className="bg-[#141d2f]/85 backdrop-blur-md p-6 md:p-8 rounded-3xl border border-white/10 shadow-xl flex flex-col flex-1 min-h-[320px]">
             <div className="flex justify-between items-center mb-4">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-widest text-purple-400">Participación de Cartera</span>

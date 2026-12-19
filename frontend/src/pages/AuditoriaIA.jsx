@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import AppleEmoji from '../components/AppleEmoji';
 import axios from 'axios';
 import {
   ResponsiveContainer,
@@ -204,7 +205,7 @@ ${detalleFicha.justificacion_ia}
       <div className="flex flex-col items-center text-center space-y-4 pt-2">
         <div className="flex flex-col sm:flex-row items-center gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-3xl text-purple-400 animate-pulse">🧠</span>
+            <span className="inline-flex items-center justify-center  text-purple-400 animate-pulse"><AppleEmoji emoji="🧠" className="w-8 h-8" /></span>
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black uppercase tracking-wider text-purple-400 drop-shadow-[0_0_20px_rgba(168,85,247,0.3)]">
               AUDITORÍA SEMÁNTICA IA & COACHING
             </h1>
@@ -239,7 +240,7 @@ ${detalleFicha.justificacion_ia}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         
         {/* KPI 1: TOTAL LLAMADAS AUDITADAS */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div>
               <span className="text-[10px] font-black uppercase tracking-wider text-purple-400 block">Llamadas Auditadas por IA</span>
@@ -247,7 +248,7 @@ ${detalleFicha.justificacion_ia}
                 {totalAuditadas.toLocaleString()}
               </div>
             </div>
-            <span className="text-2xl p-3 bg-purple-500/10 rounded-2xl shrink-0">🎙️</span>
+            <span className="inline-flex items-center justify-center  p-3 bg-purple-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="🎙️" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 flex items-center gap-1.5 font-bold">
             <span className="w-2 h-2 rounded-full bg-purple-400"></span>
@@ -256,7 +257,7 @@ ${detalleFicha.justificacion_ia}
         </div>
 
         {/* KPI 2: TASA COMPROMISOS FIRMES */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div>
               <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400 block">Tasa de Compromisos Firmes</span>
@@ -264,7 +265,7 @@ ${detalleFicha.justificacion_ia}
                 {kpis.tasa_compromisos_firmes || 0}%
               </div>
             </div>
-            <span className="text-2xl p-3 bg-emerald-500/10 rounded-2xl shrink-0">🤝</span>
+            <span className="inline-flex items-center justify-center  p-3 bg-emerald-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="🤝" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 font-bold">
             <span className="text-white font-black">{kpis.compromisos_firmes || 0}</span> compromisos con fecha y monto pactado
@@ -272,7 +273,7 @@ ${detalleFicha.justificacion_ia}
         </div>
 
         {/* KPI 3: CALIDAD OBJETIVA PROMEDIO */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div>
               <span className="text-[10px] font-black uppercase tracking-wider text-cyan-400 block">Nota Promedio Calidad IA</span>
@@ -280,7 +281,7 @@ ${detalleFicha.justificacion_ia}
                 {kpis.calidad_promedio_ia || 0}%
               </div>
             </div>
-            <span className="text-2xl p-3 bg-cyan-500/10 rounded-2xl shrink-0">⚖️</span>
+            <span className="inline-flex items-center justify-center  p-3 bg-cyan-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="⚖️" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 font-bold">
             Pauta estructurada de 7 ítems normativos
@@ -288,7 +289,7 @@ ${detalleFicha.justificacion_ia}
         </div>
 
         {/* KPI 4: COMPLIANCE Y RIESGOS */}
-        <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div>
               <span className="text-[10px] font-black uppercase tracking-wider text-red-400 block">Alertas de Compliance / Ley</span>
@@ -296,7 +297,7 @@ ${detalleFicha.justificacion_ia}
                 {kpis.alertas_compliance || 0}
               </div>
             </div>
-            <span className="text-2xl p-3 bg-red-500/10 rounded-2xl shrink-0">🚨</span>
+            <span className="inline-flex items-center justify-center  p-3 bg-red-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="🚨" className="w-6 h-6" /></span>
           </div>
           <div className="text-[10px] text-gray-400 mt-3 font-bold">
             <span className="text-red-400 font-bold">{kpis.tasa_alertas || 0}%</span> de llamadas con riesgo legal detectado
@@ -306,7 +307,7 @@ ${detalleFicha.justificacion_ia}
 
       {/* CASO VACÍO: SI NO HAY AUDITORÍAS EN ESTE PERÍODO */}
       {totalAuditadas === 0 && !cargando && (
-        <div className="bg-[#111827] border border-dashed border-purple-500/40 rounded-3xl p-10 text-center space-y-4 shadow-xl">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-dashed border-purple-500/40 rounded-3xl p-10 text-center space-y-4 shadow-xl">
           <div className="w-16 h-16 rounded-3xl bg-purple-500/10 border border-purple-500/30 text-purple-300 text-3xl flex items-center justify-center mx-auto">
             🧠
           </div>
@@ -332,11 +333,11 @@ ${detalleFicha.justificacion_ia}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           
           {/* GRÁFICO 1: DISTRIBUCIÓN DE ACUERDOS DE PAGO */}
-          <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl flex flex-col justify-between">
+          <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-xs font-black uppercase tracking-[0.2em] text-purple-400 flex items-center gap-2">
-                  <span>🤝</span> Desenlace de la Negociación
+                  <AppleEmoji emoji="🤝" className="w-4 h-4" /> Desenlace de la Negociación
                 </h2>
                 <span className="text-[10px] text-gray-500 font-bold">{totalAuditadas} auditadas</span>
               </div>
@@ -377,7 +378,7 @@ ${detalleFicha.justificacion_ia}
             </div>
 
             {/* LEYENDA PERSONALIZADA */}
-            <div className="grid grid-cols-2 gap-2 pt-4 border-t border-gray-800/80">
+            <div className="grid grid-cols-2 gap-2 pt-4 border-t border-white/10">
               {dataDonutAcuerdos.map((item, idx) => (
                 <div key={idx} className="flex items-center justify-between text-[10px] font-bold p-1.5 rounded-lg bg-[#0B0F19]/60">
                   <div className="flex items-center gap-1.5 truncate pr-1">
@@ -391,11 +392,11 @@ ${detalleFicha.justificacion_ia}
           </div>
 
           {/* GRÁFICO 2: TOP MOTIVOS DE NO PAGO TOK3M */}
-          <div className="lg:col-span-2 bg-[#111827] border border-gray-800 rounded-3xl p-6 shadow-xl flex flex-col justify-between">
+          <div className="lg:col-span-2 bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-xs font-black uppercase tracking-[0.2em] text-purple-400 flex items-center gap-2">
-                  <span>🎯</span> Motivos de No Pago (Taxonomía Oficial TOK3M)
+                  <AppleEmoji emoji="🎯" className="w-4 h-4" /> Motivos de No Pago (Taxonomía Oficial TOK3M)
                 </h2>
                 <span className="text-[10px] bg-purple-500/10 text-purple-300 px-2 py-0.5 rounded-md font-bold">
                   Clasificación Contextual
@@ -430,7 +431,7 @@ ${detalleFicha.justificacion_ia}
                 </ResponsiveContainer>
               </div>
             </div>
-            <div className="text-[10px] text-gray-500 pt-3 border-t border-gray-800/80 flex items-center justify-between">
+            <div className="text-[10px] text-gray-500 pt-3 border-t border-white/10 flex items-center justify-between">
               <span>Taxonomía evaluada por comprensión semántica profunda de la justificación del cliente</span>
               <span className="text-purple-400 font-bold">TOK3M Speech Analytics</span>
             </div>
@@ -439,13 +440,13 @@ ${detalleFicha.justificacion_ia}
       )}
 
       {/* SECCIÓN EXPLORADOR: TABLA DE LLAMADAS & FILTROS RÁPIDOS */}
-      <div className="bg-[#111827] border border-gray-800 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
+      <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
         
         {/* HEADER DE SECCIÓN Y CONTROLES */}
-        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-gray-800/80 pb-6">
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-white/10 pb-6">
           <div>
             <h2 className="text-xs font-black uppercase tracking-[0.2em] text-purple-400 flex items-center gap-2">
-              <span>📋</span> Expedientes de Auditoría IA & Fichas de Coaching
+              <AppleEmoji emoji="📋" className="w-4 h-4" /> Expedientes de Auditoría IA & Fichas de Coaching
             </h2>
             <div className="text-[10px] text-gray-500 font-bold mt-1">
               Haz clic en cualquier caso para ver la justificación pedagógica, citas textuales y checklist detallado
@@ -462,7 +463,7 @@ ${detalleFicha.justificacion_ia}
                 onChange={e => setSearchTerm(e.target.value)}
                 className="w-full bg-[#0B0F19] h-10 px-3 pl-8 border border-gray-700 rounded-xl text-xs font-bold text-white outline-none focus:border-purple-500 transition-colors"
               />
-              <span className="absolute left-2.5 top-2.5 text-gray-500 text-xs">🔍</span>
+              <span className="inline-flex items-center justify-center absolute left-2.5 top-2.5 text-gray-500 "><AppleEmoji emoji="🔍" className="w-4 h-4" /></span>
               {searchTerm && (
                 <button
                   type="button"
@@ -491,7 +492,7 @@ ${detalleFicha.justificacion_ia}
             className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
               filtroRapido === 'todos' 
                 ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30' 
-                : 'bg-[#0B0F19] text-gray-400 border border-gray-800 hover:border-gray-700'
+                : 'bg-[#0B0F19] text-gray-400 border border-white/10 hover:border-gray-700'
             }`}
           >
             Todos ({pagination.total})
@@ -505,7 +506,7 @@ ${detalleFicha.justificacion_ia}
                 : 'bg-[#0B0F19] text-emerald-400 border border-emerald-900/50 hover:border-emerald-700'
             }`}
           >
-            <span>🟢</span> Compromiso Firme
+            <AppleEmoji emoji="🟢" className="w-4 h-4" /> Compromiso Firme
           </button>
 
           <button
@@ -516,7 +517,7 @@ ${detalleFicha.justificacion_ia}
                 : 'bg-[#0B0F19] text-red-400 border border-red-900/50 hover:border-red-700'
             }`}
           >
-            <span>🚨</span> Alertas Compliance
+            <AppleEmoji emoji="🚨" className="w-4 h-4" /> Alertas Compliance
           </button>
 
           <button
@@ -527,7 +528,7 @@ ${detalleFicha.justificacion_ia}
                 : 'bg-[#0B0F19] text-amber-400 border border-amber-900/50 hover:border-amber-700'
             }`}
           >
-            <span>⚠️</span> Calidad &lt; 70%
+            <AppleEmoji emoji="⚠️" className="w-4 h-4" /> Calidad &lt; 70%
           </button>
 
           <button
@@ -538,14 +539,14 @@ ${detalleFicha.justificacion_ia}
                 : 'bg-[#0B0F19] text-blue-400 border border-blue-900/50 hover:border-blue-700'
             }`}
           >
-            <span>💼</span> Cesantes
+            <AppleEmoji emoji="💼" className="w-4 h-4" /> Cesantes
           </button>
         </div>
 
         {/* TABLA PRINCIPAL DE LLAMADAS */}
-        <div className="overflow-x-auto rounded-2xl border border-gray-800">
+        <div className="overflow-x-auto rounded-2xl border border-white/10">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#0B0F19] text-[10px] font-black uppercase tracking-wider text-gray-400 border-b border-gray-800">
+            <thead className="bg-[#0B0F19] text-[10px] font-black uppercase tracking-wider text-gray-400 border-b border-white/10">
               <tr>
                 <th className="py-3 px-4">Fecha / Teléfono</th>
                 <th className="py-3 px-4">Ejecutivo & Cartera</th>
@@ -557,7 +558,7 @@ ${detalleFicha.justificacion_ia}
                 <th className="py-3 px-4 text-center">Acción</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-800/60 font-medium">
+            <tbody className="divide-y divide-white/[0.07] font-medium">
               {cargando ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-gray-500">
@@ -650,7 +651,7 @@ ${detalleFicha.justificacion_ia}
                       <td className="py-3 px-4 text-center">
                         {tieneAlerta ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-red-500/20 text-red-400 border border-red-500/40">
-                            <span>🚨</span> {c.tipo_riesgo || 'Riesgo'}
+                            <AppleEmoji emoji="🚨" className="w-4 h-4" /> {c.tipo_riesgo || 'Riesgo'}
                           </span>
                         ) : (
                           <span className="text-[10px] text-gray-500 font-bold">
@@ -686,14 +687,14 @@ ${detalleFicha.justificacion_ia}
               <button
                 disabled={pagination.page <= 1}
                 onClick={() => fetchData(pagination.page - 1)}
-                className="px-4 py-1.5 rounded-xl bg-[#0B0F19] hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed border border-gray-800 text-white uppercase text-[10px] tracking-wider transition-all"
+                className="px-4 py-1.5 rounded-xl bg-[#0B0F19] hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed border border-white/10 text-white uppercase text-[10px] tracking-wider transition-all"
               >
                 ◀ Anterior
               </button>
               <button
                 disabled={pagination.page >= pagination.totalPages}
                 onClick={() => fetchData(pagination.page + 1)}
-                className="px-4 py-1.5 rounded-xl bg-[#0B0F19] hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed border border-gray-800 text-white uppercase text-[10px] tracking-wider transition-all"
+                className="px-4 py-1.5 rounded-xl bg-[#0B0F19] hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed border border-white/10 text-white uppercase text-[10px] tracking-wider transition-all"
               >
                 Siguiente ▶
               </button>
@@ -707,12 +708,12 @@ ${detalleFicha.justificacion_ia}
       {/* ========================================================================= */}
       {modalRowId && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-[#111827] border border-purple-500/40 rounded-3xl w-full max-w-4xl max-h-[92vh] overflow-y-auto shadow-2xl relative flex flex-col">
+          <div className="bg-[#141d2f]/85 backdrop-blur-md border border-purple-500/40 rounded-3xl w-full max-w-4xl max-h-[92vh] overflow-y-auto shadow-2xl relative flex flex-col">
             
             {/* MODAL HEADER */}
-            <div className="sticky top-0 bg-[#111827]/95 backdrop-blur-md px-6 py-5 border-b border-gray-800 flex justify-between items-center z-10">
+            <div className="sticky top-0 bg-[#141d2f]/90 backdrop-blur-md backdrop-blur-md px-6 py-5 border-b border-white/10 flex justify-between items-center z-10">
               <div className="flex items-center gap-3">
-                <span className="text-2xl p-2.5 bg-purple-500/10 rounded-2xl text-purple-400">🧠</span>
+                <span className="inline-flex items-center justify-center  p-2.5 bg-purple-500/10 rounded-2xl text-purple-400"><AppleEmoji emoji="🧠" className="w-6 h-6" /></span>
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-black uppercase tracking-wider text-purple-400">
@@ -758,7 +759,7 @@ ${detalleFicha.justificacion_ia}
               <div className="p-6 sm:p-8 space-y-6">
                 
                 {/* 1. METADATOS BÁSICOS */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#0B0F19] p-4 rounded-2xl border border-gray-800 text-xs font-mono">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#0B0F19] p-4 rounded-2xl border border-white/10 text-xs font-mono">
                   <div>
                     <span className="text-[9px] font-black uppercase text-gray-500 block">Teléfono</span>
                     <span className="text-white font-bold">{detalleFicha.telefono}</span>
@@ -794,9 +795,9 @@ ${detalleFicha.justificacion_ia}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   
                   {/* BLOQUE NEGOCIACIÓN */}
-                  <div className="bg-[#0B0F19] p-5 rounded-2xl border border-gray-800 space-y-3">
+                  <div className="bg-[#0B0F19] p-5 rounded-2xl border border-white/10 space-y-3">
                     <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-                      <span>🤝</span> Estado de la Negociación
+                      <AppleEmoji emoji="🤝" className="w-4 h-4" /> Estado de la Negociación
                     </div>
                     <div className="flex items-center gap-2">
                       <span 
@@ -812,15 +813,15 @@ ${detalleFicha.justificacion_ia}
                     </div>
 
                     <div className="space-y-1.5 text-xs font-mono pt-1">
-                      <div className="flex justify-between py-1 border-b border-gray-800/60">
+                      <div className="flex justify-between py-1 border-b border-white/10">
                         <span className="text-gray-500">Fecha Compromiso:</span>
                         <span className="text-white font-bold">{detalleFicha.fecha_compromiso || 'No aplica'}</span>
                       </div>
-                      <div className="flex justify-between py-1 border-b border-gray-800/60">
+                      <div className="flex justify-between py-1 border-b border-white/10">
                         <span className="text-gray-500">Monto Acordado:</span>
                         <span className="text-white font-bold">{detalleFicha.monto_comprometido || 'No aplica'}</span>
                       </div>
-                      <div className="flex justify-between py-1 border-b border-gray-800/60">
+                      <div className="flex justify-between py-1 border-b border-white/10">
                         <span className="text-gray-500">Canal de Pago:</span>
                         <span className="text-white font-bold">{detalleFicha.canal_pago || 'No especificado'}</span>
                       </div>
@@ -832,9 +833,9 @@ ${detalleFicha.justificacion_ia}
                   </div>
 
                   {/* BLOQUE MOTIVO DE NO PAGO */}
-                  <div className="bg-[#0B0F19] p-5 rounded-2xl border border-gray-800 space-y-3">
+                  <div className="bg-[#0B0F19] p-5 rounded-2xl border border-white/10 space-y-3">
                     <div className="text-[10px] font-black uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                      <span>🎯</span> Motivo de No Pago (Taxonomía TOK3M)
+                      <AppleEmoji emoji="🎯" className="w-4 h-4" /> Motivo de No Pago (Taxonomía TOK3M)
                     </div>
                     <div>
                       <span className="px-3 py-1 rounded-xl text-xs font-black uppercase bg-amber-500/15 text-amber-300 border border-amber-500/30">
@@ -858,7 +859,7 @@ ${detalleFicha.justificacion_ia}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-black uppercase tracking-wider text-cyan-400 flex items-center gap-2">
-                      <span>⚖️</span> Pauta de Calidad Objetiva (Checklist 7 Ítems con Citas)
+                      <AppleEmoji emoji="⚖️" className="w-4 h-4" /> Pauta de Calidad Objetiva (Checklist 7 Ítems con Citas)
                     </h3>
                     <div className="text-xs font-mono font-black text-white bg-cyan-500/10 border border-cyan-500/30 px-3 py-1 rounded-xl">
                       Nota Final: {detalleFicha.nota_calidad_ia}% ({detalleFicha.puntos_obtenidos}/{detalleFicha.puntos_maximos} pts)
@@ -921,7 +922,7 @@ ${detalleFicha.justificacion_ia}
                 }`}>
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[10px] font-black uppercase tracking-wider text-red-400 flex items-center gap-1.5">
-                      <span>⚖️</span> Compliance Legal & Ley de Cobranzas Extrajudiciales
+                      <AppleEmoji emoji="⚖️" className="w-4 h-4" /> Compliance Legal & Ley de Cobranzas Extrajudiciales
                     </span>
                     <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-md border ${
                       detalleFicha.infraccion_ley === 1 
@@ -947,7 +948,7 @@ ${detalleFicha.justificacion_ia}
                 {/* 6. JUSTIFICACIÓN IA & PLAN DE COACHING PEDAGÓGICO */}
                 <div className="bg-purple-950/20 border border-purple-500/30 p-5 rounded-2xl space-y-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-xl">💡</span>
+                    <span className="inline-flex items-center justify-center "><AppleEmoji emoji="💡" className="w-5 h-5" /></span>
                     <h4 className="text-xs font-black uppercase tracking-wider text-purple-400">
                       Plan de Coaching Pedagógico & Feedback para el Supervisor
                     </h4>
@@ -958,7 +959,7 @@ ${detalleFicha.justificacion_ia}
                 </div>
 
                 {/* 7. TRANSCRIPCIÓN COMPLETA (ACORDEÓN) */}
-                <div className="border border-gray-800 rounded-2xl overflow-hidden">
+                <div className="border border-white/10 rounded-2xl overflow-hidden">
                   <button
                     onClick={() => setMostrarTranscripcion(!mostrarTranscripcion)}
                     className="w-full bg-[#0B0F19] hover:bg-gray-800/80 p-4 flex justify-between items-center text-xs font-black uppercase tracking-wider text-gray-300 transition-colors"
@@ -967,7 +968,7 @@ ${detalleFicha.justificacion_ia}
                     <span>{mostrarTranscripcion ? '▲ Ocultar' : '▼ Ver Texto Completo'}</span>
                   </button>
                   {mostrarTranscripcion && (
-                    <div className="p-5 bg-gray-950/80 text-xs text-gray-300 font-mono leading-relaxed max-h-72 overflow-y-auto whitespace-pre-wrap border-t border-gray-800">
+                    <div className="p-5 bg-gray-950/80 text-xs text-gray-300 font-mono leading-relaxed max-h-72 overflow-y-auto whitespace-pre-wrap border-t border-white/10">
                       {detalleFicha.texto_transcripcion || 'Transcripción no disponible en base de datos.'}
                     </div>
                   )}
@@ -977,7 +978,7 @@ ${detalleFicha.justificacion_ia}
             )}
 
             {/* MODAL FOOTER */}
-            <div className="sticky bottom-0 bg-[#111827]/95 backdrop-blur-md px-6 py-4 border-t border-gray-800 flex justify-end items-center gap-3">
+            <div className="sticky bottom-0 bg-[#141d2f]/90 backdrop-blur-md backdrop-blur-md px-6 py-4 border-t border-white/10 flex justify-end items-center gap-3">
               <button
                 onClick={copiarFeedback}
                 className="bg-purple-600 hover:bg-purple-500 text-white font-black px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider transition-all shadow-lg shadow-purple-600/30"

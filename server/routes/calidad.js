@@ -1,4 +1,5 @@
 const express = require('express');
+const fs = require('fs');
 const router = express.Router();
 
 const getFilters = (req) => {
@@ -16,23 +17,243 @@ const getFilters = (req) => {
     return f.length > 0 ? ' WHERE ' + f.join(' AND ') : '';
 };
 
-const CAL_COLS = ["SALUDO", "TITULAR", "FAMILIAR", "PRESENTACION", "CORDIALIDAD", "RECADO", "EMPEX", "ENCARGO", "GRABADO", "INFORMACION", "MOTIVO", "OFERTA", "CANALES", "COPA", "DUDAS", "CIERRE"];
+// Orden lógico secuencial por las 4 Fases del protocolo QA
+const CAL_COLS = [
+    "SALUDO", "PRESENTACION", "EMPEX", "GRABADO",
+    "TITULAR", "FAMILIAR", "CORDIALIDAD", "RECADO", "ENCARGO",
+    "INFORMACION", "MOTIVO", "OFERTA", "CANALES",
+    "COPA", "DUDAS", "CIERRE"
+];
+const CAL_COL_SET = new Set(CAL_COLS);
+
+// Reglas exactas del pipeline (runner.py): qué variables aplica medir por tipo de contacto
+const CONTACT_RULES = {
+    SALUDO: ['CI', 'CD', 'CP'],
+    TITULAR: ['CI', 'CD', 'CP'],
+    PRESENTACION: ['CI', 'CD', 'CP'],
+    CORDIALIDAD: ['CI', 'CD', 'CP'],
+    EMPEX: ['CI', 'CD', 'CP'],
+    ENCARGO: ['CI', 'CD', 'CP'],
+    CIERRE: ['CI', 'CD', 'CP'],
+    FAMILIAR: ['CI'],
+    RECADO: ['CI'],
+    GRABADO: ['CD', 'CP'],
+    INFORMACION: ['CD', 'CP'],
+    MOTIVO: ['CD', 'CP'],
+    OFERTA: ['CD', 'CP'],
+    CANALES: ['CD', 'CP'],
+    COPA: ['CP'],
+    DUDAS: ['CP']
+};
+
+const escSql = (val) => String(val || '').replace(/'/g, "''");
+
+let rulesTableInitialized = false;
+async function ensureRulesTable(pool) {
+    if (rulesTableInitialized) return;
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS qa_reglas_cartera (
+            empresa TEXT PRIMARY KEY,
+            variables_excluidas TEXT NOT NULL,
+            updated_at TEXT
+        )
+    `);
+    rulesTableInitialized = true;
+}
+
+async function loadRulesMap(pool) {
+    await ensureRulesTable(pool);
+    const r = await pool.query('SELECT empresa, variables_excluidas FROM qa_reglas_cartera ORDER BY empresa');
+    const rulesObj = {};
+    const rulesMap = new Map();
+    for (const row of r.rows || []) {
+        if (!row.empresa) continue;
+        let parsed = [];
+        try {
+            const raw = typeof row.variables_excluidas === 'string'
+                ? JSON.parse(row.variables_excluidas)
+                : row.variables_excluidas;
+            if (Array.isArray(raw)) {
+                parsed = [...new Set(raw.filter(v => CAL_COL_SET.has(v)))];
+            }
+        } catch {
+            parsed = [];
+        }
+        if (parsed.length > 0) {
+            rulesObj[row.empresa] = parsed;
+            rulesMap.set(row.empresa, new Set(parsed));
+        }
+    }
+    return { rulesObj, rulesMap };
+}
+
+function parseAdHocExclusions(req) {
+    const raw = req.query.excluir;
+    if (!raw || raw === 'null' || raw === '') return new Set();
+    return new Set(
+        String(raw)
+            .split(',')
+            .map(s => s.trim().toUpperCase())
+            .filter(v => CAL_COL_SET.has(v))
+    );
+}
+
+function parseEmpresasParam(req) {
+    const raw = req.query.empresas;
+    if (!raw || raw === 'null' || raw === '') return [];
+    return String(raw).split(',').map(s => s.trim()).filter(Boolean);
+}
+
+function buildSqlExpressions(adHocSet, rulesMap, selectedEmpresas = []) {
+    const condByCol = {};
+    for (const col of CAL_COLS) {
+        if (adHocSet.has(col)) {
+            condByCol[col] = null;
+            continue;
+        }
+        const allowed = (CONTACT_RULES[col] || ['CI', 'CD', 'CP']).map(c => `'${c}'`).join(',');
+        const excludedEmps = [...rulesMap.entries()]
+            .filter(([, vars]) => vars.has(col))
+            .map(([emp]) => `'${escSql(emp)}'`);
+        condByCol[col] = excludedEmps.length > 0
+            ? `codigo_contacto IN (${allowed}) AND COALESCE(empresa, '') NOT IN (${excludedEmps.join(',')})`
+            : `codigo_contacto IN (${allowed})`;
+    }
+
+    const varSelects = CAL_COLS.map((col) => {
+        const cond = condByCol[col];
+        if (!cond) return `NULL as "${col}"`;
+        return `(SUM(CASE WHEN ${cond} THEN COALESCE("${col}", 0) * total_gestiones ELSE NULL END) * 1.0 / NULLIF(SUM(CASE WHEN ${cond} THEN total_gestiones ELSE 0 END), 0)) as "${col}"`;
+    }).join(',');
+
+    const relevantRulesExist = selectedEmpresas.length > 0
+        ? selectedEmpresas.some(emp => rulesMap.has(emp))
+        : rulesMap.size > 0;
+
+    const hasExclusions = adHocSet.size > 0 || relevantRulesExist;
+
+    let finalSelect;
+    if (!hasExclusions) {
+        finalSelect = `(SUM(CASE WHEN "FINAL" IS NOT NULL THEN "FINAL" * total_gestiones ELSE NULL END) * 1.0 / NULLIF(SUM(CASE WHEN "FINAL" IS NOT NULL THEN total_gestiones ELSE 0 END), 0)) as "FINAL"`;
+    } else {
+        const activeCols = CAL_COLS.filter(c => condByCol[c] !== null);
+        if (activeCols.length === 0) {
+            finalSelect = `0 as "FINAL"`;
+        } else {
+            const activeSumExpr = activeCols
+                .map(c => `(CASE WHEN ${condByCol[c]} THEN COALESCE("${c}", 0) ELSE 0 END)`)
+                .join(' + ');
+            const activeCntExpr = activeCols
+                .map(c => `(CASE WHEN ${condByCol[c]} THEN 1 ELSE 0 END)`)
+                .join(' + ');
+
+            if (adHocSet.size === 0 && rulesMap.size > 0) {
+                const ruledEmpsSql = [...rulesMap.keys()].map(e => `'${escSql(e)}'`).join(',');
+                const rowScoreExpr = `CASE WHEN COALESCE(empresa, '') IN (${ruledEmpsSql}) THEN (CASE WHEN (${activeCntExpr}) > 0 THEN ((${activeSumExpr}) * 1.0 / (${activeCntExpr})) ELSE NULL END) ELSE "FINAL" END`;
+                finalSelect = `(SUM(CASE WHEN (${rowScoreExpr}) IS NOT NULL THEN (${rowScoreExpr}) * total_gestiones ELSE NULL END) * 1.0 / NULLIF(SUM(CASE WHEN (${rowScoreExpr}) IS NOT NULL THEN total_gestiones ELSE 0 END), 0)) as "FINAL"`;
+            } else {
+                finalSelect = `(SUM(CASE WHEN (${activeCntExpr}) > 0 THEN ((${activeSumExpr}) * 1.0 / (${activeCntExpr})) * total_gestiones ELSE NULL END) * 1.0 / NULLIF(SUM(CASE WHEN (${activeCntExpr}) > 0 THEN total_gestiones ELSE 0 END), 0)) as "FINAL"`;
+            }
+        }
+    }
+
+    return { varSelects, finalSelect, hasExclusions };
+}
+
+const roundOrNull = (val) => {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return null;
+    return Math.round(parseFloat(val) * 10) / 10;
+};
+
+const roundCalRow = (row) => {
+    const out = { ...row };
+    out.FINAL = roundOrNull(out.FINAL) ?? 0;
+    CAL_COLS.forEach(c => { out[c] = roundOrNull(out[c]); });
+    return out;
+};
+
+// Obtener reglas de exclusión por cartera + listado de carteras disponibles
+router.get('/reglas', async (req, res) => {
+    try {
+        const pool = req.app.get('pool');
+        const { rulesObj } = await loadRulesMap(pool);
+        const empRes = await pool.query(
+            `SELECT DISTINCT empresa FROM resumen_maestro WHERE empresa IS NOT NULL AND empresa <> '' ORDER BY empresa`
+        );
+        const empresasSet = new Set((empRes.rows || []).map(r => r.empresa));
+        Object.keys(rulesObj).forEach(e => empresasSet.add(e));
+        res.json({
+            rules: rulesObj,
+            empresas: [...empresasSet].sort(),
+            cols: CAL_COLS
+        });
+    } catch (e) {
+        console.error('Error al obtener reglas de calidad:', e);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Guardar / actualizar reglas de exclusión por cartera
+router.put('/reglas', async (req, res) => {
+    try {
+        const pool = req.app.get('pool');
+        await ensureRulesTable(pool);
+        const nowIso = new Date().toISOString();
+
+        const updates = [];
+        if (req.body && typeof req.body.rules === 'object' && req.body.rules !== null) {
+            for (const [empresa, vars] of Object.entries(req.body.rules)) {
+                if (empresa && Array.isArray(vars)) {
+                    updates.push([empresa, [...new Set(vars.filter(v => CAL_COL_SET.has(v)))]]);
+                }
+            }
+        } else if (req.body && req.body.empresa) {
+            const clean = Array.isArray(req.body.excluded)
+                ? [...new Set(req.body.excluded.filter(v => CAL_COL_SET.has(v)))]
+                : [];
+            updates.push([String(req.body.empresa), clean]);
+        } else {
+            return res.status(400).json({ error: 'Formato inválido: envía { rules } o { empresa, excluded }' });
+        }
+
+        for (const [empresa, cleanVars] of updates) {
+            await pool.query('DELETE FROM qa_reglas_cartera WHERE empresa = $1', [empresa]);
+            if (cleanVars.length > 0) {
+                await pool.query(
+                    'INSERT INTO qa_reglas_cartera (empresa, variables_excluidas, updated_at) VALUES ($1, $2, $3)',
+                    [empresa, JSON.stringify(cleanVars), nowIso]
+                );
+            }
+        }
+
+        const { rulesObj } = await loadRulesMap(pool);
+        res.json({ ok: true, rules: rulesObj });
+    } catch (e) {
+        console.error('Error al guardar reglas de calidad:', e);
+        res.status(500).json({ error: e.message });
+    }
+});
 
 router.get('/cumplimiento', async (req, res) => {
     try {
         const pool = req.app.get('pool');
         const w = getFilters(req);
-        // Ahora seleccionamos desde resumen_maestro
-        const sel = CAL_COLS.map(c => `AVG(COALESCE("${c}", 0)) as "${c}"`).join(',');
-        const q = `SELECT ${sel}, AVG(COALESCE("FINAL", 0)) as "FINAL" FROM resumen_maestro ${w}`;
-        
+        const adHocSet = parseAdHocExclusions(req);
+        const selectedEmpresas = parseEmpresasParam(req);
+        const { rulesObj, rulesMap } = await loadRulesMap(pool);
+        const { varSelects, finalSelect } = buildSqlExpressions(adHocSet, rulesMap, selectedEmpresas);
+
+        const q = `SELECT ${varSelects}, ${finalSelect} FROM resumen_maestro ${w}`;
         const r = await pool.query(q);
         const data = r.rows[0] || {};
-        const resu = CAL_COLS.map(k => ({ 
-            item: k, 
-            promedio: Math.round(parseFloat(data[k] || 0) * 10) / 10 
+        const resu = CAL_COLS.map(k => ({
+            item: k,
+            promedio: adHocSet.has(k) ? null : roundOrNull(data[k]),
+            appliesTo: CONTACT_RULES[k] || ['CI', 'CD', 'CP'],
+            excludedByRule: adHocSet.has(k) || (selectedEmpresas.length > 0 && selectedEmpresas.every(emp => rulesMap.get(emp)?.has(k))),
+            excludedCarteras: Object.keys(rulesObj).filter(emp => (rulesObj[emp] || []).includes(k))
         }));
-        resu.push({ item: "FINAL", promedio: Math.round(parseFloat(data.FINAL || 0) * 10) / 10 });
+        resu.push({ item: "FINAL", promedio: roundOrNull(data.FINAL) ?? 0 });
         res.json(resu);
     } catch (e) { 
         console.error("Error en calidad cumplimiento:", e);
@@ -44,68 +265,218 @@ router.get('/evolucion', async (req, res) => {
     try {
         const pool = req.app.get('pool');
         const w = getFilters(req);
-        
-        const sel = CAL_COLS.map(c => `AVG(COALESCE("${c}", 0)) as "${c}"`).join(',');
-        // Cambio de tabla a resumen_maestro
-        const q = `SELECT ymd as fecha, ${sel}, AVG(COALESCE("FINAL", 0)) as "FINAL" 
+        const adHocSet = parseAdHocExclusions(req);
+        const selectedEmpresas = parseEmpresasParam(req);
+        const { rulesMap } = await loadRulesMap(pool);
+        const { varSelects, finalSelect } = buildSqlExpressions(adHocSet, rulesMap, selectedEmpresas);
+
+        const q = `SELECT ymd as fecha, ${varSelects}, ${finalSelect} 
                   FROM resumen_maestro ${w} 
                   GROUP BY ymd ORDER BY ymd`;
         
         const r = await pool.query(q);
-        res.json(r.rows);
+        res.json((r.rows || []).map(roundCalRow));
     } catch (e) { 
         res.status(500).send(e.message); 
     }
 });
 
-// NUEVO: Ranking de Ejecutivos con Métricas Detalladas por Dimensión
+// Ranking de Ejecutivos con Métricas Detalladas por Dimensión
 router.get('/ranking', async (req, res) => {
     try {
         const pool = req.app.get('pool');
         const w = getFilters(req);
-        const sel = CAL_COLS.map(c => `ROUND(AVG(COALESCE("${c}", 0)), 1) as "${c}"`).join(',');
+        const adHocSet = parseAdHocExclusions(req);
+        const selectedEmpresas = parseEmpresasParam(req);
+        const { rulesMap } = await loadRulesMap(pool);
+        const { varSelects, finalSelect } = buildSqlExpressions(adHocSet, rulesMap, selectedEmpresas);
+
         const q = `
             SELECT 
                 nombre_ejecutivo,
                 SUM(total_gestiones) as total_gestiones,
-                ROUND(AVG(COALESCE("FINAL", 0)), 1) as "FINAL",
-                ${sel}
+                ${finalSelect},
+                ${varSelects}
             FROM resumen_maestro 
             ${w}
             GROUP BY nombre_ejecutivo
             HAVING SUM(total_gestiones) >= 1
-            ORDER BY "FINAL" DESC
         `;
         const r = await pool.query(q);
-        res.json(r.rows);
+        const out = (r.rows || [])
+            .map(roundCalRow)
+            .sort((a, b) => Number(b.FINAL || 0) - Number(a.FINAL || 0));
+        res.json(out);
     } catch (e) {
         console.error("Error en calidad ranking:", e);
         res.status(500).send(e.message);
     }
 });
 
-// NUEVO: Cumplimiento por Empresa / Cartera
+// Cumplimiento por Empresa / Cartera
 router.get('/carteras', async (req, res) => {
     try {
         const pool = req.app.get('pool');
         const w = getFilters(req);
-        const sel = CAL_COLS.map(c => `ROUND(AVG(COALESCE("${c}", 0)), 1) as "${c}"`).join(',');
+        const adHocSet = parseAdHocExclusions(req);
+        const selectedEmpresas = parseEmpresasParam(req);
+        const { rulesMap } = await loadRulesMap(pool);
+        const { varSelects, finalSelect } = buildSqlExpressions(adHocSet, rulesMap, selectedEmpresas);
+
         const q = `
             SELECT 
                 empresa,
                 SUM(total_gestiones) as total_gestiones,
-                ROUND(AVG(COALESCE("FINAL", 0)), 1) as "FINAL",
-                ${sel}
+                ${finalSelect},
+                ${varSelects}
             FROM resumen_maestro 
             ${w}
             GROUP BY empresa
-            ORDER BY "FINAL" DESC
         `;
         const r = await pool.query(q);
-        res.json(r.rows);
+        const out = (r.rows || [])
+            .map(row => {
+                const rounded = roundCalRow(row);
+                rounded.excludedVars = [...(rulesMap.get(row.empresa) || [])];
+                return rounded;
+            })
+            .sort((a, b) => Number(b.FINAL || 0) - Number(a.FINAL || 0));
+        res.json(out);
     } catch (e) {
         console.error("Error en calidad carteras:", e);
         res.status(500).send(e.message);
+    }
+});
+
+function buildTransProcFilter(query, extraWhere = []) {
+    const { inicio, fin, empresas, ejecutivos, contactos } = query || {};
+    const whereParts = [...extraWhere];
+    const params = [];
+    if (inicio && fin) {
+        whereParts.push('YMD BETWEEN ? AND ?');
+        params.push(parseInt(inicio.replace(/-/g, ''), 10), parseInt(fin.replace(/-/g, ''), 10));
+    }
+    if (empresas) {
+        const arr = String(empresas).split(',').map(s => s.trim()).filter(Boolean);
+        if (arr.length) { whereParts.push(`EMPRESA IN (${arr.map(() => '?').join(',')})`); params.push(...arr); }
+    }
+    if (ejecutivos) {
+        const arr = String(ejecutivos).split(',').map(s => s.trim()).filter(Boolean);
+        if (arr.length) { whereParts.push(`[NOMBRE EJECUTIVO] IN (${arr.map(() => '?').join(',')})`); params.push(...arr); }
+    }
+    if (contactos) {
+        const arr = String(contactos).split(',').map(s => s.trim()).filter(Boolean);
+        if (arr.length) { whereParts.push(`[CODIGO CONTACTO] IN (${arr.map(() => '?').join(',')})`); params.push(...arr); }
+    }
+    return {
+        whereSql: whereParts.length ? 'WHERE ' + whereParts.join(' AND ') : '',
+        params
+    };
+}
+
+// Resumen operativo no redundante (volumen, mix contacto, cobertura y duración de audio)
+router.get('/resumen-kpi', async (req, res) => {
+    try {
+        const pool = req.app.get('pool');
+        const w = getFilters(req);
+        const masterPromise = pool.query(`
+            SELECT
+                SUM(total_gestiones) as total_casos,
+                COUNT(DISTINCT ymd) as dias_count,
+                COUNT(DISTINCT nombre_ejecutivo) as ejecutivos_count,
+                COUNT(DISTINCT empresa) as carteras_count,
+                SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END) as casos_cp,
+                SUM(CASE WHEN codigo_contacto = 'CD' THEN total_gestiones ELSE 0 END) as casos_cd,
+                SUM(CASE WHEN codigo_contacto = 'CI' THEN total_gestiones ELSE 0 END) as casos_ci,
+                (SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN "PPM_PROMEDIO" * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN total_gestiones ELSE 0 END), 0)) as ppm_promedio
+            FROM resumen_maestro
+            ${w}
+        `);
+
+        const DB_PATH = process.env.SQLITE_DB_PATH || 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
+        const audioPromise = new Promise((resolve) => {
+            if (!fs.existsSync(DB_PATH)) return resolve(null);
+            const sqlite3 = require('sqlite3').verbose();
+            const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY, (openErr) => {
+                if (openErr) return resolve(null);
+                const { whereSql, params } = buildTransProcFilter(req.query);
+                db.get(`
+                    SELECT
+                        COUNT(*) as con_audio_total,
+                        SUM(COALESCE(DUR, 0)) as duracion_total_seg,
+                        ROUND(AVG(CASE WHEN DUR > 0 THEN DUR ELSE NULL END), 1) as duracion_promedio_seg,
+                        ROUND(AVG(CASE WHEN [CONTEO PALABRAS] > 0 THEN [CONTEO PALABRAS] ELSE NULL END), 0) as palabras_promedio,
+                        SUM(COALESCE(ES_CORTE_ABRUPTO, 0)) as cortes_abruptos,
+                        ROUND(AVG(EVALUACION_HASTA_CORTE) * 100.0, 1) as nota_justa_pct
+                    FROM TRANSCRIPCION_PROCESADA
+                    ${whereSql}
+                `, params, (err, row) => {
+                    db.close();
+                    if (err || !row) return resolve(null);
+                    resolve(row);
+                });
+            });
+        });
+
+        const [masterRes, audioRow] = await Promise.all([masterPromise, audioPromise]);
+        const m = masterRes.rows?.[0] || {};
+        res.json({
+            total_casos: Number(m.total_casos || 0),
+            dias_count: Number(m.dias_count || 0),
+            ejecutivos_count: Number(m.ejecutivos_count || 0),
+            carteras_count: Number(m.carteras_count || 0),
+            casos_cp: Number(m.casos_cp || 0),
+            casos_cd: Number(m.casos_cd || 0),
+            casos_ci: Number(m.casos_ci || 0),
+            ppm_promedio: m.ppm_promedio ? Math.round(Number(m.ppm_promedio)) : 0,
+            con_audio_total: audioRow ? Number(audioRow.con_audio_total || 0) : null,
+            duracion_total_seg: audioRow ? Number(audioRow.duracion_total_seg || 0) : null,
+            duracion_promedio_seg: audioRow && audioRow.duracion_promedio_seg !== null ? Number(audioRow.duracion_promedio_seg) : null,
+            palabras_promedio: audioRow && audioRow.palabras_promedio !== null ? Math.round(Number(audioRow.palabras_promedio)) : null,
+            cortes_abruptos: audioRow ? Number(audioRow.cortes_abruptos || 0) : null,
+            nota_justa_pct: audioRow && audioRow.nota_justa_pct !== null ? Number(audioRow.nota_justa_pct) : null
+        });
+    } catch (e) {
+        console.error('Error en calidad resumen-kpi:', e);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// NUEVO: Embudo de Corte de Llamadas (¿En qué fase cortan los clientes?)
+router.get('/embudo-corte', async (req, res) => {
+    const sqlite3 = require('sqlite3').verbose();
+    const DB_PATH = process.env.SQLITE_DB_PATH || 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
+    const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY);
+    try {
+        const { whereSql, params } = buildTransProcFilter(req.query, ['FASE_CORTE IS NOT NULL']);
+
+        db.all(`
+            SELECT 
+                FASE_CORTE as fase_corte,
+                COUNT(*) as total,
+                ROUND(AVG(DUR), 1) as duracion_prom_seg,
+                ROUND(AVG(EVALUACION) * 100.0, 1) as nota_tradicional_pct,
+                ROUND(AVG(EVALUACION_HASTA_CORTE) * 100.0, 1) as nota_justa_pct,
+                SUM(COALESCE(ESCALAR_LLM, 0)) as escaladas_llm
+            FROM TRANSCRIPCION_PROCESADA
+            ${whereSql}
+            GROUP BY FASE_CORTE
+            ORDER BY FASE_CORTE ASC
+        `, params, (err, rows) => {
+            db.close();
+            if (err) return res.status(500).json({ error: err.message });
+            const totalGlobal = (rows || []).reduce((acc, r) => acc + (r.total || 0), 0);
+            res.json({
+                total: totalGlobal,
+                fases: (rows || []).map(r => ({
+                    ...r,
+                    porcentaje: totalGlobal > 0 ? parseFloat(((r.total * 100.0) / totalGlobal).toFixed(1)) : 0
+                }))
+            });
+        });
+    } catch (e) {
+        db.close();
+        res.status(500).json({ error: e.message });
     }
 });
 

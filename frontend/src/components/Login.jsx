@@ -1,5 +1,3 @@
-// ARGUMENTO DE DIAGNÓSTICO: Implementación de SERVER_URL dinámica para permitir autenticación en entornos locales y remotos (Railway).
-
 import React, { useState } from 'react';
 import axios from 'axios';
 
@@ -12,67 +10,96 @@ const Login = ({ onLogin }) => {
   const [user, setUser] = useState('');
   const [pass, setPass] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(''); // Limpiamos errores previos
-    
+    setError('');
+    setLoading(true);
+
     try {
-      // CAMBIO CLAVE: Usamos la constante SERVER_URL en lugar de localhost
-      const res = await axios.post(`${SERVER_URL}/auth/login`, { 
-        username: user, 
-        password: pass 
+      const res = await axios.post(`${SERVER_URL}/auth/login`, {
+        username: user,
+        password: pass
       });
 
-      // Guardamos en localStorage para persistencia
       localStorage.setItem('token', res.data.token);
-      localStorage.setItem('user', res.data.username);
-      
-      // Llamamos a la función onLogin que pasamos desde App.jsx
-      // Le pasamos los datos para que App.jsx actualice su estado de token
-      onLogin(res.data); 
-      
+      localStorage.setItem('user', res.data.username || user);
+      onLogin(res.data);
     } catch (err) {
-      console.error("Error en login:", err);
+      console.error('Error en login:', err);
       setError('Credenciales inválidas o servidor no disponible');
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0B0F19] p-6">
-      <div className="w-full max-w-md bg-[#111827] p-10 rounded-[2.5rem] border border-gray-800 shadow-2xl">
-        <h2 className="text-3xl font-black text-white mb-2 text-center uppercase">TOK3M</h2>
-        <p className="text-gray-500 text-center text-xs mb-8 uppercase tracking-widest">Panel de Control de Calidad</p>
-        
-        <form onSubmit={handleSubmit} className="space-y-6">
+    <div className="min-h-screen flex items-center justify-center bg-[#0B0F19] p-6 relative overflow-hidden font-['Montserrat'] text-white">
+      {/* Marcas de agua laterales estilo Brain TOK3M */}
+      <div className="fixed -right-[320px] top-1/2 -translate-y-1/2 w-[780px] h-auto pointer-events-none opacity-[0.07] z-0 select-none rotate-6">
+        <img src="/icons/tokem_logo_agua.png" alt="" className="w-full h-full object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+      </div>
+      <div className="hidden lg:block fixed -left-[320px] top-1/2 -translate-y-1/2 w-[780px] h-auto pointer-events-none opacity-[0.07] z-0 select-none -rotate-6">
+        <img src="/icons/tokem_logo_agua.png" alt="" className="w-full h-full object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+      </div>
+
+      <div className="relative z-10 w-full max-w-md bg-[#141d2f]/90 backdrop-blur-md p-8 sm:p-10 rounded-3xl border border-white/10 shadow-[0_25px_60px_rgba(0,0,0,0.55)]">
+        <div className="flex flex-col items-center mb-8">
+          <img
+            src="/Logo_agente.png"
+            alt="TOK3M"
+            className="h-24 w-auto object-contain mb-3 drop-shadow-[0_0_25px_rgba(34,211,238,0.2)]"
+            onError={(e) => { e.currentTarget.src = '/LogoTok3m.png'; }}
+          />
+          <span className="text-[10px] font-bold px-3 py-1 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 uppercase tracking-widest mb-2">
+            TOK3M SUITE · QA INTELLIGENCE
+          </span>
+          <p className="text-gray-400 text-center text-xs uppercase tracking-widest font-semibold">
+            Acceso al Panel de Auditoría
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label className="text-gray-400 text-[10px] font-black uppercase ml-2">Usuario</label>
-            <input 
-              type="text" 
-              value={user} 
-              onChange={e => setUser(e.target.value)} 
-              className="w-full bg-[#0B0F19] border border-gray-700 p-4 rounded-2xl text-white focus:border-blue-500 outline-none" 
+            <label className="text-gray-400 text-[10px] font-bold uppercase tracking-widest ml-1 mb-1.5 block">
+              Usuario
+            </label>
+            <input
+              type="text"
+              value={user}
+              onChange={(e) => setUser(e.target.value)}
+              className="w-full bg-[#0B0F19] border border-white/10 px-4 py-3.5 rounded-2xl text-sm font-semibold text-white focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/30 outline-none transition-all"
               placeholder="admin"
-              required 
+              required
             />
           </div>
           <div>
-            <label className="text-gray-400 text-[10px] font-black uppercase ml-2">Contraseña</label>
-            <input 
-              type="password" 
-              value={pass} 
-              onChange={e => setPass(e.target.value)} 
-              className="w-full bg-[#0B0F19] border border-gray-700 p-4 rounded-2xl text-white focus:border-blue-500 outline-none" 
+            <label className="text-gray-400 text-[10px] font-bold uppercase tracking-widest ml-1 mb-1.5 block">
+              Contraseña
+            </label>
+            <input
+              type="password"
+              value={pass}
+              onChange={(e) => setPass(e.target.value)}
+              className="w-full bg-[#0B0F19] border border-white/10 px-4 py-3.5 rounded-2xl text-sm font-semibold text-white focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/30 outline-none transition-all"
               placeholder="••••••••"
-              required 
+              required
             />
           </div>
-          {error && <p className="text-red-500 text-xs font-bold text-center bg-red-500/10 py-2 rounded-lg">{error}</p>}
-          <button 
-            type="submit" 
-            className="w-full bg-blue-600 hover:bg-blue-500 text-white font-black py-4 rounded-2xl transition-all uppercase tracking-widest shadow-lg shadow-blue-500/20 active:scale-95"
+
+          {error && (
+            <p className="text-red-400 text-xs font-bold text-center bg-red-500/10 border border-red-500/25 py-2.5 px-3 rounded-xl">
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-60 text-white font-black py-4 rounded-2xl transition-all uppercase tracking-widest text-xs shadow-[0_10px_25px_rgba(6,182,212,0.25)] active:scale-95 cursor-pointer"
           >
-            Ingresar
+            {loading ? 'Verificando...' : 'Ingresar al HUB'}
           </button>
         </form>
       </div>

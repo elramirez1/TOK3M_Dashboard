@@ -27,51 +27,59 @@ import pandas as pd
 import numpy as np
 
 # Metadatos de Versión
-PIPELINE_VERSION = "2.3.0-LIGHTNING-TURBO-IA"
-PIPELINE_ENGINE = "Faster-Whisper Turbo (CUDA FP16) + Qwen 2.5 1.5B Turbo LLM (Parallel)"
+PIPELINE_VERSION = "2.4.0-HYBRID-3LAYER-CPU-IA"
+PIPELINE_ENGINE = "Capa 1 Reglas Posicionales + Capa 2 ML CPU + Capa 3 Qwen Selectivo (CUDA)"
 
 # Endpoints y Configuración del Motor LLM Local (Ollama)
 OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
 OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
 OLLAMA_MODEL = "qwen2.5:1.5b"
 
-SYSTEM_PROMPT_IA = """Eres el Auditor de Speech Analytics de cobranza telefónica en Chile.
-Tu tarea es auditar objetivamente la llamada y responder ÚNICAMENTE con un JSON válido y compacto:
+SYSTEM_PROMPT_IA = """Eres un Auditor estricto de Speech Analytics de cobranza telefónica en Chile.
+Evalúa SOLO lo que aparece literalmente en la transcripción. NUNCA copies ejemplos ni devuelvas valores separados por "|".
+Responde ÚNICAMENTE con un JSON válido con estas reglas exactas:
+- motivo_no_pago.categoria: elige UN solo valor entre CESANTE, SOBREENDEUDADO, ENFERMEDAD, DESCONOCE, SINIESTRO, FUERA_PAIS, OLVIDO, FALLECIDO, NO_QUIERE, YA_PAGO, SIN_OBJECION. Si el cliente no da motivo explícito usa SIN_OBJECION.
+- negociacion_y_acuerdo.estado_acuerdo: elige UN solo valor entre COMPROMISO_FIRME, COMPROMISO_CONDICIONAL, NEGOCIACION_ABIERTA, SIN_ACUERDO. Solo usa COMPROMISO_FIRME si el cliente acepta una fecha o pago concreto.
+- negociacion_y_acuerdo.postura_cliente: elige UN solo valor entre Colaboradora, Evasiva, Agresiva, Indecisa, Sin fondos.
+- auditoria_calidad_objetiva.checklist_items: evalúa cada uno de los 7 ítems de forma independiente (true SOLO si hay evidencia textual real, false si se omite o la llamada se cortó antes). Recalcula puntos_obtenidos (0 a 7) y nota_final_porcentaje = round(puntos_obtenidos * 100 / 7, 1).
+- compliance_y_riesgo.tipo_riesgo_detectado: elige UN solo valor exacto entre Ninguno, Reclamo Sernac, Agresividad Gestor, Insulto Cliente, Revelacion Datos a Tercero. Si no hay infracción ni insulto ni reclamo, escribe exactamente "Ninguno".
+
+Estructura JSON requerida:
 {
-  "resumen_ejecutivo": "Síntesis en 25 palabras del motivo, postura del cliente y desenlace.",
+  "resumen_ejecutivo": "Síntesis en máx 25 palabras.",
   "motivo_no_pago": {
-    "categoria": "EXACTAMENTE UNO: CESANTE | SOBREENDEUDADO | ENFERMEDAD | DESCONOCE | SINIESTRO | FUERA_PAIS | OLVIDO | FALLECIDO | NO_QUIERE | YA_PAGO | SIN_OBJECION",
-    "detalle_submotivo": "Breve explicación en 1 frase",
-    "evidencia_cita": "Frase textual del cliente (máx 15 palabras) o 'No aplica'"
+    "categoria": "SIN_OBJECION",
+    "detalle_submotivo": "Explicación breve",
+    "evidencia_cita": "Cita textual o No aplica"
   },
   "negociacion_y_acuerdo": {
-    "estado_acuerdo": "EXACTAMENTE UNO: COMPROMISO_FIRME | COMPROMISO_CONDICIONAL | NEGOCIACION_ABIERTA | SIN_ACUERDO",
-    "fecha_compromiso": "Fecha o 'No aplica'",
-    "monto_comprometido": "Monto o 'No aplica'",
-    "canal_pago": "Canal acordado o 'No especificado'",
-    "postura_cliente": "Colaboradora | Evasiva | Agresiva | Indecisa | Sin fondos"
+    "estado_acuerdo": "SIN_ACUERDO",
+    "fecha_compromiso": "No aplica",
+    "monto_comprometido": "No aplica",
+    "canal_pago": "No especificado",
+    "postura_cliente": "Indecisa"
   },
   "auditoria_calidad_objetiva": {
-    "nota_final_porcentaje": 70.0,
-    "puntos_obtenidos": 5,
+    "nota_final_porcentaje": 0.0,
+    "puntos_obtenidos": 0,
     "puntos_maximos": 7,
     "checklist_items": {
-      "saludo_y_presentacion": {"cumple": true, "evaluacion": "Saluda y se presenta", "cita": "Frase breve (máx 10 palabras)"},
-      "identificacion_interlocutor": {"cumple": true, "evaluacion": "Verifica titular o tercero", "cita": "Frase breve"},
-      "aviso_llamada_grabada": {"cumple": false, "evaluacion": "Informa grabación legal", "cita": "Frase breve o 'Omite'"},
-      "informacion_deuda_y_empresa": {"cumple": true, "evaluacion": "Menciona mandante o deuda", "cita": "Frase breve"},
-      "indagacion_motivo_no_pago": {"cumple": true, "evaluacion": "Indaga atraso", "cita": "Frase breve"},
-      "oferta_y_canales_pago": {"cumple": true, "evaluacion": "Ofrece alternativas de pago", "cita": "Frase breve"},
-      "cierre_formal_y_compromiso": {"cumple": true, "evaluacion": "Despedida y compromiso", "cita": "Frase breve"}
+      "saludo_y_presentacion": {"cumple": false, "evaluacion": "", "cita": ""},
+      "identificacion_interlocutor": {"cumple": false, "evaluacion": "", "cita": ""},
+      "aviso_llamada_grabada": {"cumple": false, "evaluacion": "", "cita": ""},
+      "informacion_deuda_y_empresa": {"cumple": false, "evaluacion": "", "cita": ""},
+      "indagacion_motivo_no_pago": {"cumple": false, "evaluacion": "", "cita": ""},
+      "oferta_y_canales_pago": {"cumple": false, "evaluacion": "", "cita": ""},
+      "cierre_formal_y_compromiso": {"cumple": false, "evaluacion": "", "cita": ""}
     },
-    "items_fallados": ["aviso_llamada_grabada"]
+    "items_fallados": []
   },
   "compliance_y_riesgo": {
     "infraccion_ley_cobranza": false,
-    "tipo_riesgo_detectado": "Ninguno | Reclamo Sernac | Agresividad Gestor | Insulto Cliente | Revelacion Datos a Tercero",
-    "observacion_compliance": "Breve dictamen en 1 frase"
+    "tipo_riesgo_detectado": "Ninguno",
+    "observacion_compliance": "Dictamen breve"
   },
-  "justificacion_ia": "Coaching pedagógico directo en 2 frases (fortaleza y oportunidad de mejora)."
+  "justificacion_ia": "Coaching directo en 2 frases."
 }"""
 
 # Configurar stdout con autoflush y codificación utf-8
@@ -935,40 +943,168 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
 
     df['TRANSCRIPCION'] = df['TRANSCRIPCION'].fillna('').astype(str).str.lower()
 
-    # Pre-compilación de patrones regex para evitar errores sintácticos y maximizar velocidad
-    def build_kw_matcher(kws):
-        safe_pats = [re.compile(rf"\b{re.escape(kw)}\b") for kw in kws if kw]
-        return lambda t: int(any(p.search(t) for p in safe_pats))
+    # -------------------------------------------------------------------------
+    # CAPA 1: MOTOR DETERMINISTA v2 (REGEX UNIFICADO + VENTANAS POSICIONALES + PROXIMIDAD)
+    # -------------------------------------------------------------------------
+    def compile_union_regex(kws):
+        parts = []
+        for kw in kws:
+            if not kw:
+                continue
+            k = clean_acc(kw).lower().strip()
+            if not k:
+                continue
+            if k.startswith('.') or k == '$':
+                parts.append(re.escape(k))
+            else:
+                parts.append(rf"\b{re.escape(k)}\b")
+        return re.compile("|".join(parts)) if parts else None
 
-    df['SALUDO']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_saludo))
-    df['TITULAR']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_titular))
-    df['FAMILIAR']     = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_familiar))
-    df['PRESENTACION'] = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_presentacion))
-    df['CORDIALIDAD']  = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_cordialidad))
-    df['RECADO']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_recado))
-    df['EMPEX']        = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_empresa))
-    df['ENCARGO']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_encargo))
-    df['GRABADO']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_grabado))
-    
-    info_pats = [re.compile(rf"\b{re.escape(kw)}\b") for kw in dvar.k_informacion if kw]
+    def make_matcher(kws, window="full"):
+        pat = compile_union_regex(kws)
+        if pat is None:
+            return lambda t: 0
+        if window == "inicio":
+            # Primer 35% (mínimo 220 chars) para SALUDO
+            return lambda t: int(bool(pat.search(t[:max(220, int(len(t) * 0.35))])))
+        elif window == "apertura":
+            # Primer 45% (mínimo 320 chars) para TITULAR y PRESENTACION
+            return lambda t: int(bool(pat.search(t[:max(320, int(len(t) * 0.45))])))
+        elif window == "cierre":
+            # Último 35% (estrictamente después de los primeros 45 chars para no contar saludo como cierre)
+            return lambda t: int(len(t) >= 55 and bool(pat.search(t[max(45, int(len(t) * 0.65)):])))
+        return lambda t: int(bool(pat.search(t)))
+
+    df['SALUDO']       = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_saludo, window="inicio"))
+    df['TITULAR']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_titular, window="apertura"))
+    df['FAMILIAR']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_familiar))
+    df['PRESENTACION'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_presentacion, window="apertura"))
+    df['CORDIALIDAD']  = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_cordialidad))
+    df['RECADO']       = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_recado))
+    df['EMPEX']        = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_empresa))
+    df['ENCARGO']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_encargo))
+    df['GRABADO']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_grabado))
+
+    # INFORMACION con validación de contexto monetario para números > 10.000
+    pat_info = compile_union_regex(dvar.k_informacion)
+    pat_info_ctx = compile_union_regex(getattr(dvar, 'k_info_contexto_num', ['peso', 'pesos', 'mil', 'cuota', 'monto', 'deuda', 'saldo', 'valor', '$']))
+    pat_nums = re.compile(r'\b\d{1,3}(?:\.\d{3})+(?:,\d{2})?\b|\b\d{5,8}\b')
+
     def check_info(t):
         try:
-            kw_m = any(p.search(t) for p in info_pats)
-            nums = re.findall(r'\b\d{1,3}(?:\.\d{3})*(?:,\d{2})?\b', t)
-            monto = any(float(n.replace('.','').replace(',','.')) > 10000 for n in nums)
-            return int(kw_m or monto)
+            if pat_info and pat_info.search(t):
+                return 1
+            if pat_info_ctx:
+                for m in pat_nums.finditer(t):
+                    val = float(m.group(0).replace('.', '').replace(',', '.'))
+                    if 10000 < val < 50000000:
+                        ctx_win = t[max(0, m.start() - 35):min(len(t), m.end() + 35)]
+                        if pat_info_ctx.search(ctx_win):
+                            return 1
+            return 0
         except Exception:
             return 0
 
-    df['INFORMACION']  = df['TRANSCRIPCION'].apply(check_info)
-    df['MOTIVO']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_motivo))
-    df['OFERTA']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_oferta))
-    df['CANALES']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_canales))
-    df['COPA']         = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_copa))
-    df['DUDAS']        = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_dudas))
-    df['CIERRE']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.k_cierre))
+    df['INFORMACION'] = df['TRANSCRIPCION'].apply(check_info)
 
-    # Puntajes y Evaluación
+    # OFERTA con exclusión de negación explícita
+    pat_oferta = compile_union_regex(dvar.k_oferta)
+    pat_oferta_neg = compile_union_regex(getattr(dvar, 'k_oferta_negacion', []))
+
+    def check_oferta(t):
+        if not pat_oferta or not pat_oferta.search(t):
+            return 0
+        if pat_oferta_neg and pat_oferta_neg.search(t):
+            # Si hay negación, verificar que exista al menos otra oferta sin negar
+            t_sin_neg = pat_oferta_neg.sub(' ', t)
+            return int(bool(pat_oferta.search(t_sin_neg)))
+        return 1
+
+    df['OFERTA']  = df['TRANSCRIPCION'].apply(check_oferta)
+    df['CANALES'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_canales))
+
+    # COPA con regla de proximidad (±65 chars) y exclusión de pasado/vencimiento/rechazo
+    pat_copa_dir = compile_union_regex(getattr(dvar, 'k_copa_directo', dvar.k_copa))
+    pat_copa_int = compile_union_regex(getattr(dvar, 'k_copa_intencion', ['pagar', 'cancelar', 'abonar', 'transferir', 'agendo']))
+    pat_copa_tmp = compile_union_regex(getattr(dvar, 'k_copa_temporal', ['hoy', 'manana', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'fin de mes', 'quincena']))
+    pat_copa_dia_num = re.compile(r'\b(?:el|dia|hasta el|para el)\s+(?:[1-9]|[12]\d|3[01])\b')
+    pat_copa_excl = compile_union_regex(getattr(dvar, 'k_copa_exclusion', []))
+
+    def check_copa(t):
+        t_eval = pat_copa_excl.sub(' ', t) if pat_copa_excl else t
+        if pat_copa_dir and pat_copa_dir.search(t_eval):
+            return 1
+        if pat_copa_int:
+            for m in pat_copa_int.finditer(t_eval):
+                win = t_eval[max(0, m.start() - 65):min(len(t_eval), m.end() + 65)]
+                if (pat_copa_tmp and pat_copa_tmp.search(win)) or pat_copa_dia_num.search(win):
+                    return 1
+        return 0
+
+    df['COPA']   = df['TRANSCRIPCION'].apply(check_copa)
+    df['DUDAS']  = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_dudas))
+    df['CIERRE'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_cierre, window="cierre"))
+
+    # Emociones (v2 conductual)
+    df['TRISTEZA']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.e_triste))
+    df['MIEDO']        = df['TRANSCRIPCION'].apply(make_matcher(dvar.e_miedo))
+    df['ENOJO']        = df['TRANSCRIPCION'].apply(make_matcher(dvar.e_enojo))
+    df['ALIVIO']       = df['TRANSCRIPCION'].apply(make_matcher(dvar.e_alivio))
+    df['PREOCUPACION'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.e_preocupacion))
+
+    # Riesgos y Ya Pagó
+    df['INSULTO']    = df['TRANSCRIPCION'].apply(make_matcher(dvar.r_groserias))
+    df['RECLAMO']    = df['TRANSCRIPCION'].apply(make_matcher(dvar.r_reclamos))
+    df['EQUIVOCADO'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.r_equivocados))
+
+    # INCUMPLIMIENTO (CI con revelación de deuda/monto explícito)
+    pat_deuda_ci = compile_union_regex(['deuda', 'mora', 'morosidad', 'cuota vencida', 'cuotas vencidas', 'pesos', 'monto', 'saldo pendiente', 'credito cae', 'mantencion'])
+    df['INCUMPLIMIENTO'] = [
+        1 if (cod == 'CI' and inf == 1 and bool(pat_deuda_ci.search(txt))) else 0
+        for cod, inf, txt in zip(df['CODIGO CONTACTO'], df['INFORMACION'], df['TRANSCRIPCION'])
+    ]
+
+    r_yapago = getattr(dvar, 'r_yapago', [
+        'ya pague', 'ya cancele', 'pague ayer', 'pague hoy', 'esta pagado', 'esta pagada',
+        'quedo pagado', 'quedo pagada', 'listo el pago', 'ya transferi', 'hice la transferencia',
+        'ya deposite', 'comprobante de pago', 'descuento por planilla', 'me descontaron por planilla'
+    ])
+    pat_yapago = compile_union_regex(r_yapago)
+    pat_yapago_neg = compile_union_regex(getattr(dvar, 'r_yapago_negacion', [
+        'no esta pagado', 'no esta pagada', 'no ha sido pagado', 'no ha sido pagada',
+        'no he pagado', 'aun no pago', 'todavia no pago', 'no pude pagar',
+        'no cancele', 'no transferi', 'no hice la transferencia', 'no tengo comprobante'
+    ]))
+
+    def check_yapago(t):
+        if not pat_yapago or not pat_yapago.search(t):
+            return 0
+        if pat_yapago_neg and pat_yapago_neg.search(t):
+            t_sin_neg = pat_yapago_neg.sub(' ', t)
+            return int(bool(pat_yapago.search(t_sin_neg)))
+        return 1
+
+    df['YA_PAGO'] = df['TRANSCRIPCION'].apply(check_yapago)
+
+    # Motivos No Pago
+    df['CESANTE']        = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_cesante))
+    df['ILIQUIDEZ']      = df['TRANSCRIPCION'].apply(make_matcher(getattr(dvar, 'm_iliquidez', [])))
+    df['SOBREENDEUDADO'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_sobreendeudado))
+    df['ENFERMEDAD']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_enfermo))
+    df['DESCONOCE']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_desconoce))
+    df['SINIESTRO']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_siniestro))
+    df['FUERA_PAIS']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_fuerapais))
+    df['OLVIDO']         = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_olvido))
+    df['FALLECIDO']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_fallecido))
+    df['CATASTROFE']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_catastrofe))
+    df['NO_QUIERE']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_noquiere))
+
+    # MOTIVO (fase): indagación explícita OR detección de al menos un motivo real
+    mot_indag = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_motivo))
+    mot_any = (df[['CESANTE','ILIQUIDEZ','SOBREENDEUDADO','ENFERMEDAD','DESCONOCE','SINIESTRO','FUERA_PAIS','OLVIDO','FALLECIDO','CATASTROFE','NO_QUIERE']].sum(axis=1) > 0).astype(int)
+    df['MOTIVO'] = np.maximum(mot_indag, mot_any)
+
+    # Puntajes y Evaluación Tradicional (compatible con Dashboard)
     conds = [df['CODIGO CONTACTO']=='CP', df['CODIGO CONTACTO']=='CD', df['CODIGO CONTACTO']=='CI']
     calc = [
         df[['SALUDO','TITULAR','PRESENTACION','CORDIALIDAD','EMPEX','ENCARGO','GRABADO','INFORMACION','MOTIVO','OFERTA','CANALES','COPA','DUDAS','CIERRE']].sum(axis=1),
@@ -981,43 +1117,102 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     df['TENDENCIA'] = 0
     df['PUNTAJE_MAXIMO'] = df['CODIGO CONTACTO'].map(puntos_max).fillna(14).astype(int)
 
-    # Emociones
-    df['TRISTEZA']     = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.e_triste))
-    df['MIEDO']        = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.e_miedo))
-    df['ENOJO']        = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.e_enojo))
-    df['ALIVIO']       = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.e_alivio))
-    df['PREOCUPACION'] = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.e_preocupacion))
+    # -------------------------------------------------------------------------
+    # EMBUDO DE CORTE DE LLAMADA (¿EN QUÉ FASE CORTA EL CLIENTE?)
+    # -------------------------------------------------------------------------
+    def clasificar_corte_y_nota_justa(r):
+        dur = r['DUR']
+        pal = r['CONTEO PALABRAS']
+        sal, tit, pres, emp, enc = r['SALUDO'], r['TITULAR'], r['PRESENTACION'], r['EMPEX'], r['ENCARGO']
+        inf, mot, ofe, can, cop, rec, cie = r['INFORMACION'], r['MOTIVO'], r['OFERTA'], r['CANALES'], r['COPA'], r['RECADO'], r['CIERRE']
+        cod = r['CODIGO CONTACTO']
 
-    # Riesgos y Motivos
-    df['INSULTO']   = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.r_groserias))
-    df['RECLAMO']   = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.r_reclamos))
-    df['EQUIVOCADO']= df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.r_equivocados))
-    df['INCUMPLIMIENTO'] = df.apply(lambda r: 1 if r['CODIGO CONTACTO']=='CI' and r['INFORMACION']==1 else 0, axis=1)
+        tiene_negoc = (mot == 1 or ofe == 1 or can == 1 or cop == 1 or rec == 1)
+        tiene_emp = (pres == 1 or emp == 1 or enc == 1)
+        tiene_aper = (sal == 1 or tit == 1)
 
-    # Ya Pagó
-    r_yapago = ['ya pague', 'ya cancele', 'pague ayer', 'pague hoy', 'esta pagado', 'ya transferi', 'ya cancele']
-    df['YA_PAGO'] = df['TRANSCRIPCION'].apply(build_kw_matcher(r_yapago))
+        if dur < 10 or pal < 6 or (not tiene_aper and not tiene_emp and not inf and not tiene_negoc):
+            fase = "0_SIN_CONTACTO_RUIDO"
+            abrupto = 1
+            nota_justa = 0.0
+        elif cie == 1 and (tiene_negoc or inf == 1 or (cod == 'CI' and (r['FAMILIAR'] == 1 or rec == 1))):
+            fase = "5_CIERRE_LIMPIO"
+            abrupto = 0
+            nota_justa = float(r['EVALUACION']) if pd.notna(r['EVALUACION']) else 0.0
+        elif tiene_negoc:
+            fase = "4_CORTE_NEGOCIACION"
+            abrupto = 1
+            nota_justa = float(r['EVALUACION']) if pd.notna(r['EVALUACION']) else 0.0
+        elif inf == 1:
+            fase = "3_CORTE_EN_DEUDA"
+            abrupto = 1
+            nota_justa = (sal + tit + pres + emp + enc + inf) / 6.0
+        elif tiene_emp:
+            fase = "2_CORTE_EMPRESA_MOTIVO"
+            abrupto = 1
+            nota_justa = (sal + tit + pres + emp + enc) / 5.0
+        else:
+            fase = "1_CORTE_APERTURA"
+            abrupto = 1
+            nota_justa = (sal + tit) / 2.0
 
-    # Motivos No Pago
-    df['CESANTE']        = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_cesante))
-    df['SOBREENDEUDADO'] = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_sobreendeudado))
-    df['ENFERMEDAD']     = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_enfermo))
-    df['DESCONOCE']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_desconoce))
-    df['SINIESTRO']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_siniestro))
-    df['FUERA_PAIS']     = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_fuerapais))
-    df['OLVIDO']         = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_olvido))
-    df['FALLECIDO']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_fallecido))
-    df['CATASTROFE']     = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_catastrofe))
-    df['NO_QUIERE']      = df['TRANSCRIPCION'].apply(build_kw_matcher(dvar.m_noquiere))
+        return pd.Series([fase, abrupto, round(nota_justa, 4)])
 
-    # Sentimiento y Polarizadas
-    df['POSITIVO'] = df['TRANSCRIPCION'].apply(lambda t: sum(len(re.findall(rf"\b{re.escape(w)}\b", t, re.I)) for w in dvar.palabras_positivas if w))
-    df['NEGATIVO'] = df['TRANSCRIPCION'].apply(lambda t: sum(len(re.findall(rf"\b{re.escape(w)}\b", t, re.I)) for w in dvar.palabras_negativas if w))
+    df[['FASE_CORTE', 'ES_CORTE_ABRUPTO', 'EVALUACION_HASTA_CORTE']] = df.apply(clasificar_corte_y_nota_justa, axis=1)
+
+    # Sentimiento y Polarizadas (regex unificado rápido)
+    pat_pos = compile_union_regex(dvar.palabras_positivas)
+    pat_neg = compile_union_regex(dvar.palabras_negativas)
+    df['POSITIVO'] = df['TRANSCRIPCION'].apply(lambda t: len(pat_pos.findall(t)) if pat_pos else 0)
+    df['NEGATIVO'] = df['TRANSCRIPCION'].apply(lambda t: len(pat_neg.findall(t)) if pat_neg else 0)
     df['POLARIZADAS'] = df['POSITIVO'] + df['NEGATIVO']
 
-    # Guardar en TRANSCRIPCION_PROCESADA
+    # -------------------------------------------------------------------------
+    # CAPA 2: CLASIFICADOR ML LIVIANO EN CPU (ZERO GPU) + REGLA DE ESCALADO A CAPA 3
+    # -------------------------------------------------------------------------
+    try:
+        try:
+            from ml_classifier_cpu import predecir_lote_cpu
+        except ImportError:
+            from pipeline.ml_classifier_cpu import predecir_lote_cpu
+        ml_res = predecir_lote_cpu(df['TRANSCRIPCION'].tolist(), auto_train=False)
+        df['ML_ACUERDO'] = ml_res['ML_ACUERDO']
+        df['ML_MOTIVO'] = ml_res['ML_MOTIVO']
+        df['ML_RIESGO'] = ml_res['ML_RIESGO']
+        df['ML_CONFIANZA'] = ml_res['ML_CONFIANZA']
+    except Exception as e_ml:
+        emitir("log", f"⚠️ Capa 2 ML omitida preventivamente ({e_ml}).")
+        df['ML_ACUERDO'] = 'NO_MODELO'
+        df['ML_MOTIVO'] = 'SIN_OBJECION'
+        df['ML_RIESGO'] = 'NORMAL'
+        df['ML_CONFIANZA'] = 1.0
+
+    # Gatillo inteligente Capa 3 (ESCALAR_LLM = 1 solo para ~10-15% de casos excepcionales)
+    cond_riesgo_esc = (df['INSULTO'] == 1) | (df['RECLAMO'] == 1) | (df['INCUMPLIMIENTO'] == 1) | (df['YA_PAGO'] == 1) | (df['ML_RIESGO'] != 'NORMAL')
+    cond_falso_cp = (df['CODIGO CONTACTO'] == 'CP') & (df['DUR'] >= 25) & (df['COPA'] == 0) & (df['ML_ACUERDO'] == 'SIN_ACUERDO')
+    cond_baja_conf = (df['DUR'] >= 45) & (df['ML_CONFIANZA'] < 0.58)
+    df['ESCALAR_LLM'] = (cond_riesgo_esc | cond_falso_cp | cond_baja_conf).astype(int)
+
+    # Garantizar columnas nuevas en SQLite antes de insertar (100% retrocompatible)
     conn = get_db_connection()
     cur = conn.cursor()
+    existentes_tp = {r[1] for r in cur.execute("PRAGMA table_info(TRANSCRIPCION_PROCESADA)").fetchall()}
+    nuevas_cols_tp = {
+        "FASE_CORTE": "TEXT",
+        "ES_CORTE_ABRUPTO": "INTEGER",
+        "EVALUACION_HASTA_CORTE": "REAL",
+        "ML_ACUERDO": "TEXT",
+        "ML_MOTIVO": "TEXT",
+        "ML_RIESGO": "TEXT",
+        "ML_CONFIANZA": "REAL",
+        "ESCALAR_LLM": "INTEGER",
+        "ILIQUIDEZ": "INTEGER"
+    }
+    if existentes_tp:
+        for col_name, col_type in nuevas_cols_tp.items():
+            if col_name not in existentes_tp:
+                cur.execute(f"ALTER TABLE TRANSCRIPCION_PROCESADA ADD COLUMN {col_name} {col_type}")
+
     cur.execute(f"DELETE FROM TRANSCRIPCION_PROCESADA WHERE YMD BETWEEN {inicio_ymd} AND {fin_ymd}")
     df_out = df.drop(columns=['TRANSCRIPCION'], errors='ignore')
     df_out.to_sql('TRANSCRIPCION_PROCESADA', conn, if_exists='append', index=False)
@@ -1112,13 +1307,26 @@ def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
         ALIVIO REAL,
         PREOCUPACION REAL,
         TOTAL_EMOCION REAL,
-        PPM_PROMEDIO REAL
+        PPM_PROMEDIO REAL,
+        ILIQUIDEZ REAL
     )
     """)
 
+    existentes_rm = {r[1] for r in cur.execute("PRAGMA table_info(resumen_maestro)").fetchall()}
+    if "ILIQUIDEZ" not in existentes_rm:
+        cur.execute("ALTER TABLE resumen_maestro ADD COLUMN ILIQUIDEZ REAL DEFAULT 0")
+
     cur.execute(f"DELETE FROM resumen_maestro WHERE ymd BETWEEN {inicio_ymd} AND {fin_ymd}")
     cur.execute(f"""
-    INSERT INTO resumen_maestro
+    INSERT INTO resumen_maestro (
+        ymd, empresa, nombre_ejecutivo, codigo_contacto, total_gestiones,
+        SALUDO, TITULAR, FAMILIAR, PRESENTACION, CORDIALIDAD, RECADO, EMPEX,
+        ENCARGO, GRABADO, INFORMACION, MOTIVO, OFERTA, CANALES, COPA, DUDAS,
+        CIERRE, FINAL, INSULTO, RECLAMO, INCUMPLIMIENTO, EQUIVOCADO, "YA PAGO",
+        tiene_riesgo, CESANTE, SOBREENDEUDADO, ENFERMEDAD, DESCONOCE, SINIESTRO,
+        "FUERA PAIS", OLVIDO, FALLECIDO, CATASTROFE, "NO QUIERE", tiene_motivo,
+        TRISTEZA, MIEDO, ENOJO, ALIVIO, PREOCUPACION, TOTAL_EMOCION, PPM_PROMEDIO, ILIQUIDEZ
+    )
     SELECT 
         YMD as ymd,
         EMPRESA as empresa,
@@ -1158,14 +1366,15 @@ def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
         ROUND(SUM(FALLECIDO) * 100.0 / SUM(Q), 2) as FALLECIDO,
         ROUND(SUM(CATASTROFE) * 100.0 / SUM(Q), 2) as CATASTROFE,
         ROUND(SUM(NO_QUIERE) * 100.0 / SUM(Q), 2) as [NO QUIERE],
-        ROUND(SUM(CASE WHEN CESANTE>0 OR SOBREENDEUDADO>0 OR ENFERMEDAD>0 OR DESCONOCE>0 OR SINIESTRO>0 OR FUERA_PAIS>0 OR OLVIDO>0 OR FALLECIDO>0 OR CATASTROFE>0 OR NO_QUIERE>0 THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as tiene_motivo,
+        ROUND(SUM(CASE WHEN CESANTE>0 OR COALESCE(ILIQUIDEZ,0)>0 OR SOBREENDEUDADO>0 OR ENFERMEDAD>0 OR DESCONOCE>0 OR SINIESTRO>0 OR FUERA_PAIS>0 OR OLVIDO>0 OR FALLECIDO>0 OR CATASTROFE>0 OR NO_QUIERE>0 THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as tiene_motivo,
         ROUND(SUM(TRISTEZA) * 100.0 / SUM(Q), 2) as TRISTEZA,
         ROUND(SUM(MIEDO) * 100.0 / SUM(Q), 2) as MIEDO,
         ROUND(SUM(ENOJO) * 100.0 / SUM(Q), 2) as ENOJO,
         ROUND(SUM(ALIVIO) * 100.0 / SUM(Q), 2) as ALIVIO,
         ROUND(SUM(PREOCUPACION) * 100.0 / SUM(Q), 2) as PREOCUPACION,
         ROUND(SUM(CASE WHEN TRISTEZA>0 OR MIEDO>0 OR ENOJO>0 OR ALIVIO>0 OR PREOCUPACION>0 THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as TOTAL_EMOCION,
-        ROUND(AVG(CASE WHEN PPM > 0 AND PPM < 400 THEN PPM ELSE 130.0 END), 1) as PPM_PROMEDIO
+        ROUND(AVG(CASE WHEN PPM > 0 AND PPM < 400 THEN PPM ELSE 130.0 END), 1) as PPM_PROMEDIO,
+        ROUND(SUM(COALESCE(ILIQUIDEZ, 0)) * 100.0 / SUM(Q), 2) as ILIQUIDEZ
     FROM TRANSCRIPCION_PROCESADA
     WHERE YMD BETWEEN {inicio_ymd} AND {fin_ymd}
     GROUP BY YMD, EMPRESA, [NOMBRE EJECUTIVO], [CODIGO CONTACTO]
@@ -1377,7 +1586,7 @@ def procesar_llamada_individual(row):
             d_chk_json = "{}"
             d_fallados = ""
 
-        # 5. Compliance y riesgo
+        # 5. Compliance y riesgo (Blindado contra eco de plantilla con '|')
         comp = d.get("compliance_y_riesgo", {})
         if isinstance(comp, dict):
             d_infrac = 1 if comp.get("infraccion_ley_cobranza") else 0
@@ -1391,6 +1600,8 @@ def procesar_llamada_individual(row):
             d_infrac = 0
             d_riesgo = "Ninguno"
             d_obs_comp = ""
+        if "|" in d_riesgo or d_riesgo.lower() in ("", "no aplica", "ninguno", "none"):
+            d_riesgo = "Ninguno"
 
         # 6. Justificación
         d_justif = str(d.get("justificacion_ia", "")).strip()
@@ -1419,10 +1630,10 @@ def procesar_llamada_individual(row):
             "tiempo_proc": t_call, "tokens": 0, "v_tok": 0.0, "es_corta": False, "error": str(err)
         }
 
-def etapa_auditoria_ia(inicio_ymd, fin_ymd, stats):
+def etapa_auditoria_ia(inicio_ymd, fin_ymd, stats, modo_ia="selectivo", muestra_coaching_dia=3):
     from concurrent.futures import ThreadPoolExecutor
     t0_etapa = time.perf_counter()
-    emitir("progreso", f"Iniciando Etapa 7: Auditoría Semántica IA Turbo ({OLLAMA_MODEL})...", porcentaje=92, etapa="ia", stats=stats)
+    emitir("progreso", f"Iniciando Etapa 7: Auditoría Semántica IA Capa 3 [{modo_ia.upper()}] ({OLLAMA_MODEL})...", porcentaje=92, etapa="ia", stats=stats)
     
     # 1. Verificar conectividad con Ollama
     try:
@@ -1437,35 +1648,63 @@ def etapa_auditoria_ia(inicio_ymd, fin_ymd, stats):
     conn = get_db_connection()
     cur = conn.cursor()
     
-    query = f"""
-    SELECT 
-        t.rowid, 
-        t.FECHA_GESTION, 
-        t.TELEFONO, 
-        t.RUT_CLIENTE, 
-        t.NOMBRE_EJECUTIVO, 
-        t.EMPRESA, 
-        t.CODIGO_CONTACTO, 
-        t.DURACION, 
-        t.TRANSCRIPCION
-    FROM TRANSCRIPCION t
-    LEFT JOIN TRANSCRIPCION_IA tia ON t.rowid = tia.rowid_transcripcion
-    WHERE tia.rowid_transcripcion IS NULL
-      AND t.FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd}
-      AND t.TRANSCRIPCION IS NOT NULL 
-      AND length(trim(t.TRANSCRIPCION)) > 0
-    ORDER BY t.rowid ASC
-    """
+    # Verificar si TRANSCRIPCION_PROCESADA tiene la columna ESCALAR_LLM (Capa 1+2)
+    tp_cols = {r[1] for r in cur.execute("PRAGMA table_info(TRANSCRIPCION_PROCESADA)").fetchall()}
+    if modo_ia == "selectivo" and "ESCALAR_LLM" in tp_cols:
+        query = f"""
+        WITH base AS (
+            SELECT 
+                t.rowid, t.FECHA_GESTION, t.TELEFONO, t.RUT_CLIENTE,
+                t.NOMBRE_EJECUTIVO, t.EMPRESA, t.CODIGO_CONTACTO, t.DURACION, t.TRANSCRIPCION,
+                COALESCE(tp.ESCALAR_LLM, 0) as escalar,
+                ROW_NUMBER() OVER (
+                    PARTITION BY t.FECHA_GESTION, t.NOMBRE_EJECUTIVO
+                    ORDER BY length(t.TRANSCRIPCION) DESC
+                ) as rn_coaching
+            FROM TRANSCRIPCION t
+            LEFT JOIN TRANSCRIPCION_IA tia ON t.rowid = tia.rowid_transcripcion
+            LEFT JOIN TRANSCRIPCION_PROCESADA tp
+                   ON t.FECHA_GESTION = tp.YMD AND t.TELEFONO = tp.TELEFONO AND t.CODIGO_CONTACTO = tp.[CODIGO CONTACTO]
+            WHERE tia.rowid_transcripcion IS NULL
+              AND t.FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd}
+              AND t.TRANSCRIPCION IS NOT NULL
+              AND length(trim(t.TRANSCRIPCION)) > 150
+        )
+        SELECT rowid, FECHA_GESTION, TELEFONO, RUT_CLIENTE, NOMBRE_EJECUTIVO, EMPRESA, CODIGO_CONTACTO, DURACION, TRANSCRIPCION
+        FROM base
+        WHERE escalar = 1 OR rn_coaching <= {int(muestra_coaching_dia)}
+        ORDER BY rowid ASC
+        """
+    else:
+        query = f"""
+        SELECT 
+            t.rowid, 
+            t.FECHA_GESTION, 
+            t.TELEFONO, 
+            t.RUT_CLIENTE, 
+            t.NOMBRE_EJECUTIVO, 
+            t.EMPRESA, 
+            t.CODIGO_CONTACTO, 
+            t.DURACION, 
+            t.TRANSCRIPCION
+        FROM TRANSCRIPCION t
+        LEFT JOIN TRANSCRIPCION_IA tia ON t.rowid = tia.rowid_transcripcion
+        WHERE tia.rowid_transcripcion IS NULL
+          AND t.FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd}
+          AND t.TRANSCRIPCION IS NOT NULL 
+          AND length(trim(t.TRANSCRIPCION)) > 0
+        ORDER BY t.rowid ASC
+        """
     cur.execute(query)
     pendientes = cur.fetchall()
     conn.close()
 
     total_pendientes = len(pendientes)
     if total_pendientes == 0:
-        emitir("log", f"🛡️ [CHECKPOINT OK] Todas las llamadas ({inicio_ymd} - {fin_ymd}) ya cuentan con auditoría IA consolidada.")
+        emitir("log", f"🛡️ [CHECKPOINT OK] Todas las llamadas objetivo ({inicio_ymd} - {fin_ymd}, modo={modo_ia}) ya cuentan con auditoría IA consolidada.")
         return 0, 0.0
 
-    emitir("log", f"🧠 Llamadas pendientes de auditoría IA encontradas: {total_pendientes}. Motor Turbo {OLLAMA_MODEL} en GPU (Concurrencia x2)...")
+    emitir("log", f"🧠 Capa 3 [{modo_ia.upper()}]: {total_pendientes} llamadas excepcionales/muestra seleccionadas para {OLLAMA_MODEL} en GPU (Concurrencia x2)...")
 
     procesadas = 0
     notas_calidad = []
@@ -1551,7 +1790,7 @@ def auto_sanar_y_sincronizar_dashboard(stats=None, inicio_filtro=None, fin_filtr
         cur = conn.cursor()
 
         # 1. Asegurar esquema básico
-        cur.execute("CREATE TABLE IF NOT EXISTS resumen_maestro (ymd INTEGER, empresa TEXT, nombre_ejecutivo TEXT, codigo_contacto TEXT, total_gestiones INTEGER, SALUDO REAL, TITULAR REAL, FAMILIAR REAL, PRESENTACION REAL, CORDIALIDAD REAL, RECADO REAL, EMPEX REAL, ENCARGO REAL, GRABADO REAL, INFORMACION REAL, MOTIVO REAL, OFERTA REAL, CANALES REAL, COPA REAL, DUDAS REAL, CIERRE REAL, FINAL REAL, INSULTO REAL, RECLAMO REAL, INCUMPLIMIENTO REAL, EQUIVOCADO REAL, [YA PAGO] REAL, tiene_riesgo REAL, CESANTE REAL, SOBREENDEUDADO REAL, ENFERMEDAD REAL, DESCONOCE REAL, SINIESTRO REAL, [FUERA PAIS] REAL, OLVIDO REAL, FALLECIDO REAL, CATASTROFE REAL, [NO QUIERE] REAL, tiene_motivo REAL, TRISTEZA REAL, MIEDO REAL, ENOJO REAL, ALIVIO REAL, PREOCUPACION REAL, TOTAL_EMOCION REAL, PPM_PROMEDIO REAL)")
+        cur.execute("CREATE TABLE IF NOT EXISTS resumen_maestro (ymd INTEGER, empresa TEXT, nombre_ejecutivo TEXT, codigo_contacto TEXT, total_gestiones INTEGER, SALUDO REAL, TITULAR REAL, FAMILIAR REAL, PRESENTACION REAL, CORDIALIDAD REAL, RECADO REAL, EMPEX REAL, ENCARGO REAL, GRABADO REAL, INFORMACION REAL, MOTIVO REAL, OFERTA REAL, CANALES REAL, COPA REAL, DUDAS REAL, CIERRE REAL, FINAL REAL, INSULTO REAL, RECLAMO REAL, INCUMPLIMIENTO REAL, EQUIVOCADO REAL, [YA PAGO] REAL, tiene_riesgo REAL, CESANTE REAL, SOBREENDEUDADO REAL, ENFERMEDAD REAL, DESCONOCE REAL, SINIESTRO REAL, [FUERA PAIS] REAL, OLVIDO REAL, FALLECIDO REAL, CATASTROFE REAL, [NO QUIERE] REAL, tiene_motivo REAL, TRISTEZA REAL, MIEDO REAL, ENOJO REAL, ALIVIO REAL, PREOCUPACION REAL, TOTAL_EMOCION REAL, PPM_PROMEDIO REAL, ILIQUIDEZ REAL)")
 
         # 2. Conteo por día en TRANSCRIPCION con filtro opcional de rango
         where_trans = "WHERE FECHA_GESTION IS NOT NULL AND TRIM(FECHA_GESTION) != ''"
@@ -1616,6 +1855,7 @@ def main():
     parser.add_argument("--inicio", type=int, default=0, help="Fecha inicio YYYYMMDD")
     parser.add_argument("--fin", type=int, default=0, help="Fecha fin YYYYMMDD")
     parser.add_argument("--etapas", type=str, default="all", help="Etapas separadas por comas (gestiones,descarga,match,transcripcion,analisis,resumen,ia)")
+    parser.add_argument("--ia-mode", type=str, default="selectivo", choices=["selectivo", "completo"], help="Modo Capa 3 LLM: selectivo (solo riesgos/discrepancias/muestra) o completo (100%)")
     parser.add_argument("--auto-sync", action="store_true", help="Ejecutar únicamente chequeo y auto-sincronización de llamadas huérfanas")
     args = parser.parse_args()
 
@@ -1708,7 +1948,7 @@ def main():
             etapa_actualizar_resumen(inicio, fin, stats)
 
         if "ia" in etapas_sel:
-            etapa_auditoria_ia(inicio, fin, stats)
+            etapa_auditoria_ia(inicio, fin, stats, modo_ia=args.ia_mode)
 
         emitir("fin", f"Procesamiento finalizado con éxito bajo Pipeline v{PIPELINE_VERSION}.", porcentaje=100, stats=stats)
     except Exception as e:

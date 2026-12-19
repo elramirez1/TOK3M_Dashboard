@@ -165,6 +165,7 @@ app.use('/api/cubo', require('./routes/cubo'));
 app.use('/api/pipeline', require('./routes/pipeline'));
 app.use('/api/operacion', require('./routes/operacion'));
 app.use('/api/ia', require('./routes/ia'));
+app.use('/api/bot-qa', require('./routes/bot_qa'));
 
 // --- INICIO DEL SERVIDOR ---
 const PORT = process.env.PORT || 8000;

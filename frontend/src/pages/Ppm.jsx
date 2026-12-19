@@ -8,7 +8,7 @@ const CustomTooltip = ({ active, payload, label }) => {
     const dataRow = payload[0].payload;
     const title = label || dataRow.NOMBRE_EJECUTIVO || dataRow.EMPRESA || dataRow.name || "Métrica";
     return (
-      <div className="bg-[#1F2937] border border-gray-700 p-3 md:p-4 rounded-xl shadow-2xl backdrop-blur-md">
+      <div className="bg-[#0B0F19]/95 border border-cyan-500/30 p-3.5 md:p-4 rounded-2xl shadow-2xl backdrop-blur-xl">
         <p className="text-gray-400 text-[10px] font-black uppercase mb-1 truncate max-w-[150px]">{title}</p>
         <p className="text-white text-xl md:text-2xl font-black">{Number(payload[0].value).toFixed(2)}</p>
       </div>
@@ -42,13 +42,13 @@ const Ppm = ({ data = {} }) => {
     <div className="space-y-6 md:space-y-8 animate-in fade-in duration-500 pb-10">
       
       {/* 1. TENDENCIA PPM (ÁREA) */}
-      <div className="bg-[#111827] p-5 md:p-10 rounded-[1.5rem] md:rounded-[2.5rem] border border-gray-800 shadow-xl relative overflow-hidden">
+      <div className="bg-[#141d2f]/85 backdrop-blur-md p-5 md:p-10 rounded-3xl border border-white/10 shadow-xl relative overflow-hidden">
         <div className="flex flex-col md:flex-row justify-between items-start mb-6 md:mb-8 gap-4">
           <div>
             <h3 className="text-lg md:text-2xl font-black text-pink-500 uppercase tracking-tighter">Tendencia PPM</h3>
             <p className="text-[10px] text-gray-500 font-bold uppercase tracking-widest mt-1">Velocidad de habla promedio</p>
           </div>
-          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-gray-800/50 flex flex-col items-end w-full md:w-auto">
+          <div className="bg-[#0B0F19] p-4 rounded-2xl border border-white/10 flex flex-col items-end w-full md:w-auto">
             <p className="text-gray-500 text-[8px] md:text-[9px] font-black uppercase tracking-widest">Promedio Selección</p>
             <p className="text-3xl md:text-4xl font-mono font-black text-pink-500 tracking-tighter leading-none">
                 {promedioGeneral.toFixed(2)}
@@ -80,7 +80,7 @@ const Ppm = ({ data = {} }) => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-8">
         
         {/* RANKING EJECUTIVOS */}
-        <div className="bg-[#111827] p-5 md:p-10 rounded-[1.5rem] md:rounded-[2.5rem] border border-gray-800 flex flex-col shadow-xl overflow-hidden h-[500px] md:h-[800px]">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md p-5 md:p-10 rounded-3xl border border-white/10 flex flex-col shadow-xl overflow-hidden h-[500px] md:h-[800px]">
           <h3 className="text-lg md:text-2xl font-black text-emerald-400 mb-6 md:mb-8 uppercase tracking-tighter">Ranking Ejecutivos</h3>
           <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
             <ResponsiveContainer width="100%" height={Math.max(por_ejecutivo.length * 45, 400)}>
@@ -106,7 +106,7 @@ const Ppm = ({ data = {} }) => {
 
         <div className="flex flex-col gap-6 md:gap-8">
           {/* SEGMENTACIÓN VELOCIDAD (PIE) */}
-          <div className="bg-[#111827] p-5 md:p-10 rounded-[1.5rem] md:rounded-[2.5rem] border border-gray-800 h-[380px] md:flex-1 shadow-xl flex flex-col relative">
+          <div className="bg-[#141d2f]/85 backdrop-blur-md p-5 md:p-10 rounded-3xl border border-white/10 h-[380px] md:flex-1 shadow-xl flex flex-col relative">
             <h3 className="text-lg md:text-xl font-black text-blue-400 mb-2 uppercase tracking-tighter">Segmentación Velocidad</h3>
             <div className="flex-1">
               <ResponsiveContainer width="100%" height="100%">
@@ -136,7 +136,7 @@ const Ppm = ({ data = {} }) => {
           </div>
 
           {/* PROMEDIO POR EMPRESA */}
-          <div className="bg-[#111827] p-5 md:p-8 rounded-[1.5rem] md:rounded-[2.5rem] border border-gray-800 h-[380px] md:flex-1 shadow-xl flex flex-col overflow-hidden">
+          <div className="bg-[#141d2f]/85 backdrop-blur-md p-5 md:p-8 rounded-3xl border border-white/10 h-[380px] md:flex-1 shadow-xl flex flex-col overflow-hidden">
             <h3 className="text-lg md:text-xl font-black text-purple-400 mb-4 uppercase tracking-tighter">Promedio por Empresa</h3>
             <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
               <ResponsiveContainer width="100%" height={Math.max(por_empresa.length * 35, 280)}>

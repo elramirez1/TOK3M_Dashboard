@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
+import AppleEmoji from '../components/AppleEmoji';
 import {
   ResponsiveContainer,
   ScatterChart,
@@ -320,10 +321,10 @@ const Correlacion = ({ data = [] }) => {
     <div className="space-y-6 pb-12 font-['Montserrat']">
       
       {/* 1. HEADER DE CONTROL Y NIVEL DE AGREGACIÓN */}
-      <div className="bg-[#111827]/90 backdrop-blur-md p-5 rounded-2xl border border-gray-800 shadow-2xl flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+      <div className="bg-[#141d2f]/85 backdrop-blur-md backdrop-blur-md p-5 rounded-2xl border border-white/10 shadow-2xl flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="text-xl">📐</span>
+            <span className="inline-flex items-center justify-center "><AppleEmoji emoji="📐" className="w-5 h-5" /></span>
             <h1 className="text-lg font-black text-white uppercase tracking-wider">
               Análisis de Correlación & Dispersión Multivariable
             </h1>
@@ -337,7 +338,7 @@ const Correlacion = ({ data = [] }) => {
         </div>
 
         {/* SELECTOR DE NIVEL DE ANÁLISIS */}
-        <div className="flex flex-wrap items-center gap-2 bg-[#0B0F19] p-1.5 rounded-xl border border-gray-800">
+        <div className="flex flex-wrap items-center gap-2 bg-[#0B0F19] p-1.5 rounded-xl border border-white/10">
           <span className="text-[10px] font-bold text-gray-400 uppercase px-2">Agrupación:</span>
           {[
             { id: 'ejecutivo', label: '👤 Por Ejecutivo', desc: 'Promedio ponderado por agente' },
@@ -365,7 +366,7 @@ const Correlacion = ({ data = [] }) => {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="text-yellow-400 text-sm">💡</span>
+              <span className="inline-flex items-center justify-center text-yellow-400 "><AppleEmoji emoji="💡" className="w-4 h-4" /></span>
               <h2 className="text-xs font-black uppercase tracking-wider text-gray-300">
                 Correlaciones más Fuertes Detectadas ({datosProcesados.length} entidades)
               </h2>
@@ -418,11 +419,11 @@ const Correlacion = ({ data = [] }) => {
       )}
 
       {/* 3. MATRIZ DE CORRELACIÓN INTERACTIVA (HEATMAP) */}
-      <div className="bg-[#111827]/90 backdrop-blur-md p-5 rounded-2xl border border-gray-800 shadow-2xl space-y-4">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 pb-2 border-b border-gray-800">
+      <div className="bg-[#141d2f]/85 backdrop-blur-md backdrop-blur-md p-5 rounded-2xl border border-white/10 shadow-2xl space-y-4">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 pb-2 border-b border-white/10">
           <div>
             <h2 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
-              <span>🔥</span> Matriz de Coeficientes de Pearson (NxN)
+              <AppleEmoji emoji="🔥" className="w-4 h-4" /> Matriz de Coeficientes de Pearson (NxN)
             </h2>
             <p className="text-[11px] text-gray-400">
               Haz clic en cualquier celda para generar su gráfico de dispersión y análisis de cuadrantes.
@@ -458,13 +459,13 @@ const Correlacion = ({ data = [] }) => {
           <table className="w-full text-[10px] border-collapse min-w-[700px]">
             <thead>
               <tr>
-                <th className="p-2 text-left text-gray-400 font-bold bg-[#0B0F19] sticky left-0 z-20 border-b border-gray-800 w-44">
+                <th className="p-2 text-left text-gray-400 font-bold bg-[#0B0F19] sticky left-0 z-20 border-b border-white/10 w-44">
                   Variable
                 </th>
                 {variablesMatriz.map(v => (
                   <th
                     key={v.id}
-                    className="p-2 text-center text-gray-300 font-bold border-b border-gray-800 whitespace-nowrap min-w-[70px]"
+                    className="p-2 text-center text-gray-300 font-bold border-b border-white/10 whitespace-nowrap min-w-[70px]"
                     title={v.label}
                   >
                     <div className="truncate max-w-[85px] mx-auto">{v.label}</div>
@@ -504,7 +505,7 @@ const Correlacion = ({ data = [] }) => {
         </div>
 
         {/* LEYENDA DEL GRADIENTE */}
-        <div className="flex flex-wrap items-center justify-between text-[10px] text-gray-400 pt-2 border-t border-gray-800">
+        <div className="flex flex-wrap items-center justify-between text-[10px] text-gray-400 pt-2 border-t border-white/10">
           <div className="flex items-center gap-2">
             <span>Escala Pearson (r):</span>
             <span className="px-2 py-0.5 rounded bg-rose-600/80 text-white font-bold">-1.0 (Negativa)</span>
@@ -521,10 +522,10 @@ const Correlacion = ({ data = [] }) => {
       <div ref={scatterRef} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* GRÁFICO DE DISPERSIÓN (2 COLUMNAS) */}
-        <div className="lg:col-span-2 bg-[#111827]/90 backdrop-blur-md p-5 rounded-2xl border border-gray-800 shadow-2xl space-y-4">
+        <div className="lg:col-span-2 bg-[#141d2f]/85 backdrop-blur-md backdrop-blur-md p-5 rounded-2xl border border-white/10 shadow-2xl space-y-4">
           
           {/* SELECTORES DE EJES */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-3 border-b border-gray-800">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-3 border-b border-white/10">
             {/* EJE X */}
             <div>
               <label className="block text-[9px] font-black uppercase text-pink-400 mb-1">
@@ -577,7 +578,7 @@ const Correlacion = ({ data = [] }) => {
           </div>
 
           {/* STATS DEL CRUCE SELECCIONADO */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#0B0F19] p-3 rounded-xl border border-gray-800 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#0B0F19] p-3 rounded-xl border border-white/10 text-center">
             <div>
               <div className="text-[9px] font-black text-gray-500 uppercase">Pearson (r)</div>
               <div className={`text-base font-black font-mono ${estadisticasPar.r > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
@@ -638,7 +639,7 @@ const Correlacion = ({ data = [] }) => {
                     const d = payload[0].payload;
                     return (
                       <div className="bg-[#0B0F19]/95 backdrop-blur-md p-3 rounded-xl border border-pink-500/40 shadow-2xl text-xs space-y-1">
-                        <div className="font-bold text-white text-sm border-b border-gray-800 pb-1 mb-1">
+                        <div className="font-bold text-white text-sm border-b border-white/10 pb-1 mb-1">
                           {d.label}
                         </div>
                         <div className="flex justify-between gap-4 text-gray-300">
@@ -650,7 +651,7 @@ const Correlacion = ({ data = [] }) => {
                           <span className="font-mono">{d.y}{infoY.unit}</span>
                         </div>
                         {d.gestiones > 0 && (
-                          <div className="flex justify-between gap-4 text-gray-400 text-[10px] pt-1 border-t border-gray-800">
+                          <div className="flex justify-between gap-4 text-gray-400 text-[10px] pt-1 border-t border-white/10">
                             <span>Gestiones:</span>
                             <span className="font-mono text-white">{d.gestiones.toLocaleString()}</span>
                           </div>
@@ -689,10 +690,10 @@ const Correlacion = ({ data = [] }) => {
         </div>
 
         {/* 5. MATRIZ DE CUADRANTES 2x2 DE DESEMPEÑO (1 COLUMNA) */}
-        <div className="bg-[#111827]/90 backdrop-blur-md p-5 rounded-2xl border border-gray-800 shadow-2xl flex flex-col justify-between space-y-4">
+        <div className="bg-[#141d2f]/85 backdrop-blur-md backdrop-blur-md p-5 rounded-2xl border border-white/10 shadow-2xl flex flex-col justify-between space-y-4">
           <div>
             <h3 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-1.5 mb-1">
-              <span>🎯</span> Matriz 2x2 de Desempeño
+              <AppleEmoji emoji="🎯" className="w-4 h-4" /> Matriz 2x2 de Desempeño
             </h3>
             <p className="text-[10px] text-gray-400 mb-4">
               Distribución de agentes según las medias de corte ({infoX.label} vs {infoY.label}).
@@ -758,7 +759,7 @@ const Correlacion = ({ data = [] }) => {
           </div>
 
           {/* EJECUTIVOS MÁS DESTACADOS DE LA MUESTRA */}
-          <div className="pt-3 border-t border-gray-800 space-y-2">
+          <div className="pt-3 border-t border-white/10 space-y-2">
             <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block">
               Representantes en Cuadrantes Extremos:
             </span>

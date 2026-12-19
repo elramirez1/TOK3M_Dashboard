@@ -73,7 +73,7 @@ function buildWhereClause(query) {
     }
 
     if (riesgo === '1' || riesgo === 'true') {
-        whereParts.push("(infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND tipo_riesgo != 'Ninguno' AND tipo_riesgo != ''))");
+        whereParts.push("(infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND tipo_riesgo != 'Ninguno' AND tipo_riesgo != '' AND tipo_riesgo NOT LIKE '%|%'))");
     }
 
     if (notaMax) {
@@ -110,7 +110,7 @@ router.get('/resumen', async (req, res) => {
                 SUM(CASE WHEN estado_acuerdo = 'COMPROMISO_CONDICIONAL' THEN 1 ELSE 0 END) as compromisos_condicionales,
                 SUM(CASE WHEN estado_acuerdo = 'NEGOCIACION_ABIERTA' THEN 1 ELSE 0 END) as negociacion_abierta,
                 SUM(CASE WHEN estado_acuerdo = 'SIN_ACUERDO' THEN 1 ELSE 0 END) as sin_acuerdo,
-                SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND tipo_riesgo != 'Ninguno' AND tipo_riesgo != '') THEN 1 ELSE 0 END) as alertas_compliance,
+                SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND tipo_riesgo != 'Ninguno' AND tipo_riesgo != '' AND tipo_riesgo NOT LIKE '%|%') THEN 1 ELSE 0 END) as alertas_compliance,
                 ROUND(AVG(tiempo_proceso_seg), 2) as tiempo_promedio_inferencia
             FROM TRANSCRIPCION_IA
             ${whereSql}
@@ -136,8 +136,7 @@ router.get('/resumen', async (req, res) => {
         const sqlPosturas = `
             SELECT COALESCE(postura_cliente, 'No informada') as nombre, COUNT(*) as cantidad
             FROM TRANSCRIPCION_IA
-            ${whereSql}
-            WHERE postura_cliente IS NOT NULL AND postura_cliente != ''
+            ${whereSql ? `${whereSql} AND` : 'WHERE'} postura_cliente IS NOT NULL AND postura_cliente != ''
             GROUP BY COALESCE(postura_cliente, 'No informada')
             ORDER BY cantidad DESC
         `;
@@ -149,10 +148,9 @@ router.get('/resumen', async (req, res) => {
                 ROUND(AVG(nota_calidad_ia), 1) as nota_ia,
                 SUM(CASE WHEN estado_acuerdo = 'COMPROMISO_FIRME' THEN 1 ELSE 0 END) as acuerdos_firmes,
                 ROUND(SUM(CASE WHEN estado_acuerdo = 'COMPROMISO_FIRME' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) as tasa_acuerdos,
-                SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND tipo_riesgo != 'Ninguno' AND tipo_riesgo != '') THEN 1 ELSE 0 END) as alertas_riesgo
+                SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND tipo_riesgo != 'Ninguno' AND tipo_riesgo != '' AND tipo_riesgo NOT LIKE '%|%') THEN 1 ELSE 0 END) as alertas_riesgo
             FROM TRANSCRIPCION_IA
-            ${whereSql}
-            WHERE nombre_ejecutivo IS NOT NULL AND nombre_ejecutivo != ''
+            ${whereSql ? `${whereSql} AND` : 'WHERE'} nombre_ejecutivo IS NOT NULL AND nombre_ejecutivo != ''
             GROUP BY nombre_ejecutivo
             ORDER BY total_llamadas DESC
             LIMIT 12
