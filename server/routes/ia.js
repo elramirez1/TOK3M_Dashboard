@@ -17,9 +17,22 @@ const dbGet = (db, sql, params = []) => new Promise((resolve, reject) => {
     db.get(sql, params, (err, row) => err ? reject(err) : resolve(row));
 });
 
+const PAUTA_7_ITEMS = [
+    { key: 'saludo_y_presentacion', label: '1. Saludo y Presentación', short: 'Saludo' },
+    { key: 'identificacion_interlocutor', label: '2. Identificación Interlocutor', short: 'Identificación' },
+    { key: 'aviso_llamada_grabada', label: '3. Aviso Ley Grabación', short: 'Aviso Grabación' },
+    { key: 'informacion_deuda_y_empresa', label: '4. Info Deuda y Empresa', short: 'Deuda/Empresa' },
+    { key: 'indagacion_motivo_no_pago', label: '5. Indagación Motivo No Pago', short: 'Motivo No Pago' },
+    { key: 'oferta_y_canales_pago', label: '6. Oferta Solución y Canales', short: 'Oferta/Canales' },
+    { key: 'cierre_formal_y_compromiso', label: '7. Cierre Formal y Compromiso', short: 'Cierre Formal' },
+];
+
+const RISK_ALERT_COND = "(infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND LOWER(TRIM(tipo_riesgo)) NOT IN ('', 'ninguno', 'no aplica', 'sin riesgo', 'n/a') AND tipo_riesgo NOT LIKE '%|%'))";
+const EVAL_REAL_COND = "COALESCE(items_fallados, '') != 'Audio breve / Sin contacto efectivo'";
+
 // Helper para construir cláusulas WHERE a partir de filtros
 function buildWhereClause(query) {
-    const { inicio, fin, empresas, ejecutivos, contactos, acuerdo, motivo, riesgo, notaMax, search } = query;
+    const { inicio, fin, empresas, ejecutivos, contactos, acuerdo, motivo, riesgo, notaMax, search, soloAlertas, falloItem, tipoRiesgo } = query;
     const whereParts = [];
     const params = [];
 
@@ -73,7 +86,21 @@ function buildWhereClause(query) {
     }
 
     if (riesgo === '1' || riesgo === 'true') {
-        whereParts.push("(infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND tipo_riesgo != 'Ninguno' AND tipo_riesgo != '' AND tipo_riesgo NOT LIKE '%|%'))");
+        whereParts.push(RISK_ALERT_COND);
+    }
+
+    if (tipoRiesgo && tipoRiesgo.trim()) {
+        whereParts.push('tipo_riesgo = ?');
+        params.push(tipoRiesgo.trim());
+    }
+
+    if (soloAlertas === '1' || soloAlertas === 'true') {
+        whereParts.push(`(${RISK_ALERT_COND} OR (nota_calidad_ia < 70 AND ${EVAL_REAL_COND}))`);
+    }
+
+    if (falloItem && falloItem.trim()) {
+        whereParts.push(`${EVAL_REAL_COND} AND items_fallados LIKE ?`);
+        params.push(`%${falloItem.trim()}%`);
     }
 
     if (notaMax) {
@@ -105,15 +132,39 @@ router.get('/resumen', async (req, res) => {
         const sqlKpis = `
             SELECT 
                 COUNT(*) as total_auditadas,
-                ROUND(AVG(nota_calidad_ia), 1) as calidad_promedio_ia,
+                SUM(CASE WHEN ${EVAL_REAL_COND} THEN 1 ELSE 0 END) as llamadas_evaluadas,
+                SUM(CASE WHEN NOT (${EVAL_REAL_COND}) THEN 1 ELSE 0 END) as llamadas_breves,
+                ROUND(AVG(CASE WHEN ${EVAL_REAL_COND} THEN nota_calidad_ia ELSE NULL END), 1) as calidad_promedio_ia,
                 SUM(CASE WHEN estado_acuerdo = 'COMPROMISO_FIRME' THEN 1 ELSE 0 END) as compromisos_firmes,
                 SUM(CASE WHEN estado_acuerdo = 'COMPROMISO_CONDICIONAL' THEN 1 ELSE 0 END) as compromisos_condicionales,
                 SUM(CASE WHEN estado_acuerdo = 'NEGOCIACION_ABIERTA' THEN 1 ELSE 0 END) as negociacion_abierta,
                 SUM(CASE WHEN estado_acuerdo = 'SIN_ACUERDO' THEN 1 ELSE 0 END) as sin_acuerdo,
-                SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND tipo_riesgo != 'Ninguno' AND tipo_riesgo != '' AND tipo_riesgo NOT LIKE '%|%') THEN 1 ELSE 0 END) as alertas_compliance,
+                SUM(CASE WHEN ${RISK_ALERT_COND} THEN 1 ELSE 0 END) as alertas_compliance,
+                SUM(CASE WHEN (${RISK_ALERT_COND} OR (nota_calidad_ia < 70 AND ${EVAL_REAL_COND})) THEN 1 ELSE 0 END) as llamadas_con_alerta,
                 ROUND(AVG(tiempo_proceso_seg), 2) as tiempo_promedio_inferencia
             FROM TRANSCRIPCION_IA
             ${whereSql}
+        `;
+
+        const pautaSumSql = PAUTA_7_ITEMS.map(
+            (it) => `SUM(CASE WHEN ${EVAL_REAL_COND} AND COALESCE(items_fallados, '') LIKE '%${it.key}%' THEN 1 ELSE 0 END) as fallo_${it.key}`
+        ).join(',\n                ');
+
+        const sqlPauta7 = `
+            SELECT
+                SUM(CASE WHEN ${EVAL_REAL_COND} THEN 1 ELSE 0 END) as eval_n,
+                ${pautaSumSql}
+            FROM TRANSCRIPCION_IA
+            ${whereSql}
+        `;
+
+        const sqlTopRiesgos = `
+            SELECT tipo_riesgo as nombre, COUNT(*) as cantidad
+            FROM TRANSCRIPCION_IA
+            ${whereSql ? `${whereSql} AND` : 'WHERE'} tipo_riesgo IS NOT NULL AND LOWER(TRIM(tipo_riesgo)) NOT IN ('', 'ninguno', 'no aplica', 'sin riesgo', 'n/a') AND tipo_riesgo NOT LIKE '%|%'
+            GROUP BY tipo_riesgo
+            ORDER BY cantidad DESC
+            LIMIT 8
         `;
 
         const sqlAcuerdos = `
@@ -145,19 +196,23 @@ router.get('/resumen', async (req, res) => {
             SELECT 
                 nombre_ejecutivo,
                 COUNT(*) as total_llamadas,
-                ROUND(AVG(nota_calidad_ia), 1) as nota_ia,
+                SUM(CASE WHEN ${EVAL_REAL_COND} THEN 1 ELSE 0 END) as evaluadas,
+                ROUND(AVG(CASE WHEN ${EVAL_REAL_COND} THEN nota_calidad_ia ELSE NULL END), 1) as nota_ia,
                 SUM(CASE WHEN estado_acuerdo = 'COMPROMISO_FIRME' THEN 1 ELSE 0 END) as acuerdos_firmes,
                 ROUND(SUM(CASE WHEN estado_acuerdo = 'COMPROMISO_FIRME' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) as tasa_acuerdos,
-                SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND tipo_riesgo != 'Ninguno' AND tipo_riesgo != '' AND tipo_riesgo NOT LIKE '%|%') THEN 1 ELSE 0 END) as alertas_riesgo
+                SUM(CASE WHEN ${RISK_ALERT_COND} THEN 1 ELSE 0 END) as alertas_riesgo,
+                SUM(CASE WHEN (${RISK_ALERT_COND} OR (nota_calidad_ia < 70 AND ${EVAL_REAL_COND})) THEN 1 ELSE 0 END) as total_hallazgos
             FROM TRANSCRIPCION_IA
             ${whereSql ? `${whereSql} AND` : 'WHERE'} nombre_ejecutivo IS NOT NULL AND nombre_ejecutivo != ''
             GROUP BY nombre_ejecutivo
-            ORDER BY total_llamadas DESC
-            LIMIT 12
+            ORDER BY total_hallazgos DESC, nota_ia ASC
+            LIMIT 15
         `;
 
-        const [kpis, acuerdos, motivos, posturas, ejecutivos] = await Promise.all([
+        const [kpis, pautaRow, topRiesgos, acuerdos, motivos, posturas, ejecutivos] = await Promise.all([
             dbGet(db, sqlKpis, params),
+            dbGet(db, sqlPauta7, params),
+            dbAll(db, sqlTopRiesgos, params),
             dbAll(db, sqlAcuerdos, params),
             dbAll(db, sqlMotivos, params),
             dbAll(db, sqlPosturas, params),
@@ -165,14 +220,36 @@ router.get('/resumen', async (req, res) => {
         ]);
 
         const totalAudit = kpis?.total_auditadas || 0;
+        const evalN = pautaRow?.eval_n || 0;
+        const pauta_7_items = PAUTA_7_ITEMS.map((it) => {
+            const fallos = Number(pautaRow?.[`fallo_${it.key}`] || 0);
+            const cumplidos = Math.max(0, evalN - fallos);
+            const falloPct = evalN > 0 ? parseFloat(((fallos * 100.0) / evalN).toFixed(1)) : 0;
+            const cumpPct = evalN > 0 ? parseFloat((100 - falloPct).toFixed(1)) : 0;
+            return {
+                key: it.key,
+                label: it.label,
+                short: it.short,
+                evaluadas: evalN,
+                fallos,
+                cumplidos,
+                fallo_pct: falloPct,
+                cumplimiento_pct: cumpPct
+            };
+        });
+
         const compFirmes = kpis?.compromisos_firmes || 0;
         const tasaFirmes = totalAudit > 0 ? parseFloat(((compFirmes * 100.0) / totalAudit).toFixed(1)) : 0;
         const alertas = kpis?.alertas_compliance || 0;
-        const tasaAlertas = totalAudit > 0 ? parseFloat(((alertas * 100.0) / totalAudit).toFixed(1)) : 0;
+        const conAlerta = kpis?.llamadas_con_alerta || 0;
+        const tasaAlertas = evalN > 0 ? parseFloat(((alertas * 100.0) / evalN).toFixed(1)) : 0;
+        const tasaHallazgos = evalN > 0 ? parseFloat(((conAlerta * 100.0) / evalN).toFixed(1)) : 0;
 
         res.json({
             kpis: {
                 total_auditadas: totalAudit,
+                llamadas_evaluadas: kpis?.llamadas_evaluadas || 0,
+                llamadas_breves: kpis?.llamadas_breves || 0,
                 calidad_promedio_ia: kpis?.calidad_promedio_ia !== null ? kpis.calidad_promedio_ia : 0,
                 compromisos_firmes: compFirmes,
                 tasa_compromisos_firmes: tasaFirmes,
@@ -180,9 +257,13 @@ router.get('/resumen', async (req, res) => {
                 negociacion_abierta: kpis?.negociacion_abierta || 0,
                 sin_acuerdo: kpis?.sin_acuerdo || 0,
                 alertas_compliance: alertas,
+                llamadas_con_alerta: conAlerta,
                 tasa_alertas: tasaAlertas,
+                tasa_hallazgos: tasaHallazgos,
                 tiempo_promedio_inferencia: kpis?.tiempo_promedio_inferencia || 0
             },
+            pauta_7_items,
+            top_riesgos: topRiesgos,
             distribucion_acuerdos: acuerdos.map(a => ({
                 ...a,
                 porcentaje: totalAudit > 0 ? parseFloat(((a.cantidad * 100.0) / totalAudit).toFixed(1)) : 0
@@ -217,6 +298,10 @@ router.get('/llamadas', async (req, res) => {
         const totalRow = await dbGet(db, countSql, params);
         const total = totalRow?.total || 0;
 
+        const orderSql = (req.query.soloAlertas === '1' || req.query.soloAlertas === 'true')
+            ? 'ORDER BY infraccion_ley DESC, nota_calidad_ia ASC, rowid_transcripcion DESC'
+            : 'ORDER BY rowid_transcripcion DESC';
+
         const dataSql = `
             SELECT 
                 rowid_transcripcion,
@@ -248,7 +333,7 @@ router.get('/llamadas', async (req, res) => {
                 created_at
             FROM TRANSCRIPCION_IA
             ${whereSql}
-            ORDER BY rowid_transcripcion DESC
+            ${orderSql}
             LIMIT ? OFFSET ?
         `;
 

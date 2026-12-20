@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { fetchEvidenciaCasos } = require('../utils/evidenciaHelper');
 
 const getFilters = (req) => {
     const { inicio, fin, empresas, ejecutivos, contactos } = req.query;
@@ -141,6 +142,102 @@ router.get('/carteras', async (req, res) => {
     } catch (e) {
         console.error('Error en riesgo carteras:', e);
         res.status(500).send(e.message);
+    }
+});
+
+const RISK_EV_MAP = {
+    INSULTO: 'COALESCE(tp.INSULTO, 0) > 0',
+    RECLAMO: 'COALESCE(tp.RECLAMO, 0) > 0',
+    INCUMPLIMIENTO: 'COALESCE(tp.INCUMPLIMIENTO, 0) > 0',
+    EQUIVOCADO: 'COALESCE(tp.EQUIVOCADO, 0) > 0',
+    'YA PAGO': 'COALESCE(tp.YA_PAGO, 0) > 0',
+    YA_PAGO: 'COALESCE(tp.YA_PAGO, 0) > 0',
+};
+const RISK_ANY_SQL = Object.values(RISK_EV_MAP).slice(0, 5).join(' OR ');
+
+const RISK_FLAG_DEFS = [
+    {
+        col: 'INSULTO',
+        code: 'INSULTO',
+        label: 'Hostilidad y Groserías',
+        rule: 'Lenguaje ofensivo o agresivo detectado en la llamada',
+        keywords: [
+            'hueon', 'hueona', 'hueones', 'huea', 'hueas', 'hueando', 'hueado', 'mamahueo',
+            'weon', 'weona', 'weones', 'wea', 'weas', 'wear', 'weando',
+            'concha tu madre', 'concha de tu madre', 'concha su madre', 'concha de su madre', 'la concha', 'concha la lora',
+            'conchetumadre', 'conchesumadre', 'ctm', 'chucha', 'chuchado', 'culiao', 'culiado', 'culiados',
+            'puta', 'putas', 'mierda', 'carajo', 'estupido', 'estupida', 'idiota', 'imbecil',
+            'tonta', 'tonto', 'callate', 'andate a la', 'andate a la mierda', 'andate a la cresta',
+            'ladrones', 'estafadores', 'sinverguenza', 'miserable'
+        ],
+    },
+    {
+        col: 'RECLAMO',
+        code: 'RECLAMO',
+        label: 'Amenaza SERNAC / Reclamo',
+        rule: 'Escalamiento regulatorio, denuncia o exigencia de cese de llamados',
+        keywords: [
+            'sernac', 'superintendencia', 'cmf',
+            'reclamo', 'reclamos', 'reclamar', 'reclamando', 'reclame', 'reclamacion', 'voy a reclamar',
+            'denuncia', 'denunciar', 'demanda', 'demandar', 'abogado', 'juicio', 'constancia',
+            'acoso', 'acosando', 'hostigamiento', 'hostigando',
+            'me llaman todos los dias', 'llaman todos los dias', 'dejen de llamar', 'no me llamen mas',
+            'no quiero que me llamen', 'hasta cuando llaman', 'aburrido de que llamen', 'aburrida de que llamen',
+            'aburro', 'aburrido', 'aburrida', 'aburre', 'me tiene aburrido', 'me tienen aburrido'
+        ],
+    },
+    {
+        col: 'INCUMPLIMIENTO',
+        code: 'INCUMPLIMIENTO',
+        label: 'Vulneración Ley de Cobranza',
+        rule: 'Contacto Indirecto (CI) con revelación explícita de deuda o monto a tercero',
+        keywords: [
+            'deuda', 'mora', 'morosidad', 'cuota vencida', 'cuotas vencidas',
+            'pesos', 'monto', 'saldo pendiente', 'credito cae', 'mantencion'
+        ],
+    },
+    {
+        col: 'EQUIVOCADO',
+        code: 'EQUIVOCADO',
+        label: 'Número Equivocado',
+        rule: 'Descarte de titularidad o número reasignado/erróneo',
+        keywords: [
+            'equivocado', 'equivocada', 'equivocacion', 'equivocados', 'numero equivocado',
+            'se equivoco de numero', 'no es el numero', 'no es el titular',
+            'no conozco a esa persona', 'no conozco a nadie con ese nombre',
+            'no vive aca', 'no vive aqui', 'este numero es nuevo', 'compre este chip',
+            'marcaste mal', 'se equivoco', 'se equivocaron', 'telefono equivocado', 'no corresponde'
+        ],
+    },
+    {
+        col: 'YA_PAGO',
+        code: 'YA PAGO',
+        aliases: ['YA_PAGO', 'YA PAGO'],
+        label: 'Cliente Ya Pagó',
+        rule: 'Acreditación de pago o transferencia previa por parte del cliente',
+        keywords: [
+            'ya pague', 'ya cancele', 'pague ayer', 'pague hoy', 'esta pagado', 'esta pagada',
+            'quedo pagado', 'quedo pagada', 'listo el pago', 'ya transferi', 'hice la transferencia',
+            'ya deposite', 'comprobante de pago', 'descuento por planilla', 'me descontaron por planilla'
+        ],
+    },
+];
+
+router.get('/evidencia', async (req, res) => {
+    try {
+        const tipo = String(req.query.tipo || 'FINAL').trim().toUpperCase();
+        const conditionSql = RISK_EV_MAP[tipo] || RISK_ANY_SQL;
+        const data = await fetchEvidenciaCasos({
+            reqQuery: req.query,
+            conditionSql,
+            excludeCi: false,
+            flagDefs: RISK_FLAG_DEFS,
+            selectedTipo: tipo,
+        });
+        res.json({ tipo, ...data });
+    } catch (e) {
+        console.error('Error en riesgo evidencia:', e);
+        res.status(500).json({ error: e.message });
     }
 });
 

@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import AppleEmoji from '../components/AppleEmoji';
+import { exportIaPdf } from '../utils/iaPdf';
 import axios from 'axios';
 import {
   ResponsiveContainer,
@@ -50,68 +52,94 @@ const NOMBRES_ITEMS_CHECKLIST = {
 };
 
 const AuditoriaIA = ({ fechaInicio, fechaFin, empsSel = [], ejesSel = [], contSel = [], onNavigateToPipeline }) => {
+  const [activeTab, setActiveTab] = useState('alertas'); // 'alertas' | 'acuerdos' | 'explorador'
   const [resumen, setResumen] = useState(null);
   const [llamadas, setLlamadas] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 15, totalPages: 1 });
   const [cargando, setCargando] = useState(true);
-  
-  // Filtros internos
-  const [filtroRapido, setFiltroRapido] = useState('todos'); // 'todos' | 'firmes' | 'riesgo' | 'baja_calidad' | 'cesante'
+
+  // Foco por defecto en ALERTAS, ERRORES Y DISCREPANCIAS ("Caja Negra")
+  const [filtroRapido, setFiltroRapido] = useState('alertas');
+  const [falloItemSel, setFalloItemSel] = useState('');
+  const [tipoRiesgoSel, setTipoRiesgoSel] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  
+
   // Modal Ficha 360°
   const [modalRowId, setModalRowId] = useState(null);
   const [detalleFicha, setDetalleFicha] = useState(null);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
   const [mostrarTranscripcion, setMostrarTranscripcion] = useState(false);
   const [copiadoFeedback, setCopiadoFeedback] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
-  // Parámetros de petición unificados
-  const getParams = useCallback((page = 1) => {
-    const p = {
-      page,
-      limit: pagination.limit
-    };
+  const kpisRef = useRef(null);
+  const pautaRef = useRef(null);
+  const chartsRef = useRef(null);
+  const bandejaRef = useRef(null);
+
+  // Filtros globales (KPIs y Pauta 7 Ítems sin distorsión)
+  const getGlobalParams = useCallback(() => {
+    const p = {};
     if (fechaInicio) p.inicio = fechaInicio;
     if (fechaFin) p.fin = fechaFin;
     if (empsSel.length > 0) p.empresas = empsSel.join(',');
     if (ejesSel.length > 0) p.ejecutivos = ejesSel.join(',');
     if (contSel.length > 0) p.contactos = contSel.join(',');
+    return p;
+  }, [fechaInicio, fechaFin, empsSel, ejesSel, contSel]);
 
-    // Filtros rápidos
+  // Filtros de la bandeja de llamadas (alertas/errores + ítem fallado)
+  const getLlamadasParams = useCallback((page = 1) => {
+    const p = {
+      ...getGlobalParams(),
+      page,
+      limit: pagination.limit
+    };
+    if (filtroRapido === 'alertas') p.soloAlertas = '1';
     if (filtroRapido === 'firmes') p.acuerdo = 'COMPROMISO_FIRME';
     if (filtroRapido === 'riesgo') p.riesgo = '1';
-    if (filtroRapido === 'baja_calidad') p.notaMax = 70;
+    if (filtroRapido === 'baja_calidad') p.notaMax = 69.9;
     if (filtroRapido === 'cesante') p.motivo = 'CESANTE';
-
+    if (falloItemSel) p.falloItem = falloItemSel;
+    if (tipoRiesgoSel) p.tipoRiesgo = tipoRiesgoSel;
     if (searchQuery.trim()) p.search = searchQuery.trim();
-
     return p;
-  }, [fechaInicio, fechaFin, empsSel, ejesSel, contSel, filtroRapido, searchQuery, pagination.limit]);
+  }, [getGlobalParams, filtroRapido, falloItemSel, tipoRiesgoSel, searchQuery, pagination.limit]);
 
-  // Cargar resumen y listado
-  const fetchData = useCallback(async (page = 1) => {
+  const fetchResumen = useCallback(async () => {
+    try {
+      const res = await api.get('/ia/resumen', { params: getGlobalParams() });
+      setResumen(res.data);
+    } catch (err) {
+      console.error('Error cargando resumen Auditoría IA:', err);
+    }
+  }, [getGlobalParams]);
+
+  const fetchLlamadas = useCallback(async (page = 1) => {
     setCargando(true);
     try {
-      const p = getParams(page);
-      const [resResumen, resLlamadas] = await Promise.all([
-        api.get('/ia/resumen', { params: p }),
-        api.get('/ia/llamadas', { params: p })
-      ]);
-      setResumen(resResumen.data);
+      const resLlamadas = await api.get('/ia/llamadas', { params: getLlamadasParams(page) });
       setLlamadas(resLlamadas.data.llamadas || []);
       setPagination(resLlamadas.data.pagination || { total: 0, page: 1, limit: 15, totalPages: 1 });
     } catch (err) {
-      console.error('Error cargando datos de Auditoría IA:', err);
+      console.error('Error cargando listado Auditoría IA:', err);
     } finally {
       setCargando(false);
     }
-  }, [getParams]);
+  }, [getLlamadasParams]);
+
+  const fetchData = useCallback((page = 1) => {
+    fetchLlamadas(page);
+  }, [fetchLlamadas]);
 
   useEffect(() => {
-    fetchData(1);
-  }, [fetchData]);
+    fetchResumen();
+  }, [fetchResumen]);
+
+  useEffect(() => {
+    fetchLlamadas(1);
+  }, [fetchLlamadas]);
 
   // Manejar búsqueda con Enter o botón
   const handleSearchSubmit = (e) => {
@@ -177,6 +205,69 @@ ${detalleFicha.justificacion_ia}
 
   const kpis = resumen?.kpis || {};
   const totalAuditadas = kpis.total_auditadas || 0;
+  const pauta7 = useMemo(() => (Array.isArray(resumen?.pauta_7_items) ? resumen.pauta_7_items : []), [resumen]);
+  const topRiesgos = useMemo(() => (Array.isArray(resumen?.top_riesgos) ? resumen.top_riesgos : []), [resumen]);
+  const worstPautaItem = useMemo(() => {
+    if (!pauta7.length) return null;
+    return [...pauta7].sort((a, b) => b.fallo_pct - a.fallo_pct)[0];
+  }, [pauta7]);
+  const falloItemLabel = useMemo(() => {
+    if (!falloItemSel) return '';
+    return NOMBRES_ITEMS_CHECKLIST[falloItemSel] || falloItemSel;
+  }, [falloItemSel]);
+
+  const handleExportCsv = () => {
+    if (!llamadas.length) return;
+    const headers = ['Fecha', 'Ejecutivo', 'Cartera', 'Contacto', 'Acuerdo', 'Motivo', 'Nota_IA', 'Items_Fallados', 'Infraccion_Ley', 'Tipo_Riesgo', 'Resumen_Ejecutivo', 'Coaching'];
+    const lines = [
+      headers.join(','),
+      ...llamadas.map((l) => [
+        `"${l.fecha_gestion || ''}"`,
+        `"${String(l.nombre_ejecutivo || '').replace(/"/g, '""')}"`,
+        `"${String(l.empresa || '').replace(/"/g, '""')}"`,
+        `"${l.codigo_contacto || ''}"`,
+        `"${l.estado_acuerdo || ''}"`,
+        `"${l.motivo_categoria || ''}"`,
+        l.nota_calidad_ia ?? '',
+        `"${String(l.items_fallados || '').replace(/"/g, '""')}"`,
+        l.infraccion_ley ?? 0,
+        `"${String(l.tipo_riesgo || '').replace(/"/g, '""')}"`,
+        `"${String(l.resumen_ejecutivo || '').replace(/"/g, '""')}"`,
+        `"${String(l.justificacion_ia || '').replace(/"/g, '""')}"`,
+      ].join(','))
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `TOK3M_Auditoria_IA_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportPdf = async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      await exportIaPdf({
+        refs: { kpisRef, pautaRef, chartsRef },
+        meta: {
+          periodo: fechaInicio && fechaFin ? `${fechaInicio} a ${fechaFin}` : 'Histórico Completo',
+          carteras: empsSel.length > 0 ? empsSel.join(', ') : 'Todas las Carteras',
+          ejecutivos: ejesSel.length > 0 ? `${ejesSel.length} seleccionados` : 'Todos los Ejecutivos',
+          contactos: contSel.length > 0 ? contSel.join(', ') : 'Todos (CP / CD / CI)',
+          casos: totalAuditadas,
+        },
+        llamadas,
+        kpis,
+        pauta7,
+      });
+    } catch (e) {
+      console.error('Error exportando PDF Auditoría IA:', e);
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   // Datos para gráfico Donut de Acuerdos
   const dataDonutAcuerdos = useMemo(() => {
@@ -201,107 +292,135 @@ ${detalleFicha.justificacion_ia}
   return (
     <div className="space-y-8 animate-in fade-in duration-300 font-['Montserrat'] pb-12">
       
-      {/* HEADER DE MÓDULO */}
-      <div className="flex flex-col items-center text-center space-y-4 pt-2">
-        <div className="flex flex-col sm:flex-row items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center justify-center  text-purple-400 animate-pulse"><AppleEmoji emoji="🧠" className="w-8 h-8" /></span>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black uppercase tracking-wider text-purple-400 drop-shadow-[0_0_20px_rgba(168,85,247,0.3)]">
-              AUDITORÍA SEMÁNTICA IA & COACHING
-            </h1>
+      {/* HEADER EJECUTIVO DE MÓDULO */}
+      <div className="rounded-2xl bg-gradient-to-br from-[#141D2F] via-[#111827] to-[#0F172A] border border-[#283548] p-5 shadow-xl">
+        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                <AppleEmoji emoji="🚨" size={14} /> Foco en Alertas, Brechas &amp; Caja Negra
+              </span>
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                Qwen 2.5 · Evaluadas: {Number(kpis.llamadas_evaluadas || 0).toLocaleString('es-CL')}
+              </span>
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                Breves omitidas: {Number(kpis.llamadas_breves || 0).toLocaleString('es-CL')}
+              </span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+              Auditoría Semántica IA: Pauta 7 Ítems, Alertas &amp; Coaching
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400">
+              Prioriza incumplimientos legales, fallos en la pauta objetiva de 7 ítems y discrepancias detectadas por el LLM sobre transcripciones reales.
+            </p>
           </div>
-          <span className="rounded-full border border-purple-400/80 bg-purple-500/20 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-purple-300 shadow-[0_0_15px_rgba(168,85,247,0.3)] flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-purple-400 animate-ping"></span>
-            QWEN 2.5 7B · LOCAL GPU
-          </span>
-        </div>
 
-        {/* PILLS DE SISTEMAS CONECTADOS */}
-        <div className="flex flex-wrap justify-center items-center gap-2.5 pt-1">
-          <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-purple-300">
-            COMPRENSIÓN DEL LENGUAJE REAL
-          </span>
-          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
-            DETECCIÓN DE ACUERDOS FIRMES
-          </span>
-          <span className="rounded-full border border-blue-500/40 bg-blue-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-blue-300">
-            CHECKLIST 7 ÍTEMS CON CITAS TEXTUALES
-          </span>
-          <span className="rounded-full border border-red-500/40 bg-red-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-red-300">
-            COMPLIANCE LEY SERNAC
-          </span>
-          <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-            COACHING ACCIONABLE PARA EL GESTOR
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex p-1 rounded-xl bg-[#0B0F19] border border-[#283548]">
+              {[
+                { id: 'alertas', label: 'Alertas & Pauta 7', emoji: '🚨' },
+                { id: 'acuerdos', label: 'Acuerdos & Motivos', emoji: '📊' },
+                { id: 'explorador', label: 'Todas las Llamadas', emoji: '📋' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    activeTab === t.id
+                      ? 'bg-purple-500/25 text-purple-200 border border-purple-500/40'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  <AppleEmoji emoji={t.emoji} size={13} />
+                  <span>{t.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <button
+              onClick={handleExportCsv}
+              disabled={llamadas.length === 0}
+              className="flex items-center gap-1.5 bg-[#0B0F19] hover:border-cyan-500/50 text-slate-300 hover:text-cyan-300 border border-[#283548] font-bold px-3 py-2 rounded-xl text-xs transition-all disabled:opacity-40"
+            >
+              CSV
+            </button>
+            <button
+              onClick={handleExportPdf}
+              disabled={exportingPdf || totalAuditadas === 0}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-500/20 transition-all disabled:opacity-40"
+            >
+              {exportingPdf ? 'Generando...' : 'Exportar PDF'}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* TARJETAS PRINCIPALES DE KPIS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        
-        {/* KPI 1: TOTAL LLAMADAS AUDITADAS */}
-        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-purple-400 block">Llamadas Auditadas por IA</span>
-              <div className="text-3xl sm:text-4xl font-black text-white mt-2 font-mono tracking-tight">
-                {totalAuditadas.toLocaleString()}
-              </div>
-            </div>
-            <span className="inline-flex items-center justify-center  p-3 bg-purple-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="🎙️" className="w-6 h-6" /></span>
+      {/* 4 MACRO KPIS ORIENTADOS A RIESGO Y BRECHA */}
+      <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div
+          onClick={() => { setFiltroRapido('alertas'); setActiveTab('alertas'); }}
+          className="cursor-pointer bg-[#141D2F] border border-rose-500/35 hover:border-rose-400 rounded-2xl p-4 shadow-lg transition-all"
+        >
+          <div className="flex justify-between items-center text-xs font-bold text-rose-300">
+            <span>LLAMADAS CON HALLAZGO</span>
+            <AppleEmoji emoji="🚨" size={16} />
           </div>
-          <div className="text-[10px] text-gray-400 mt-3 flex items-center gap-1.5 font-bold">
-            <span className="w-2 h-2 rounded-full bg-purple-400"></span>
-            <span>Telemetría: {kpis.tiempo_promedio_inferencia || 0}s promedio por llamada</span>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-rose-400 font-mono">
+              {Number(kpis.llamadas_con_alerta || 0).toLocaleString('es-CL')}
+            </span>
+            <span className="text-xs font-bold text-rose-300 bg-rose-500/15 px-2 py-0.5 rounded-md">
+              {kpis.tasa_hallazgos || 0}% evaluadas
+            </span>
           </div>
+          <p className="text-[11px] text-slate-400 mt-1.5">Infracción legal, riesgo o nota IA &lt; 70%</p>
         </div>
 
-        {/* KPI 2: TASA COMPROMISOS FIRMES */}
-        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400 block">Tasa de Compromisos Firmes</span>
-              <div className="text-3xl sm:text-4xl font-black text-emerald-400 mt-2 font-mono tracking-tight">
-                {kpis.tasa_compromisos_firmes || 0}%
-              </div>
-            </div>
-            <span className="inline-flex items-center justify-center  p-3 bg-emerald-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="🤝" className="w-6 h-6" /></span>
+        <div
+          onClick={() => { setFiltroRapido('riesgo'); setActiveTab('alertas'); }}
+          className="cursor-pointer bg-[#141D2F] border border-red-500/30 hover:border-red-400 rounded-2xl p-4 shadow-lg transition-all"
+        >
+          <div className="flex justify-between items-center text-xs font-bold text-red-300">
+            <span>ALERTAS COMPLIANCE / LEY</span>
+            <AppleEmoji emoji="⚖️" size={16} />
           </div>
-          <div className="text-[10px] text-gray-400 mt-3 font-bold">
-            <span className="text-white font-black">{kpis.compromisos_firmes || 0}</span> compromisos con fecha y monto pactado
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-red-400 font-mono">
+              {Number(kpis.alertas_compliance || 0).toLocaleString('es-CL')}
+            </span>
+            <span className="text-xs font-bold text-red-300 bg-red-500/15 px-2 py-0.5 rounded-md">
+              {kpis.tasa_alertas || 0}%
+            </span>
           </div>
+          <p className="text-[11px] text-slate-400 mt-1.5">Riesgos SERNAC / privacidad / hostilidad</p>
         </div>
 
-        {/* KPI 3: CALIDAD OBJETIVA PROMEDIO */}
-        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-cyan-400 block">Nota Promedio Calidad IA</span>
-              <div className="text-3xl sm:text-4xl font-black text-cyan-300 mt-2 font-mono tracking-tight">
-                {kpis.calidad_promedio_ia || 0}%
-              </div>
-            </div>
-            <span className="inline-flex items-center justify-center  p-3 bg-cyan-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="⚖️" className="w-6 h-6" /></span>
+        <div className="bg-[#141D2F] border border-[#283548] rounded-2xl p-4 shadow-lg">
+          <div className="flex justify-between items-center text-xs font-bold text-cyan-300">
+            <span>NOTA PAUTA 7 ÍTEMS (IA)</span>
+            <AppleEmoji emoji="📋" size={16} />
           </div>
-          <div className="text-[10px] text-gray-400 mt-3 font-bold">
-            Pauta estructurada de 7 ítems normativos
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-cyan-300 font-mono">{kpis.calidad_promedio_ia || 0}%</span>
+            {worstPautaItem && (
+              <span className="text-[10px] font-bold text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-md truncate">
+                Peor: {worstPautaItem.short} ({worstPautaItem.fallo_pct}% falla)
+              </span>
+            )}
           </div>
+          <p className="text-[11px] text-slate-400 mt-1.5">Promedio sobre {Number(kpis.llamadas_evaluadas || 0).toLocaleString('es-CL')} llamadas sustantivas</p>
         </div>
 
-        {/* KPI 4: COMPLIANCE Y RIESGOS */}
-        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
-          <div className="flex justify-between items-start">
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-red-400 block">Alertas de Compliance / Ley</span>
-              <div className="text-3xl sm:text-4xl font-black text-red-400 mt-2 font-mono tracking-tight">
-                {kpis.alertas_compliance || 0}
-              </div>
-            </div>
-            <span className="inline-flex items-center justify-center  p-3 bg-red-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="🚨" className="w-6 h-6" /></span>
+        <div className="bg-[#141D2F] border border-[#283548] rounded-2xl p-4 shadow-lg">
+          <div className="flex justify-between items-center text-xs font-bold text-emerald-300">
+            <span>ACUERDOS FIRMES &amp; GPU</span>
+            <AppleEmoji emoji="🤝" size={16} />
           </div>
-          <div className="text-[10px] text-gray-400 mt-3 font-bold">
-            <span className="text-red-400 font-bold">{kpis.tasa_alertas || 0}%</span> de llamadas con riesgo legal detectado
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-emerald-400 font-mono">{kpis.tasa_compromisos_firmes || 0}%</span>
+            <span className="text-xs font-bold text-slate-300">({Number(kpis.compromisos_firmes || 0).toLocaleString('es-CL')} firmes)</span>
           </div>
+          <p className="text-[11px] text-slate-400 mt-1.5">Inferencia promedio: {kpis.tiempo_promedio_inferencia || 0}s / llamada</p>
         </div>
       </div>
 
@@ -328,385 +447,418 @@ ${detalleFicha.justificacion_ia}
         </div>
       )}
 
-      {/* SECCIÓN ANALÍTICA: DONUT DE ACUERDOS + TOP MOTIVOS TOK3M */}
-      {totalAuditadas > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
-          {/* GRÁFICO 1: DISTRIBUCIÓN DE ACUERDOS DE PAGO */}
-          <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xs font-black uppercase tracking-[0.2em] text-purple-400 flex items-center gap-2">
-                  <AppleEmoji emoji="🤝" className="w-4 h-4" /> Desenlace de la Negociación
-                </h2>
-                <span className="text-[10px] text-gray-500 font-bold">{totalAuditadas} auditadas</span>
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* TAB 1: ALERTAS, BRECHAS & RESUMEN PAUTA 7 ÍTEMS                         */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {activeTab === 'alertas' && totalAuditadas > 0 && (
+        <div className="space-y-6">
+
+          {/* BLOQUE 1: RESUMEN PAUTA OBJETIVA DE 7 ÍTEMS */}
+          <div ref={pautaRef} className="rounded-2xl bg-[#141D2F] border border-[#283548] p-5 shadow-xl">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4">
+              <div>
+                <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                  <AppleEmoji emoji="📊" size={16} />
+                  Resumen Pauta Objetiva de 7 Ítems (Cumplimiento vs Falla)
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Haz clic en cualquier ítem para filtrar abajo las llamadas donde el ejecutivo lo incumplió.
+                </p>
               </div>
-              <div className="h-56 relative">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={dataDonutAcuerdos}
-                      dataKey="value"
-                      nameKey="name"
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={55}
-                      outerRadius={85}
-                      paddingAngle={4}
-                    >
-                      {dataDonutAcuerdos.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} stroke="#111827" strokeWidth={2} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      content={({ active, payload }) => {
-                        if (active && payload && payload.length) {
-                          const d = payload[0].payload;
-                          return (
-                            <div className="bg-gray-900 border border-gray-700 p-2.5 rounded-xl shadow-xl text-xs font-mono">
-                              <span className="font-bold text-white block">{d.name}</span>
-                              <span className="text-purple-400 font-bold">{d.value.toLocaleString()} llamadas ({d.porcentaje}%)</span>
-                            </div>
-                          );
-                        }
-                        return null;
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
+              {falloItemSel && (
+                <button
+                  onClick={() => setFalloItemSel('')}
+                  className="px-3 py-1 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold cursor-pointer"
+                >
+                  ✕ Quitar filtro: {falloItemLabel}
+                </button>
+              )}
             </div>
 
-            {/* LEYENDA PERSONALIZADA */}
-            <div className="grid grid-cols-2 gap-2 pt-4 border-t border-white/10">
-              {dataDonutAcuerdos.map((item, idx) => (
-                <div key={idx} className="flex items-center justify-between text-[10px] font-bold p-1.5 rounded-lg bg-[#0B0F19]/60">
-                  <div className="flex items-center gap-1.5 truncate pr-1">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }}></span>
-                    <span className="text-gray-300 truncate">{item.name}</span>
-                  </div>
-                  <span className="text-white font-mono shrink-0">{item.porcentaje}%</span>
-                </div>
-              ))}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-7 gap-3">
+              {pauta7.map((it) => {
+                const active = falloItemSel === it.key;
+                const crit = it.fallo_pct >= 40;
+                const warn = it.fallo_pct >= 20 && it.fallo_pct < 40;
+                return (
+                  <button
+                    key={it.key}
+                    onClick={() => setFalloItemSel(active ? '' : it.key)}
+                    className={`text-left p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                      active
+                        ? 'bg-rose-500/20 border-rose-400 ring-1 ring-rose-400 shadow-lg'
+                        : crit
+                        ? 'bg-rose-950/25 border-rose-500/35 hover:border-rose-400'
+                        : warn
+                        ? 'bg-amber-950/20 border-amber-500/30 hover:border-amber-400'
+                        : 'bg-[#0B0F19]/80 border-[#283548] hover:border-emerald-500/40'
+                    }`}
+                  >
+                    <div className="text-[11px] font-extrabold text-white leading-snug">{it.label}</div>
+                    <div>
+                      <div className="flex items-baseline justify-between">
+                        <span className={`text-xl font-black font-mono ${crit ? 'text-rose-400' : warn ? 'text-amber-300' : 'text-emerald-400'}`}>
+                          {it.cumplimiento_pct}%
+                        </span>
+                        <span className="text-[10px] font-mono font-bold text-rose-300">
+                          {it.fallo_pct}% falla
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1.5">
+                        <div
+                          className={`h-full rounded-full ${crit ? 'bg-rose-500' : warn ? 'bg-amber-400' : 'bg-emerald-500'}`}
+                          style={{ width: `${it.cumplimiento_pct}%` }}
+                        />
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono mt-1">
+                        {it.fallos.toLocaleString('es-CL')} fallos / {it.evaluadas.toLocaleString('es-CL')}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* GRÁFICO 2: TOP MOTIVOS DE NO PAGO TOK3M */}
-          <div className="lg:col-span-2 bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xs font-black uppercase tracking-[0.2em] text-purple-400 flex items-center gap-2">
-                  <AppleEmoji emoji="🎯" className="w-4 h-4" /> Motivos de No Pago (Taxonomía Oficial TOK3M)
-                </h2>
-                <span className="text-[10px] bg-purple-500/10 text-purple-300 px-2 py-0.5 rounded-md font-bold">
-                  Clasificación Contextual
-                </span>
-              </div>
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={dataBarrasMotivos} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" horizontal={false} />
-                    <XAxis type="number" stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} />
-                    <YAxis dataKey="name" type="category" stroke="#6b7280" tick={{ fontSize: 9, fill: '#d1d5db', fontWeight: 'bold' }} width={90} />
-                    <Tooltip
-                      content={({ active, payload }) => {
-                        if (active && payload && payload.length) {
-                          const d = payload[0].payload;
-                          return (
-                            <div className="bg-gray-900 border border-gray-700 p-2.5 rounded-xl shadow-xl text-xs font-mono">
-                              <span className="font-bold text-white block">{d.name}</span>
-                              <span className="text-amber-400 font-bold">{d.cantidad.toLocaleString()} llamadas ({d.porcentaje}%)</span>
-                            </div>
-                          );
-                        }
-                        return null;
-                      }}
-                    />
-                    <Bar dataKey="cantidad" radius={[0, 8, 8, 0]}>
-                      {dataBarrasMotivos.map((_, index) => (
-                        <Cell key={`bar-${index}`} fill={COLORES_MOTIVOS[index % COLORES_MOTIVOS.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+          {/* BLOQUE 2: EJECUTIVOS CON MAYOR RIESGO + TOP ALERTAS DETECTADAS */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <div className="xl:col-span-7 rounded-2xl bg-[#141D2F] border border-[#283548] p-5 shadow-xl">
+              <h3 className="text-sm font-extrabold text-white mb-1 flex items-center gap-2">
+                <AppleEmoji emoji="🎯" size={15} /> Ejecutivos con Mayor Foco de Riesgo / Coaching (Caja Negra)
+              </h3>
+              <p className="text-xs text-slate-400 mb-3">Ordenados por mayor cantidad de hallazgos críticos y menor nota IA (clic para filtrar).</p>
+              <div className="overflow-x-auto max-h-64">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="sticky top-0 bg-[#0B0F19] text-slate-400 text-[10px] uppercase">
+                    <tr>
+                      <th className="p-2.5">Ejecutivo</th>
+                      <th className="p-2.5 text-right">Eval.</th>
+                      <th className="p-2.5 text-right">Nota IA</th>
+                      <th className="p-2.5 text-right">Alertas Ley</th>
+                      <th className="p-2.5 text-right">Hallazgos</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#283548]/50">
+                    {(resumen?.ranking_ejecutivos || []).slice(0, 10).map((ej) => (
+                      <tr
+                        key={ej.nombre_ejecutivo}
+                        onClick={() => { setSearchTerm(ej.nombre_ejecutivo); setSearchQuery(ej.nombre_ejecutivo); }}
+                        className="hover:bg-white/[0.04] cursor-pointer"
+                      >
+                        <td className="p-2.5 font-bold text-white whitespace-normal leading-tight">{ej.nombre_ejecutivo}</td>
+                        <td className="p-2.5 text-right font-mono text-slate-300">{ej.evaluadas || ej.total_llamadas}</td>
+                        <td className={`p-2.5 text-right font-mono font-bold ${Number(ej.nota_ia) < 60 ? 'text-rose-400' : Number(ej.nota_ia) < 75 ? 'text-amber-300' : 'text-emerald-400'}`}>
+                          {ej.nota_ia || 0}%
+                        </td>
+                        <td className="p-2.5 text-right font-mono font-bold text-red-400">{ej.alertas_riesgo || 0}</td>
+                        <td className="p-2.5 text-right font-mono font-bold text-rose-300">{ej.total_hallazgos || 0}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
-            <div className="text-[10px] text-gray-500 pt-3 border-t border-white/10 flex items-center justify-between">
-              <span>Taxonomía evaluada por comprensión semántica profunda de la justificación del cliente</span>
-              <span className="text-purple-400 font-bold">TOK3M Speech Analytics</span>
+
+            <div className="xl:col-span-5 rounded-2xl bg-[#141D2F] border border-[#283548] p-5 shadow-xl">
+              <div className="flex items-start justify-between gap-2 mb-1">
+                <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                  <AppleEmoji emoji="⚠️" size={15} /> Tipologías de Riesgo Detectadas por IA
+                </h3>
+                {tipoRiesgoSel && (
+                  <button
+                    onClick={() => setTipoRiesgoSel('')}
+                    className="text-[11px] font-bold text-rose-300 hover:underline cursor-pointer shrink-0"
+                  >
+                    ✕ Limpiar
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-slate-400 mb-3">Haz clic en cualquier alerta para ver sus grabaciones abajo.</p>
+              {topRiesgos.length > 0 ? (
+                <div className="space-y-2">
+                  {topRiesgos.map((r) => {
+                    const active = tipoRiesgoSel === r.nombre;
+                    return (
+                      <button
+                        key={r.nombre}
+                        onClick={() => {
+                          const next = active ? '' : r.nombre;
+                          setTipoRiesgoSel(next);
+                          setFiltroRapido('riesgo');
+                          setFalloItemSel('');
+                          setSearchTerm('');
+                          setSearchQuery('');
+                          setTimeout(() => {
+                            bandejaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }, 80);
+                        }}
+                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs transition-all cursor-pointer ${
+                          active
+                            ? 'bg-rose-500/25 border-rose-400 ring-1 ring-rose-400 shadow-lg'
+                            : 'bg-[#0B0F19]/80 border-rose-500/25 hover:border-rose-400'
+                        }`}
+                      >
+                        <span className="font-bold text-rose-200 text-left">{r.nombre}</span>
+                        <span className="font-mono font-black text-rose-400 bg-rose-500/15 px-2.5 py-0.5 rounded-lg">
+                          {Number(r.cantidad).toLocaleString('es-CL')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-10 text-center text-xs text-slate-400 bg-[#0B0F19]/50 rounded-xl">
+                  Sin infracciones legales tipificadas en este filtro.
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* SECCIÓN EXPLORADOR: TABLA DE LLAMADAS & FILTROS RÁPIDOS */}
-      <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
-        
-        {/* HEADER DE SECCIÓN Y CONTROLES */}
-        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-white/10 pb-6">
-          <div>
-            <h2 className="text-xs font-black uppercase tracking-[0.2em] text-purple-400 flex items-center gap-2">
-              <AppleEmoji emoji="📋" className="w-4 h-4" /> Expedientes de Auditoría IA & Fichas de Coaching
-            </h2>
-            <div className="text-[10px] text-gray-500 font-bold mt-1">
-              Haz clic en cualquier caso para ver la justificación pedagógica, citas textuales y checklist detallado
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* TAB 2: ACUERDOS, MOTIVOS & POSTURAS                                     */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {activeTab === 'acuerdos' && totalAuditadas > 0 && (
+        <div ref={chartsRef} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="bg-[#141D2F] border border-[#283548] rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+            <div>
+              <h3 className="text-sm font-extrabold text-white mb-1 flex items-center gap-2">
+                <AppleEmoji emoji="🤝" size={15} /> Desenlace de la Negociación
+              </h3>
+              <p className="text-xs text-slate-400 mb-3">Clasificación semántica real del acuerdo.</p>
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={dataDonutAcuerdos} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={55} outerRadius={85} paddingAngle={4}>
+                      {dataDonutAcuerdos.map((entry, idx) => <Cell key={idx} fill={entry.color} stroke="#0B0F19" strokeWidth={2} />)}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{ backgroundColor: '#0B0F19', borderColor: '#334155', borderRadius: '12px', fontSize: '12px' }}
+                      formatter={(v, name, props) => [`${v} (${props.payload.porcentaje}%)`, name]}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-3 border-t border-[#283548]">
+              {dataDonutAcuerdos.map((item, idx) => (
+                <div key={idx} className="flex items-center justify-between text-[11px] font-bold p-1.5 rounded-lg bg-[#0B0F19]">
+                  <span className="flex items-center gap-1.5 truncate pr-1">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                    <span className="text-slate-300 truncate">{item.name}</span>
+                  </span>
+                  <span className="text-white font-mono">{item.porcentaje}%</span>
+                </div>
+              ))}
             </div>
           </div>
 
-          {/* BUSCADOR */}
-          <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full lg:w-auto">
-            <div className="relative flex-1 lg:w-72">
-              <input
-                type="text"
-                placeholder="Buscar RUT, Teléfono, Ejecutivo o Resumen..."
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                className="w-full bg-[#0B0F19] h-10 px-3 pl-8 border border-gray-700 rounded-xl text-xs font-bold text-white outline-none focus:border-purple-500 transition-colors"
-              />
-              <span className="inline-flex items-center justify-center absolute left-2.5 top-2.5 text-gray-500 "><AppleEmoji emoji="🔍" className="w-4 h-4" /></span>
-              {searchTerm && (
+          <div className="lg:col-span-2 bg-[#141D2F] border border-[#283548] rounded-2xl p-5 shadow-xl">
+            <h3 className="text-sm font-extrabold text-white mb-1 flex items-center gap-2">
+              <AppleEmoji emoji="🎯" size={15} /> Motivos de No Pago &amp; Postura del Cliente
+            </h3>
+            <p className="text-xs text-slate-400 mb-3">Objeciones contextuales extraídas por Qwen 2.5.</p>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={dataBarrasMotivos} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" horizontal={false} />
+                  <XAxis type="number" stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} />
+                  <YAxis dataKey="name" type="category" stroke="#6b7280" tick={{ fontSize: 10, fill: '#d1d5db', fontWeight: 'bold' }} width={115} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#0B0F19', borderColor: '#334155', borderRadius: '12px', fontSize: '12px' }}
+                    formatter={(v, _, p) => [`${v} (${p.payload.porcentaje}%)`, 'Llamadas']}
+                  />
+                  <Bar dataKey="cantidad" radius={[0, 8, 8, 0]} barSize={20}>
+                    {dataBarrasMotivos.map((_, index) => <Cell key={index} fill={COLORES_MOTIVOS[index % COLORES_MOTIVOS.length]} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* BANDEJA PRIORIZADA DE HALLAZGOS / EXPLORADOR (VISIBLE EN TAB 1 Y TAB 3) */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {(activeTab === 'alertas' || activeTab === 'explorador') && totalAuditadas > 0 && (
+        <div ref={bandejaRef} className="bg-[#141D2F] border border-[#283548] rounded-2xl shadow-xl overflow-hidden scroll-mt-6">
+          <div className="p-4 border-b border-[#283548] flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 bg-[#111827]/70">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'alertas', label: '🚨 Solo Alertas y Errores' },
+                { id: 'riesgo', label: '⚖️ Ley / Riesgo' },
+                { id: 'baja_calidad', label: '📉 Nota < 70%' },
+                { id: 'todos', label: '📋 Todas (incl. Correctas)' },
+                { id: 'firmes', label: '🤝 Firmes' },
+                { id: 'cesante', label: '💼 Cesantía' },
+              ].map((btn) => (
                 <button
-                  type="button"
-                  onClick={handleClearSearch}
-                  className="absolute right-2.5 top-2.5 text-gray-400 hover:text-white text-xs"
+                  key={btn.id}
+                  onClick={() => {
+                    setFiltroRapido(btn.id);
+                    if (btn.id !== 'riesgo') setTipoRiesgoSel('');
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                    filtroRapido === btn.id
+                      ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
+                      : 'bg-[#0B0F19] text-slate-400 border-[#283548] hover:text-white'
+                  }`}
                 >
-                  ✕
+                  {btn.label}
+                </button>
+              ))}
+              {tipoRiesgoSel && (
+                <button
+                  onClick={() => setTipoRiesgoSel('')}
+                  className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-red-500/20 text-red-200 border border-red-400/50 cursor-pointer"
+                >
+                  ✕ {tipoRiesgoSel}
                 </button>
               )}
             </div>
-            <button
-              type="submit"
-              className="bg-purple-600/30 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/40 px-4 h-10 rounded-xl text-xs font-black uppercase tracking-wider transition-all"
-            >
-              Buscar
-            </button>
-          </form>
-        </div>
 
-        {/* CHIPS DE FILTRO RÁPIDO */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[10px] font-black uppercase tracking-wider text-gray-500 mr-2">Filtros Rápidos:</span>
-          
-          <button
-            onClick={() => setFiltroRapido('todos')}
-            className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-              filtroRapido === 'todos' 
-                ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30' 
-                : 'bg-[#0B0F19] text-gray-400 border border-white/10 hover:border-gray-700'
-            }`}
-          >
-            Todos ({pagination.total})
-          </button>
-
-          <button
-            onClick={() => setFiltroRapido('firmes')}
-            className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
-              filtroRapido === 'firmes' 
-                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' 
-                : 'bg-[#0B0F19] text-emerald-400 border border-emerald-900/50 hover:border-emerald-700'
-            }`}
-          >
-            <AppleEmoji emoji="🟢" className="w-4 h-4" /> Compromiso Firme
-          </button>
-
-          <button
-            onClick={() => setFiltroRapido('riesgo')}
-            className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
-              filtroRapido === 'riesgo' 
-                ? 'bg-red-600 text-white shadow-md shadow-red-600/30' 
-                : 'bg-[#0B0F19] text-red-400 border border-red-900/50 hover:border-red-700'
-            }`}
-          >
-            <AppleEmoji emoji="🚨" className="w-4 h-4" /> Alertas Compliance
-          </button>
-
-          <button
-            onClick={() => setFiltroRapido('baja_calidad')}
-            className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
-              filtroRapido === 'baja_calidad' 
-                ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30' 
-                : 'bg-[#0B0F19] text-amber-400 border border-amber-900/50 hover:border-amber-700'
-            }`}
-          >
-            <AppleEmoji emoji="⚠️" className="w-4 h-4" /> Calidad &lt; 70%
-          </button>
-
-          <button
-            onClick={() => setFiltroRapido('cesante')}
-            className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
-              filtroRapido === 'cesante' 
-                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' 
-                : 'bg-[#0B0F19] text-blue-400 border border-blue-900/50 hover:border-blue-700'
-            }`}
-          >
-            <AppleEmoji emoji="💼" className="w-4 h-4" /> Cesantes
-          </button>
-        </div>
-
-        {/* TABLA PRINCIPAL DE LLAMADAS */}
-        <div className="overflow-x-auto rounded-2xl border border-white/10">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#0B0F19] text-[10px] font-black uppercase tracking-wider text-gray-400 border-b border-white/10">
-              <tr>
-                <th className="py-3 px-4">Fecha / Teléfono</th>
-                <th className="py-3 px-4">Ejecutivo & Cartera</th>
-                <th className="py-3 px-4">Resumen Ejecutivo IA</th>
-                <th className="py-3 px-4">Motivo No Pago</th>
-                <th className="py-3 px-4">Acuerdo de Pago</th>
-                <th className="py-3 px-4 text-center">Calidad IA</th>
-                <th className="py-3 px-4 text-center">Compliance</th>
-                <th className="py-3 px-4 text-center">Acción</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/[0.07] font-medium">
-              {cargando ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-gray-500">
-                    <div className="animate-spin text-2xl mb-2">⏳</div>
-                    Cargando auditorías semánticas IA...
-                  </td>
-                </tr>
-              ) : llamadas.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-gray-500 font-bold">
-                    No se encontraron llamadas que coincidan con los filtros.
-                  </td>
-                </tr>
-              ) : (
-                llamadas.map((c) => {
-                  const nota = c.nota_calidad_ia || 0;
-                  const notaColor = nota >= 80 ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30' :
-                                    nota >= 65 ? 'text-amber-400 bg-amber-500/10 border-amber-500/30' :
-                                    'text-red-400 bg-red-500/10 border-red-500/30';
-                  
-                  const tieneAlerta = c.infraccion_ley === 1 || (c.tipo_riesgo && c.tipo_riesgo !== 'Ninguno');
-
-                  return (
-                    <tr 
-                      key={c.rowid_transcripcion} 
-                      className="hover:bg-purple-950/10 transition-colors cursor-pointer group"
-                      onClick={() => abrirFicha(c.rowid_transcripcion)}
-                    >
-                      {/* FECHA Y TELÉFONO */}
-                      <td className="py-3 px-4">
-                        <div className="font-mono font-bold text-white">{c.telefono}</div>
-                        <div className="text-[10px] text-gray-500">{c.fecha_gestion} · {c.duracion_audio}</div>
-                      </td>
-
-                      {/* EJECUTIVO */}
-                      <td className="py-3 px-4">
-                        <div className="font-bold text-gray-200 truncate max-w-[140px]">{c.nombre_ejecutivo}</div>
-                        <div className="text-[10px] text-purple-400 uppercase font-bold">{c.empresa}</div>
-                      </td>
-
-                      {/* RESUMEN EJECUTIVO */}
-                      <td className="py-3 px-4 max-w-xs">
-                        <p className="line-clamp-2 text-gray-300 text-[11px] leading-relaxed group-hover:text-white transition-colors">
-                          {c.resumen_ejecutivo || 'Sin resumen disponible.'}
-                        </p>
-                      </td>
-
-                      {/* MOTIVO TOK3M */}
-                      <td className="py-3 px-4">
-                        <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-gray-800 text-amber-300 border border-gray-700">
-                          {c.motivo_categoria || 'SIN_OBJECION'}
-                        </span>
-                        {c.motivo_detalle && (
-                          <div className="text-[10px] text-gray-500 truncate max-w-[120px] mt-0.5">
-                            {c.motivo_detalle}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* ESTADO ACUERDO */}
-                      <td className="py-3 px-4">
-                        <span 
-                          className="inline-block px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border"
-                          style={{
-                            color: COLORES_ACUERDO[c.estado_acuerdo] || '#94a3b8',
-                            backgroundColor: `${COLORES_ACUERDO[c.estado_acuerdo] || '#94a3b8'}15`,
-                            borderColor: `${COLORES_ACUERDO[c.estado_acuerdo] || '#94a3b8'}40`
-                          }}
-                        >
-                          {LABELS_ACUERDO[c.estado_acuerdo] || c.estado_acuerdo || 'Sin Acuerdo'}
-                        </span>
-                        {c.fecha_compromiso && c.fecha_compromiso !== 'No aplica' && (
-                          <div className="text-[10px] text-emerald-400 font-mono mt-0.5 font-bold">
-                            📅 {c.fecha_compromiso}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* CALIDAD IA */}
-                      <td className="py-3 px-4 text-center">
-                        <span className={`inline-block px-2.5 py-1 rounded-lg text-xs font-mono font-black border ${notaColor}`}>
-                          {nota}%
-                        </span>
-                        <div className="text-[9px] text-gray-500 mt-0.5">
-                          {c.puntos_obtenidos || 0}/{c.puntos_maximos || 7} pts
-                        </div>
-                      </td>
-
-                      {/* COMPLIANCE */}
-                      <td className="py-3 px-4 text-center">
-                        {tieneAlerta ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-red-500/20 text-red-400 border border-red-500/40">
-                            <AppleEmoji emoji="🚨" className="w-4 h-4" /> {c.tipo_riesgo || 'Riesgo'}
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-gray-500 font-bold">
-                            ✓ Cumple
-                          </span>
-                        )}
-                      </td>
-
-                      {/* ACCIÓN */}
-                      <td className="py-3 px-4 text-center">
-                        <button
-                          onClick={(e) => { e.stopPropagation(); abrirFicha(c.rowid_transcripcion); }}
-                          className="bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border border-purple-500/30"
-                        >
-                          Ficha 360°
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
+            <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full lg:w-auto">
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Buscar ejecutivo, RUT, fono o texto..."
+                className="w-full lg:w-64 bg-[#0B0F19] border border-[#283548] rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500"
+              />
+              {searchQuery && (
+                <button type="button" onClick={handleClearSearch} className="text-xs text-rose-400 font-bold">✕</button>
               )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* PAGINACIÓN */}
-        {pagination.totalPages > 1 && (
-          <div className="flex justify-between items-center pt-2 text-xs font-bold text-gray-400">
-            <div>
-              Mostrando página <span className="text-white font-mono">{pagination.page}</span> de <span className="text-white font-mono">{pagination.totalPages}</span> ({pagination.total} llamadas en total)
-            </div>
-            <div className="flex gap-2">
-              <button
-                disabled={pagination.page <= 1}
-                onClick={() => fetchData(pagination.page - 1)}
-                className="px-4 py-1.5 rounded-xl bg-[#0B0F19] hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed border border-white/10 text-white uppercase text-[10px] tracking-wider transition-all"
-              >
-                ◀ Anterior
+              <button type="submit" className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold">
+                Buscar
               </button>
-              <button
-                disabled={pagination.page >= pagination.totalPages}
-                onClick={() => fetchData(pagination.page + 1)}
-                className="px-4 py-1.5 rounded-xl bg-[#0B0F19] hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed border border-white/10 text-white uppercase text-[10px] tracking-wider transition-all"
-              >
-                Siguiente ▶
-              </button>
-            </div>
+            </form>
           </div>
-        )}
-      </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#0B0F19] text-slate-400 uppercase tracking-wider text-[10px] font-black border-b border-[#283548]">
+                  <th className="p-3.5 pl-4">Fecha / Contacto</th>
+                  <th className="p-3.5">Ejecutivo &amp; Cartera</th>
+                  <th className="p-3.5 text-center">Nota IA</th>
+                  <th className="p-3.5">Ítems Fallados (Pauta 7)</th>
+                  <th className="p-3.5">Alerta / Riesgo</th>
+                  <th className="p-3.5">Hallazgo / Coaching</th>
+                  <th className="p-3.5 text-center pr-4">Expediente</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#283548]/50">
+                {cargando ? (
+                  <tr>
+                    <td colSpan="7" className="p-10 text-center text-xs text-purple-300 font-bold animate-pulse">
+                      Consultando hallazgos de Auditoría IA...
+                    </td>
+                  </tr>
+                ) : llamadas.length === 0 ? (
+                  <tr>
+                    <td colSpan="7" className="p-10 text-center text-xs text-slate-400">
+                      No hay llamadas en esta categoría de filtro. Prueba cambiar a "Todas (incl. Correctas)".
+                    </td>
+                  </tr>
+                ) : (
+                  llamadas.map((row) => {
+                    const esAlerta = Number(row.infraccion_ley) === 1 || (row.tipo_riesgo && row.tipo_riesgo !== 'Ninguno' && !String(row.tipo_riesgo).includes('|'));
+                    const nota = Number(row.nota_calidad_ia || 0);
+                    const fallosArr = String(row.items_fallados || '')
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter((s) => s && s !== 'Ninguno' && s !== 'Audio breve / Sin contacto efectivo');
+
+                    return (
+                      <tr key={row.rowid_transcripcion} onClick={() => abrirFicha(row.rowid_transcripcion)} className="hover:bg-white/[0.03] transition-colors cursor-pointer">
+                        <td className="p-3 pl-4 whitespace-nowrap">
+                          <div className="font-mono font-bold text-white">{row.fecha_gestion}</div>
+                          <div className="text-[10px] text-slate-400 font-mono">{row.codigo_contacto} · {row.duracion_audio}</div>
+                        </td>
+                        <td className="p-3 min-w-[160px]">
+                          <div className="font-bold text-white leading-tight">{row.nombre_ejecutivo}</div>
+                          <div className="text-[10px] text-purple-300 font-semibold">{row.empresa}</div>
+                        </td>
+                        <td className="p-3 text-center whitespace-nowrap">
+                          <span className={`font-mono font-black text-sm ${nota >= 80 ? 'text-emerald-400' : nota >= 65 ? 'text-amber-300' : 'text-rose-400'}`}>
+                            {nota.toFixed(0)}%
+                          </span>
+                          <div className="text-[10px] text-slate-400 font-mono">{row.puntos_obtenidos}/{row.puntos_maximos}</div>
+                        </td>
+                        <td className="p-3 max-w-[230px]">
+                          {fallosArr.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {fallosArr.slice(0, 3).map((fk) => (
+                                <span key={fk} className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[10px] font-semibold">
+                                  {(NOMBRES_ITEMS_CHECKLIST[fk] || fk).replace(/^\d+\.\s*/, '')}
+                                </span>
+                              ))}
+                              {fallosArr.length > 3 && <span className="text-[10px] text-rose-300 font-bold">+{fallosArr.length - 3}</span>}
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-emerald-400 font-bold">7/7 Cumple ✓</span>
+                          )}
+                        </td>
+                        <td className="p-3 whitespace-nowrap">
+                          {esAlerta ? (
+                            <span className="px-2 py-0.5 rounded-lg bg-red-500/20 text-red-300 border border-red-500/40 text-[10px] font-bold">
+                              {row.tipo_riesgo && row.tipo_riesgo !== 'Ninguno' ? row.tipo_riesgo : 'Infracción Ley'}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-500">Sin alerta</span>
+                          )}
+                        </td>
+                        <td className="p-3 max-w-[260px]">
+                          <p className="text-[11px] text-slate-300 line-clamp-2">{row.justificacion_ia || row.resumen_ejecutivo}</p>
+                        </td>
+                        <td className="p-3 text-center pr-4">
+                          <button
+                            onClick={(e) => { e.stopPropagation(); abrirFicha(row.rowid_transcripcion); }}
+                            className="px-3 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 text-[11px] font-bold transition-all cursor-pointer"
+                          >
+                            Ficha 360°
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {pagination.totalPages > 1 && (
+            <div className="p-4 border-t border-[#283548] flex items-center justify-between text-xs text-slate-400">
+              <span>
+                Mostrando página <b className="text-white">{pagination.page}</b> de <b className="text-white">{pagination.totalPages}</b> ({Number(pagination.total).toLocaleString('es-CL')} casos)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={pagination.page <= 1}
+                  onClick={() => fetchData(pagination.page - 1)}
+                  className="px-3 py-1.5 rounded-xl bg-[#0B0F19] border border-[#283548] text-white disabled:opacity-40 cursor-pointer"
+                >
+                  ◀ Anterior
+                </button>
+                <button
+                  disabled={pagination.page >= pagination.totalPages}
+                  onClick={() => fetchData(pagination.page + 1)}
+                  className="px-3 py-1.5 rounded-xl bg-[#0B0F19] border border-[#283548] text-white disabled:opacity-40 cursor-pointer"
+                >
+                  Siguiente ▶
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* MODAL / DRAWER DE FICHA 360° DE AUDITORÍA IA                              */}
       {/* ========================================================================= */}
-      {modalRowId && (
+      {modalRowId && createPortal(
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
           <div className="bg-[#141d2f]/85 backdrop-blur-md border border-purple-500/40 rounded-3xl w-full max-w-4xl max-h-[92vh] overflow-y-auto shadow-2xl relative flex flex-col">
             
@@ -994,7 +1146,8 @@ ${detalleFicha.justificacion_ia}
             </div>
 
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
     </div>

@@ -4,6 +4,7 @@
 const express = require('express');
 const { Pool } = require('pg');
 const cors = require('cors');
+const zlib = require('zlib');
 
 const app = express();
 
@@ -50,9 +51,31 @@ if (sqliteAdapter.isAvailable()) {
 app.use(cors());
 app.use(express.json());
 
+// Compresión HTTP GZIP nativa para payloads JSON grandes (> 16 KB)
+app.use((req, res, next) => {
+    const origJson = res.json.bind(res);
+    res.json = (body) => {
+        const accept = String(req.headers['accept-encoding'] || '');
+        if (!accept.includes('gzip')) return origJson(body);
+        const jsonStr = JSON.stringify(body);
+        if (jsonStr.length < 16384) {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            return res.send(jsonStr);
+        }
+        zlib.gzip(Buffer.from(jsonStr), (err, compressed) => {
+            if (err) return origJson(body);
+            res.setHeader('Content-Encoding', 'gzip');
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Vary', 'Accept-Encoding');
+            return res.send(compressed);
+        });
+    };
+    next();
+});
+
 // --- PUENTE PARA DESARROLLO LOCAL (Solo si no hay DB local ni Postgres) ---
 app.use('/api', async (req, res, next) => {
-    if (req.path.startsWith('/auth/') || req.path.startsWith('/pipeline') || req.path.startsWith('/operacion') || req.path.startsWith('/ia')) return next();
+    if (req.path.startsWith('/auth/') || req.path.startsWith('/usuarios') || req.path.startsWith('/pipeline') || req.path.startsWith('/operacion') || req.path.startsWith('/ia')) return next();
     if (!dbConectada && (!sqliteAdapter || !sqliteAdapter.ready) && !process.env.RAILWAY_ENVIRONMENT) {
         try {
             const queryStr = req.url.includes('?') ? '?' + req.url.split('?')[1] : '';
@@ -74,17 +97,21 @@ app.use('/api', async (req, res, next) => {
 // ==========================================
 // --- REINTEGRACIÓN: AUTENTICACIÓN ---
 // ==========================================
-app.post('/api/auth/login', (req, res) => {
-    const { username, password } = req.body;
-    // Esta es la lógica que tenías en tu PC
-    if (username === 'admin' && password === 'admin123') {
-        return res.json({ 
-            token: 'fake-jwt-token', 
-            user: 'admin',
-            message: 'Bienvenido al sistema TOK3M'
-        });
+const { router: usuariosRouter, authenticateLogin, ensureUsersSchema } = require('./routes/usuarios');
+ensureUsersSchema().catch((err) => console.error('Error inicializando users.db:', err));
+
+app.post('/api/auth/login', async (req, res) => {
+    try {
+        const { username, password } = req.body || {};
+        const session = await authenticateLogin(username, password);
+        if (session) {
+            return res.json(session);
+        }
+        return res.status(401).json({ message: 'Credenciales inválidas' });
+    } catch (e) {
+        console.error('Error en login:', e);
+        return res.status(500).json({ message: 'Error interno de autenticación' });
     }
-    return res.status(401).json({ message: 'Credenciales inválidas' });
 });
 
 // --- ENDPOINT: HEATMAP ---
@@ -112,26 +139,36 @@ app.get('/api/heatmap', async (req, res) => {
     }
 });
 
-// --- ENDPOINT: STATS (KPIS) ---
+// --- ENDPOINT: STATS (KPIS PONDERADOS + TODOS LOS FILTROS) ---
 app.get('/api/stats', async (req, res) => {
     try {
         const poolToUse = req.app.get('pool');
-        const { inicio, fin } = req.query;
-        let w = '';
+        const { inicio, fin, empresas, ejecutivos, contactos } = req.query;
+        const conditions = [];
         if (inicio && fin) {
-            const i = inicio.replace(/-/g, '');
-            const f = fin.replace(/-/g, '');
-            w = `WHERE ymd BETWEEN ${i} AND ${f}`;
+            const i = parseInt(String(inicio).replace(/-/g, ''), 10);
+            const f = parseInt(String(fin).replace(/-/g, ''), 10);
+            if (!Number.isNaN(i) && !Number.isNaN(f)) conditions.push(`ymd BETWEEN ${i} AND ${f}`);
         }
+        if (empresas && empresas !== 'null' && empresas !== '') {
+            conditions.push(`empresa = ANY(string_to_array('${String(empresas).replace(/'/g, "''")}', ','))`);
+        }
+        if (ejecutivos && ejecutivos !== 'null' && ejecutivos !== '') {
+            conditions.push(`nombre_ejecutivo = ANY(string_to_array('${String(ejecutivos).replace(/'/g, "''")}', ','))`);
+        }
+        if (contactos && contactos !== 'null' && contactos !== '') {
+            conditions.push(`codigo_contacto = ANY(string_to_array('${String(contactos).replace(/'/g, "''")}', ','))`);
+        }
+        const w = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
         const queryMaestra = `
             SELECT 
                 SUM(total_gestiones)::bigint as t,
-                AVG("FINAL") as c,
-                (SUM(tiene_riesgo)::float / NULLIF(SUM(total_gestiones), 0)) * 100 as r,
-                AVG(tiene_motivo) as m,
-                AVG("TOTAL_EMOCION") as e,
-                AVG("PPM_PROMEDIO") as p
+                (SUM(COALESCE("FINAL", 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0)) as c,
+                (SUM(COALESCE(tiene_riesgo, 0))::float / NULLIF(SUM(total_gestiones), 0)) * 100 as r,
+                (SUM(COALESCE(tiene_motivo, 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0)) as m,
+                (SUM(COALESCE("TOTAL_EMOCION", 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0)) as e,
+                (SUM(CASE WHEN COALESCE("PPM_PROMEDIO", 0) > 0 THEN "PPM_PROMEDIO" * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN COALESCE("PPM_PROMEDIO", 0) > 0 THEN total_gestiones ELSE 0 END), 0)) as p
             FROM resumen_maestro 
             ${w}
         `;
@@ -166,6 +203,8 @@ app.use('/api/pipeline', require('./routes/pipeline'));
 app.use('/api/operacion', require('./routes/operacion'));
 app.use('/api/ia', require('./routes/ia'));
 app.use('/api/bot-qa', require('./routes/bot_qa'));
+app.use('/api/usuarios', usuariosRouter);
+app.use('/api/ejecutivo360', require('./routes/ejecutivo360'));
 
 // --- INICIO DEL SERVIDOR ---
 const PORT = process.env.PORT || 8000;

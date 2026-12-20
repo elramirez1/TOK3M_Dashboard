@@ -42,7 +42,12 @@ Responde ÚNICAMENTE con un JSON válido con estas reglas exactas:
 - negociacion_y_acuerdo.estado_acuerdo: elige UN solo valor entre COMPROMISO_FIRME, COMPROMISO_CONDICIONAL, NEGOCIACION_ABIERTA, SIN_ACUERDO. Solo usa COMPROMISO_FIRME si el cliente acepta una fecha o pago concreto.
 - negociacion_y_acuerdo.postura_cliente: elige UN solo valor entre Colaboradora, Evasiva, Agresiva, Indecisa, Sin fondos.
 - auditoria_calidad_objetiva.checklist_items: evalúa cada uno de los 7 ítems de forma independiente (true SOLO si hay evidencia textual real, false si se omite o la llamada se cortó antes). Recalcula puntos_obtenidos (0 a 7) y nota_final_porcentaje = round(puntos_obtenidos * 100 / 7, 1).
-- compliance_y_riesgo.tipo_riesgo_detectado: elige UN solo valor exacto entre Ninguno, Reclamo Sernac, Agresividad Gestor, Insulto Cliente, Revelacion Datos a Tercero. Si no hay infracción ni insulto ni reclamo, escribe exactamente "Ninguno".
+- compliance_y_riesgo.tipo_riesgo_detectado: elige UN solo valor exacto entre Ninguno, Reclamo Sernac, Agresividad Gestor, Insulto Cliente, Revelacion Datos a Tercero.
+  * "Revelacion Datos a Tercero": ÚNICAMENTE si el interlocutor dice NO ser el titular (familiar, tercero, teléfono equivocado) y el ejecutivo igual revela la deuda o montos. Si el cliente dice "sí", "con él" o "con ella", NUNCA uses esta opción.
+  * "Reclamo Sernac": ÚNICAMENTE si el cliente menciona literalmente SERNAC, CMF, reclamo, denuncia, demanda o abogado.
+  * "Agresividad Gestor": ÚNICAMENTE si el ejecutivo insulta, grita o amenaza.
+  * "Insulto Cliente": ÚNICAMENTE si el cliente dice groserías o insulta.
+  * Si no hay evidencia literal de lo anterior (aunque falten ítems de pauta como el aviso de grabación), escribe exactamente "Ninguno" y "infraccion_ley_cobranza": false.
 
 Estructura JSON requerida:
 {
@@ -130,6 +135,12 @@ def asegurar_indices_bd():
     cur.execute("CREATE INDEX IF NOT EXISTS idx_transcripcion_fecha ON TRANSCRIPCION(FECHA_GESTION);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_transcripcion_fecha_tel ON TRANSCRIPCION(FECHA_GESTION, TELEFONO);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_resumen_maestro_ymd ON resumen_maestro(ymd);")
+    try:
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_tp_ymd ON TRANSCRIPCION_PROCESADA(YMD);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_tp_emp_ymd ON TRANSCRIPCION_PROCESADA(EMPRESA, YMD);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_tp_eje_ymd ON TRANSCRIPCION_PROCESADA([NOMBRE EJECUTIVO], YMD);")
+    except Exception:
+        pass
     
     # Tabla de Auditoría IA con Checkpointing Total
     cur.execute("""
@@ -975,6 +986,13 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
             return lambda t: int(len(t) >= 55 and bool(pat.search(t[max(45, int(len(t) * 0.65)):])))
         return lambda t: int(bool(pat.search(t)))
 
+    def make_matcher_excl(kws, excl_kws=None, window="full"):
+        base_fn = make_matcher(kws, window=window)
+        pat_excl = compile_union_regex(excl_kws or [])
+        if pat_excl is None:
+            return base_fn
+        return lambda t: base_fn(pat_excl.sub(' ', t))
+
     df['SALUDO']       = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_saludo, window="inicio"))
     df['TITULAR']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_titular, window="apertura"))
     df['FAMILIAR']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_familiar))
@@ -1045,12 +1063,18 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     df['DUDAS']  = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_dudas))
     df['CIERRE'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_cierre, window="cierre"))
 
-    # Emociones (v2 conductual)
-    df['TRISTEZA']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.e_triste))
-    df['MIEDO']        = df['TRANSCRIPCION'].apply(make_matcher(dvar.e_miedo))
-    df['ENOJO']        = df['TRANSCRIPCION'].apply(make_matcher(dvar.e_enojo))
-    df['ALIVIO']       = df['TRANSCRIPCION'].apply(make_matcher(dvar.e_alivio))
-    df['PREOCUPACION'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.e_preocupacion))
+    # Emociones (v2.1 conductual con exclusión de falsos positivos contextuales)
+    df['TRISTEZA']     = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_triste, getattr(dvar, 'e_triste_exclusion', [])))
+    df['MIEDO']        = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_miedo, getattr(dvar, 'e_miedo_exclusion', [])))
+    df['ENOJO']        = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_enojo, getattr(dvar, 'e_enojo_exclusion', [])))
+    df['ALIVIO']       = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_alivio, getattr(dvar, 'e_alivio_exclusion', [])))
+    df['PREOCUPACION'] = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_preocupacion, getattr(dvar, 'e_preocupacion_exclusion', [])))
+
+    # Clima conductual y pragmático en cobranza (v2.5)
+    df['COLABORACION'] = df['TRANSCRIPCION'].apply(make_matcher_excl(getattr(dvar, 'e_colaboracion', []), getattr(dvar, 'e_colaboracion_exclusion', [])))
+    df['SATURACION']   = df['TRANSCRIPCION'].apply(make_matcher_excl(getattr(dvar, 'e_saturacion', []), getattr(dvar, 'e_saturacion_exclusion', [])))
+    df['EVASION']      = df['TRANSCRIPCION'].apply(make_matcher_excl(getattr(dvar, 'e_evasion', []), getattr(dvar, 'e_evasion_exclusion', [])))
+    df['EMPATIA_EJEC'] = df['TRANSCRIPCION'].apply(make_matcher_excl(getattr(dvar, 'e_empatia_ejecutivo', []), getattr(dvar, 'e_empatia_exclusion', [])))
 
     # Riesgos y Ya Pagó
     df['INSULTO']    = df['TRANSCRIPCION'].apply(make_matcher(dvar.r_groserias))
@@ -1179,13 +1203,41 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
         df['ML_ACUERDO'] = ml_res['ML_ACUERDO']
         df['ML_MOTIVO'] = ml_res['ML_MOTIVO']
         df['ML_RIESGO'] = ml_res['ML_RIESGO']
+        df['ML_POSTURA'] = ml_res.get('ML_POSTURA', ['NEUTRA'] * len(df))
         df['ML_CONFIANZA'] = ml_res['ML_CONFIANZA']
     except Exception as e_ml:
         emitir("log", f"⚠️ Capa 2 ML omitida preventivamente ({e_ml}).")
         df['ML_ACUERDO'] = 'NO_MODELO'
         df['ML_MOTIVO'] = 'SIN_OBJECION'
         df['ML_RIESGO'] = 'NORMAL'
+        df['ML_POSTURA'] = 'NEUTRA'
         df['ML_CONFIANZA'] = 1.0
+
+    # Postura Conversacional Completa (4 estados mutuamente excluyentes: 100% cobertura CD+CP)
+    tensa_mask = (
+        (df['ENOJO'] == 1) | (df['MIEDO'] == 1) | (df['TRISTEZA'] == 1) |
+        (df['PREOCUPACION'] == 1) | (df['SATURACION'] == 1) |
+        (df['INSULTO'] == 1) | (df['RECLAMO'] == 1) |
+        (df['ML_POSTURA'] == 'TENSA')
+    )
+    colab_mask = (
+        (~tensa_mask) & (
+            (df['ALIVIO'] == 1) | (df['COLABORACION'] == 1) |
+            (df['COPA'] == 1) | (df['ML_POSTURA'] == 'COLABORADORA')
+        )
+    )
+    evasiva_mask = (
+        (~tensa_mask) & (~colab_mask) & (
+            (df['EVASION'] == 1) | (df['ES_CORTE_ABRUPTO'] == 1) |
+            (df['CONTEO PALABRAS'] <= 35) | (df['ML_POSTURA'] == 'EVASIVA')
+        )
+    )
+    neutra_mask = (~tensa_mask) & (~colab_mask) & (~evasiva_mask)
+    df['POSTURA_CLIMA'] = np.select(
+        [tensa_mask, colab_mask, evasiva_mask, neutra_mask],
+        ['TENSA', 'COLABORADORA', 'EVASIVA', 'NEUTRA'],
+        default='NEUTRA'
+    )
 
     # Gatillo inteligente Capa 3 (ESCALAR_LLM = 1 solo para ~10-15% de casos excepcionales)
     cond_riesgo_esc = (df['INSULTO'] == 1) | (df['RECLAMO'] == 1) | (df['INCUMPLIMIENTO'] == 1) | (df['YA_PAGO'] == 1) | (df['ML_RIESGO'] != 'NORMAL')
@@ -1204,9 +1256,15 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
         "ML_ACUERDO": "TEXT",
         "ML_MOTIVO": "TEXT",
         "ML_RIESGO": "TEXT",
+        "ML_POSTURA": "TEXT",
         "ML_CONFIANZA": "REAL",
         "ESCALAR_LLM": "INTEGER",
-        "ILIQUIDEZ": "INTEGER"
+        "ILIQUIDEZ": "INTEGER",
+        "COLABORACION": "INTEGER",
+        "SATURACION": "INTEGER",
+        "EVASION": "INTEGER",
+        "EMPATIA_EJEC": "INTEGER",
+        "POSTURA_CLIMA": "TEXT"
     }
     if existentes_tp:
         for col_name, col_type in nuevas_cols_tp.items():
@@ -1308,13 +1366,28 @@ def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
         PREOCUPACION REAL,
         TOTAL_EMOCION REAL,
         PPM_PROMEDIO REAL,
-        ILIQUIDEZ REAL
+        ILIQUIDEZ REAL,
+        COLABORACION REAL DEFAULT 0,
+        SATURACION REAL DEFAULT 0,
+        EVASION REAL DEFAULT 0,
+        EMPATIA_EJEC REAL DEFAULT 0,
+        POSTURA_COLAB REAL DEFAULT 0,
+        POSTURA_TENSA REAL DEFAULT 0,
+        POSTURA_EVASIVA REAL DEFAULT 0,
+        POSTURA_NEUTRA REAL DEFAULT 0,
+        CASOS_TENSION REAL DEFAULT 0,
+        CASOS_CONTENIDOS REAL DEFAULT 0
     )
     """)
 
     existentes_rm = {r[1] for r in cur.execute("PRAGMA table_info(resumen_maestro)").fetchall()}
-    if "ILIQUIDEZ" not in existentes_rm:
-        cur.execute("ALTER TABLE resumen_maestro ADD COLUMN ILIQUIDEZ REAL DEFAULT 0")
+    for col_rm in [
+        "ILIQUIDEZ", "COLABORACION", "SATURACION", "EVASION", "EMPATIA_EJEC",
+        "POSTURA_COLAB", "POSTURA_TENSA", "POSTURA_EVASIVA", "POSTURA_NEUTRA",
+        "CASOS_TENSION", "CASOS_CONTENIDOS"
+    ]:
+        if col_rm not in existentes_rm:
+            cur.execute(f"ALTER TABLE resumen_maestro ADD COLUMN {col_rm} REAL DEFAULT 0")
 
     cur.execute(f"DELETE FROM resumen_maestro WHERE ymd BETWEEN {inicio_ymd} AND {fin_ymd}")
     cur.execute(f"""
@@ -1325,7 +1398,10 @@ def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
         CIERRE, FINAL, INSULTO, RECLAMO, INCUMPLIMIENTO, EQUIVOCADO, "YA PAGO",
         tiene_riesgo, CESANTE, SOBREENDEUDADO, ENFERMEDAD, DESCONOCE, SINIESTRO,
         "FUERA PAIS", OLVIDO, FALLECIDO, CATASTROFE, "NO QUIERE", tiene_motivo,
-        TRISTEZA, MIEDO, ENOJO, ALIVIO, PREOCUPACION, TOTAL_EMOCION, PPM_PROMEDIO, ILIQUIDEZ
+        TRISTEZA, MIEDO, ENOJO, ALIVIO, PREOCUPACION, TOTAL_EMOCION, PPM_PROMEDIO, ILIQUIDEZ,
+        COLABORACION, SATURACION, EVASION, EMPATIA_EJEC,
+        POSTURA_COLAB, POSTURA_TENSA, POSTURA_EVASIVA, POSTURA_NEUTRA,
+        CASOS_TENSION, CASOS_CONTENIDOS
     )
     SELECT 
         YMD as ymd,
@@ -1372,9 +1448,19 @@ def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
         ROUND(SUM(ENOJO) * 100.0 / SUM(Q), 2) as ENOJO,
         ROUND(SUM(ALIVIO) * 100.0 / SUM(Q), 2) as ALIVIO,
         ROUND(SUM(PREOCUPACION) * 100.0 / SUM(Q), 2) as PREOCUPACION,
-        ROUND(SUM(CASE WHEN TRISTEZA>0 OR MIEDO>0 OR ENOJO>0 OR ALIVIO>0 OR PREOCUPACION>0 THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as TOTAL_EMOCION,
-        ROUND(AVG(CASE WHEN PPM > 0 AND PPM < 400 THEN PPM ELSE 130.0 END), 1) as PPM_PROMEDIO,
-        ROUND(SUM(COALESCE(ILIQUIDEZ, 0)) * 100.0 / SUM(Q), 2) as ILIQUIDEZ
+        ROUND(SUM(CASE WHEN TRISTEZA>0 OR MIEDO>0 OR ENOJO>0 OR ALIVIO>0 OR PREOCUPACION>0 OR COALESCE(COLABORACION,0)>0 OR COALESCE(SATURACION,0)>0 OR COALESCE(EVASION,0)>0 THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as TOTAL_EMOCION,
+        ROUND(COALESCE(AVG(CASE WHEN PPM > 0 AND PPM < 400 THEN PPM ELSE NULL END), 0), 1) as PPM_PROMEDIO,
+        ROUND(SUM(COALESCE(ILIQUIDEZ, 0)) * 100.0 / SUM(Q), 2) as ILIQUIDEZ,
+        ROUND(SUM(COALESCE(COLABORACION, 0)) * 100.0 / SUM(Q), 2) as COLABORACION,
+        ROUND(SUM(COALESCE(SATURACION, 0)) * 100.0 / SUM(Q), 2) as SATURACION,
+        ROUND(SUM(COALESCE(EVASION, 0)) * 100.0 / SUM(Q), 2) as EVASION,
+        ROUND(SUM(COALESCE(EMPATIA_EJEC, 0)) * 100.0 / SUM(Q), 2) as EMPATIA_EJEC,
+        ROUND(SUM(CASE WHEN POSTURA_CLIMA = 'COLABORADORA' THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as POSTURA_COLAB,
+        ROUND(SUM(CASE WHEN POSTURA_CLIMA = 'TENSA' THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as POSTURA_TENSA,
+        ROUND(SUM(CASE WHEN POSTURA_CLIMA = 'EVASIVA' THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as POSTURA_EVASIVA,
+        ROUND(SUM(CASE WHEN POSTURA_CLIMA = 'NEUTRA' THEN 1 ELSE 0 END) * 100.0 / SUM(Q), 2) as POSTURA_NEUTRA,
+        SUM(CASE WHEN TRISTEZA>0 OR MIEDO>0 OR ENOJO>0 OR PREOCUPACION>0 OR COALESCE(SATURACION,0)>0 THEN 1 ELSE 0 END) as CASOS_TENSION,
+        SUM(CASE WHEN (TRISTEZA>0 OR MIEDO>0 OR ENOJO>0 OR PREOCUPACION>0 OR COALESCE(SATURACION,0)>0) AND COALESCE(EMPATIA_EJEC,0)>0 THEN 1 ELSE 0 END) as CASOS_CONTENIDOS
     FROM TRANSCRIPCION_PROCESADA
     WHERE YMD BETWEEN {inicio_ymd} AND {fin_ymd}
     GROUP BY YMD, EMPRESA, [NOMBRE EJECUTIVO], [CODIGO CONTACTO]
@@ -1384,6 +1470,65 @@ def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
     cur.execute("CREATE INDEX IF NOT EXISTS idx_maestro_emp ON resumen_maestro(empresa)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_maestro_eje ON resumen_maestro(nombre_ejecutivo)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_maestro_con ON resumen_maestro(codigo_contacto)")
+
+    # Tabla preagregada ultra-rápida para PPM & Ritmo (todas las llamadas y sustantivas >= 30s)
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS resumen_ppm (
+        ymd INTEGER,
+        empresa TEXT,
+        nombre_ejecutivo TEXT,
+        codigo_contacto TEXT,
+        es_sustantiva INTEGER,
+        banda TEXT,
+        n INTEGER,
+        n_valid INTEGER,
+        sum_ppm REAL,
+        sum_dur REAL,
+        n_dur INTEGER,
+        sum_pal INTEGER,
+        n_pal INTEGER,
+        sum_eval REAL,
+        n_eval INTEGER,
+        sum_copa INTEGER,
+        sum_corte INTEGER
+    )
+    """)
+    cur.execute(f"DELETE FROM resumen_ppm WHERE ymd BETWEEN {inicio_ymd} AND {fin_ymd}")
+    cur.execute(f"""
+    INSERT INTO resumen_ppm
+    SELECT
+        YMD as ymd,
+        EMPRESA as empresa,
+        [NOMBRE EJECUTIVO] as nombre_ejecutivo,
+        [CODIGO CONTACTO] as codigo_contacto,
+        CASE WHEN COALESCE(DUR, 0) >= 30 THEN 1 ELSE 0 END as es_sustantiva,
+        CASE
+            WHEN PPM <= 0 OR PPM >= 400 OR PPM IS NULL THEN 'invalido'
+            WHEN PPM < 100 THEN 'lento'
+            WHEN PPM < 130 THEN 'pausado'
+            WHEN PPM <= 165 THEN 'optimo'
+            WHEN PPM <= 200 THEN 'rapido'
+            ELSE 'acelerado'
+        END as banda,
+        COUNT(*) as n,
+        SUM(CASE WHEN PPM > 0 AND PPM < 400 THEN 1 ELSE 0 END) as n_valid,
+        SUM(CASE WHEN PPM > 0 AND PPM < 400 THEN PPM ELSE 0 END) as sum_ppm,
+        SUM(COALESCE(DUR, 0)) as sum_dur,
+        SUM(CASE WHEN DUR > 0 THEN 1 ELSE 0 END) as n_dur,
+        SUM(COALESCE([CONTEO PALABRAS], 0)) as sum_pal,
+        SUM(CASE WHEN [CONTEO PALABRAS] > 0 THEN 1 ELSE 0 END) as n_pal,
+        SUM(COALESCE(EVALUACION, 0)) as sum_eval,
+        SUM(CASE WHEN EVALUACION IS NOT NULL THEN 1 ELSE 0 END) as n_eval,
+        SUM(COALESCE(COPA, 0)) as sum_copa,
+        SUM(COALESCE(ES_CORTE_ABRUPTO, 0)) as sum_corte
+    FROM TRANSCRIPCION_PROCESADA
+    WHERE YMD BETWEEN {inicio_ymd} AND {fin_ymd}
+    GROUP BY 1, 2, 3, 4, 5, 6
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_rpm_ymd ON resumen_ppm(ymd, es_sustantiva)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_rpm_emp ON resumen_ppm(empresa, ymd)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_rpm_eje ON resumen_ppm(nombre_ejecutivo, ymd)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_rpm_con ON resumen_ppm(codigo_contacto, ymd)")
 
     conn.commit()
     conn.close()
@@ -1586,7 +1731,7 @@ def procesar_llamada_individual(row):
             d_chk_json = "{}"
             d_fallados = ""
 
-        # 5. Compliance y riesgo (Blindado contra eco de plantilla con '|')
+        # 5. Compliance y riesgo + GUARDRAILS DETERMINISTAS (anti-alucinación Qwen 1.5B)
         comp = d.get("compliance_y_riesgo", {})
         if isinstance(comp, dict):
             d_infrac = 1 if comp.get("infraccion_ley_cobranza") else 0
@@ -1600,8 +1745,49 @@ def procesar_llamada_individual(row):
             d_infrac = 0
             d_riesgo = "Ninguno"
             d_obs_comp = ""
-        if "|" in d_riesgo or d_riesgo.lower() in ("", "no aplica", "ninguno", "none"):
+        if "|" in d_riesgo or d_riesgo.lower() in ("", "no aplica", "ninguno", "none", "sin riesgo", "n/a"):
             d_riesgo = "Ninguno"
+            d_infrac = 0
+
+        # Normalización sin tildes del texto para verificación literal
+        txt_norm = unicodedata.normalize('NFKD', texto_limpio).encode('ascii', 'ignore').decode('ascii').lower()
+
+        # Guardrail A: Alucinaciones repetitivas de Whisper (ej. "¿QUÉ? ¿QUÉ? ¿QUÉ?...")
+        if re.search(r'\b(\w{2,12})(?:\s+\1){5,}\b', txt_norm):
+            d_riesgo = "Ninguno"
+            d_infrac = 0
+            d_obs_comp = "Audio con repetición/alucinación STT sin evidencia de infracción."
+
+        # Guardrail B: Bloquear "Revelacion Datos a Tercero" cuando es el titular (CP/CD confirmado o sin mención de tercero)
+        if "tercero" in d_riesgo.lower():
+            confirma_titular = bool(re.search(r'\b(con el|con ella|yo soy|el mismo|ella misma|si habla|si diga|si digame)\b', txt_norm))
+            indica_tercero = bool(re.search(r'\b(no esta|no se encuentra|no vive|equivocado|equivocada|esposo|esposa|senora|marido|hijo|hija|mama|papa|hermano|hermana|familiar|tercero|no lo conozco)\b', txt_norm))
+            if (cod_cont in ("CP", "CD") and confirma_titular) or not indica_tercero:
+                d_riesgo = "Ninguno"
+                d_infrac = 0
+                d_obs_comp = "Guardrail: interlocutor confirmado como titular; sin revelación a tercero."
+
+        # Guardrail C: Exigir evidencia literal para "Reclamo Sernac" (y reclasificar si en realidad fue insulto)
+        if "sernac" in d_riesgo.lower() or "reclamo" in d_riesgo.lower():
+            tiene_reclamo = bool(re.search(r'\b(sernac|cmf|reclamo|reclamar|denuncia|demanda|abogado|tribunal|juzgado|acoso)\b', txt_norm))
+            if not tiene_reclamo:
+                tiene_groseria = bool(re.search(r'\b(chucha|mierda|conchesumadre|huevon|weon|estafador|estafadores|ladron|ladrones|cresta)\b', txt_norm))
+                if tiene_groseria:
+                    d_riesgo = "Insulto Cliente"
+                    d_infrac = 0
+                else:
+                    d_riesgo = "Ninguno"
+                    d_infrac = 0
+
+        # Guardrail D: Exigir evidencia real para "Agresividad Gestor"
+        if "agresividad" in d_riesgo.lower():
+            tiene_hostilidad = bool(re.search(r'\b(mierda|imbecil|estupido|idiota|callate|pague ya|embargo inmediato|carabineros|preso)\b', txt_norm))
+            if not tiene_hostilidad:
+                d_riesgo = "Ninguno"
+                d_infrac = 0
+
+        if d_riesgo == "Ninguno":
+            d_infrac = 0
 
         # 6. Justificación
         d_justif = str(d.get("justificacion_ia", "")).strip()
@@ -1790,7 +1976,7 @@ def auto_sanar_y_sincronizar_dashboard(stats=None, inicio_filtro=None, fin_filtr
         cur = conn.cursor()
 
         # 1. Asegurar esquema básico
-        cur.execute("CREATE TABLE IF NOT EXISTS resumen_maestro (ymd INTEGER, empresa TEXT, nombre_ejecutivo TEXT, codigo_contacto TEXT, total_gestiones INTEGER, SALUDO REAL, TITULAR REAL, FAMILIAR REAL, PRESENTACION REAL, CORDIALIDAD REAL, RECADO REAL, EMPEX REAL, ENCARGO REAL, GRABADO REAL, INFORMACION REAL, MOTIVO REAL, OFERTA REAL, CANALES REAL, COPA REAL, DUDAS REAL, CIERRE REAL, FINAL REAL, INSULTO REAL, RECLAMO REAL, INCUMPLIMIENTO REAL, EQUIVOCADO REAL, [YA PAGO] REAL, tiene_riesgo REAL, CESANTE REAL, SOBREENDEUDADO REAL, ENFERMEDAD REAL, DESCONOCE REAL, SINIESTRO REAL, [FUERA PAIS] REAL, OLVIDO REAL, FALLECIDO REAL, CATASTROFE REAL, [NO QUIERE] REAL, tiene_motivo REAL, TRISTEZA REAL, MIEDO REAL, ENOJO REAL, ALIVIO REAL, PREOCUPACION REAL, TOTAL_EMOCION REAL, PPM_PROMEDIO REAL, ILIQUIDEZ REAL)")
+        cur.execute("CREATE TABLE IF NOT EXISTS resumen_maestro (ymd INTEGER, empresa TEXT, nombre_ejecutivo TEXT, codigo_contacto TEXT, total_gestiones INTEGER, SALUDO REAL, TITULAR REAL, FAMILIAR REAL, PRESENTACION REAL, CORDIALIDAD REAL, RECADO REAL, EMPEX REAL, ENCARGO REAL, GRABADO REAL, INFORMACION REAL, MOTIVO REAL, OFERTA REAL, CANALES REAL, COPA REAL, DUDAS REAL, CIERRE REAL, FINAL REAL, INSULTO REAL, RECLAMO REAL, INCUMPLIMIENTO REAL, EQUIVOCADO REAL, [YA PAGO] REAL, tiene_riesgo REAL, CESANTE REAL, SOBREENDEUDADO REAL, ENFERMEDAD REAL, DESCONOCE REAL, SINIESTRO REAL, [FUERA PAIS] REAL, OLVIDO REAL, FALLECIDO REAL, CATASTROFE REAL, [NO QUIERE] REAL, tiene_motivo REAL, TRISTEZA REAL, MIEDO REAL, ENOJO REAL, ALIVIO REAL, PREOCUPACION REAL, TOTAL_EMOCION REAL, PPM_PROMEDIO REAL, ILIQUIDEZ REAL, COLABORACION REAL DEFAULT 0, SATURACION REAL DEFAULT 0, EVASION REAL DEFAULT 0, EMPATIA_EJEC REAL DEFAULT 0, POSTURA_COLAB REAL DEFAULT 0, POSTURA_TENSA REAL DEFAULT 0, POSTURA_EVASIVA REAL DEFAULT 0, POSTURA_NEUTRA REAL DEFAULT 0, CASOS_TENSION REAL DEFAULT 0, CASOS_CONTENIDOS REAL DEFAULT 0)")
 
         # 2. Conteo por día en TRANSCRIPCION con filtro opcional de rango
         where_trans = "WHERE FECHA_GESTION IS NOT NULL AND TRIM(FECHA_GESTION) != ''"

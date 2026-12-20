@@ -24,7 +24,9 @@ const Login = ({ onLogin }) => {
       });
 
       localStorage.setItem('token', res.data.token);
-      localStorage.setItem('user', res.data.username || user);
+      localStorage.setItem('user', res.data.username || res.data.user || user);
+      localStorage.setItem('role', res.data.role || 'USER');
+      localStorage.setItem('modulos', JSON.stringify(res.data.modulos || []));
       onLogin(res.data);
     } catch (err) {
       console.error('Error en login:', err);

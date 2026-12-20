@@ -11,57 +11,67 @@ const TEMP_AUDIOS_DIR = path.resolve(__dirname, '..', 'temp_audios');
 
 let activeBotProcess = null;
 
+let botSchemaReady = false;
+
 // Helper para conexión SQLite a base de datos aislada BOT_QA
 function getDb() {
     const sqlite3 = require('sqlite3').verbose();
     const db = new sqlite3.Database(DB_PATH);
-    db.run(`
-        CREATE TABLE IF NOT EXISTS BOT_AUDITORIA (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            rut TEXT,
-            dv TEXT,
-            rut_completo TEXT,
-            fecha_gestion TEXT,
-            hora_gestion TEXT,
-            telefono TEXT,
-            nombre_cliente TEXT,
-            duracion_bot REAL,
-            duracion_audio REAL,
-            nombre_audio TEXT,
-            flujo TEXT,
-            id_worklist TEXT,
-            detalle_bot TEXT,
-            rr_general_bot TEXT,
-            rr_gestion_bot TEXT,
-            qcon_bot INTEGER,
-            qrp_bot INTEGER,
-            qct_bot INTEGER,
-            qex_bot INTEGER,
-            qcp_bot INTEGER,
-            transcripcion TEXT,
-            tiempo_transcripcion REAL,
-            detalle_auditado TEXT,
-            es_discrepancia INTEGER,
-            tipo_discrepancia TEXT,
-            evaluacion_genero TEXT,
-            observacion_cualitativa TEXT,
-            evidencia_cita TEXT,
-            q_aud INTEGER DEFAULT 1,
-            qcon_aud INTEGER,
-            qnc_aud INTEGER,
-            qrp_aud INTEGER,
-            qct_aud INTEGER,
-            qex_aud INTEGER,
-            qcp_aud INTEGER,
-            qsm_aud INTEGER,
-            qsh_aud INTEGER,
-            qcut_aud INTEGER,
-            qamb_aud INTEGER,
-            qeq_aud INTEGER,
-            creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(rut, fecha_gestion, hora_gestion)
-        )
-    `);
+    if (!botSchemaReady) {
+        botSchemaReady = true;
+        db.serialize(() => {
+            db.run('PRAGMA journal_mode=WAL');
+            db.run('PRAGMA synchronous=NORMAL');
+            db.run(`
+                CREATE TABLE IF NOT EXISTS BOT_AUDITORIA (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    rut TEXT,
+                    dv TEXT,
+                    rut_completo TEXT,
+                    fecha_gestion TEXT,
+                    hora_gestion TEXT,
+                    telefono TEXT,
+                    nombre_cliente TEXT,
+                    duracion_bot REAL,
+                    duracion_audio REAL,
+                    nombre_audio TEXT,
+                    flujo TEXT,
+                    id_worklist TEXT,
+                    detalle_bot TEXT,
+                    rr_general_bot TEXT,
+                    rr_gestion_bot TEXT,
+                    qcon_bot INTEGER,
+                    qrp_bot INTEGER,
+                    qct_bot INTEGER,
+                    qex_bot INTEGER,
+                    qcp_bot INTEGER,
+                    transcripcion TEXT,
+                    tiempo_transcripcion REAL,
+                    detalle_auditado TEXT,
+                    es_discrepancia INTEGER,
+                    tipo_discrepancia TEXT,
+                    evaluacion_genero TEXT,
+                    observacion_cualitativa TEXT,
+                    evidencia_cita TEXT,
+                    q_aud INTEGER DEFAULT 1,
+                    qcon_aud INTEGER,
+                    qnc_aud INTEGER,
+                    qrp_aud INTEGER,
+                    qct_aud INTEGER,
+                    qex_aud INTEGER,
+                    qcp_aud INTEGER,
+                    qsm_aud INTEGER,
+                    qsh_aud INTEGER,
+                    qcut_aud INTEGER,
+                    qamb_aud INTEGER,
+                    qeq_aud INTEGER,
+                    creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(rut, fecha_gestion, hora_gestion)
+                )
+            `);
+            db.run('CREATE INDEX IF NOT EXISTS idx_bot_aud_flujo_fecha ON BOT_AUDITORIA(flujo, fecha_gestion)');
+        });
+    }
     return db;
 }
 

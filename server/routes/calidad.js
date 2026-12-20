@@ -1,6 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const router = express.Router();
+const { fetchEvidenciaCasos } = require('../utils/evidenciaHelper');
 
 const getFilters = (req) => {
     const { inicio, fin, empresas, ejecutivos, contactos } = req.query;
@@ -476,6 +477,85 @@ router.get('/embudo-corte', async (req, res) => {
         });
     } catch (e) {
         db.close();
+        res.status(500).json({ error: e.message });
+    }
+});
+
+const CAL_FLAG_META = {
+    SALUDO: { phase: 'FASE_1', label: 'Sin Saludo Protocolar', rule: 'No se detectó saludo formal en el tramo inicial (0–35%)' },
+    PRESENTACION: { phase: 'FASE_1', label: 'Sin Presentación Ejecutivo', rule: 'El ejecutivo no indicó su nombre o presentación inicial' },
+    EMPEX: { phase: 'FASE_1', label: 'Sin Mención Empresa / Mandante', rule: 'No se identificó empresa de cobranza ni institución mandante' },
+    GRABADO: { phase: 'FASE_1', label: 'Sin Aviso de Grabación', rule: 'No se informó que la conversación es grabada (CD/CP)' },
+    TITULAR: { phase: 'FASE_2', label: 'Sin Validación de Titular', rule: 'No se confirmó identidad ni vínculo del interlocutor' },
+    FAMILIAR: { phase: 'FASE_2', label: 'Sin Indagación Familiar (CI)', rule: 'No se consultó parentesco o relación con el titular en CI' },
+    CORDIALIDAD: { phase: 'FASE_2', label: 'Sin Trato Cordial', rule: 'Ausencia de marcadores de cortesía y respeto en el diálogo' },
+    RECADO: { phase: 'FASE_2', label: 'Sin Recado Estructurado (CI)', rule: 'No se dejó solicitud formal de contacto en llamada a tercero' },
+    ENCARGO: { phase: 'FASE_2', label: 'Sin Indicación de Encargo', rule: 'No se precisó el motivo o encargo del llamado' },
+    INFORMACION: { phase: 'FASE_3', label: 'Sin Información de Deuda', rule: 'No se comunicó deuda, mora o detalle de la obligación (CD/CP)' },
+    MOTIVO: { phase: 'FASE_3', label: 'Sin Indagación de Motivo', rule: 'No se exploró la razón de atraso o no pago (CD/CP)' },
+    OFERTA: { phase: 'FASE_3', label: 'Sin Oferta de Solución', rule: 'No se ofreció alternativa de pago, cuota o regularización (CD/CP)' },
+    CANALES: { phase: 'FASE_3', label: 'Sin Canales de Pago', rule: 'No se informaron medios o canales habilitados para pagar (CD/CP)' },
+    COPA: { phase: 'FASE_4', label: 'Sin Compromiso de Pago (CP)', rule: 'No se concretó fecha, monto o compromiso de pago en CP' },
+    DUDAS: { phase: 'FASE_4', label: 'Sin Cierre de Dudas (CP)', rule: 'No se consultó si el titular tenía dudas antes de finalizar en CP' },
+    CIERRE: { phase: 'FASE_4', label: 'Sin Despedida Formal', rule: 'Cierre abrupto o ausencia de despedida protocolar' },
+};
+
+function buildCalFailSql(col, rulesMap) {
+    const allowed = (CONTACT_RULES[col] || ['CI', 'CD', 'CP']).map((c) => `'${c}'`).join(',');
+    const excludedEmps = [...rulesMap.entries()]
+        .filter(([, vars]) => vars.has(col))
+        .map(([emp]) => `'${escSql(emp)}'`);
+    const empCond = excludedEmps.length > 0 ? ` AND COALESCE(tp.EMPRESA, '') NOT IN (${excludedEmps.join(',')})` : '';
+    return `(COALESCE(tp.[${col}], 0) = 0 AND tp.[CODIGO CONTACTO] IN (${allowed})${empCond})`;
+}
+
+router.get('/evidencia', async (req, res) => {
+    try {
+        const pool = req.app.get('pool');
+        const { rulesMap } = await loadRulesMap(pool);
+        const adHocSet = parseAdHocExclusions(req);
+        const tipo = String(req.query.tipo || 'FINAL').trim().toUpperCase();
+
+        const activeCols = CAL_COLS.filter((c) => !adHocSet.has(c));
+        const flagDefs = activeCols.map((col) => {
+            const excludedEmpresas = new Set();
+            for (const [emp, vars] of rulesMap.entries()) {
+                if (vars.has(col)) excludedEmpresas.add(emp);
+            }
+            return {
+                col,
+                code: col,
+                phase: CAL_FLAG_META[col]?.phase || 'FINAL',
+                label: CAL_FLAG_META[col]?.label || `Incumplimiento ${col}`,
+                rule: CAL_FLAG_META[col]?.rule || '',
+                appliesTo: CONTACT_RULES[col] || ['CI', 'CD', 'CP'],
+                excludedEmpresas,
+            };
+        });
+
+        let targetCols = activeCols;
+        if (CAL_COL_SET.has(tipo)) {
+            targetCols = activeCols.includes(tipo) ? [tipo] : [];
+        } else if (['FASE_1', 'FASE_2', 'FASE_3', 'FASE_4'].includes(tipo)) {
+            targetCols = activeCols.filter((c) => CAL_FLAG_META[c]?.phase === tipo);
+        }
+
+        if (targetCols.length === 0) {
+            return res.json({ tipo, total: 0, limit: 60, casos: [] });
+        }
+
+        const conditionSql = targetCols.map((c) => buildCalFailSql(c, rulesMap)).join(' OR ');
+        const data = await fetchEvidenciaCasos({
+            reqQuery: req.query,
+            conditionSql,
+            excludeCi: false,
+            flagDefs,
+            selectedTipo: tipo,
+            matchZero: true,
+        });
+        res.json({ tipo, ...data });
+    } catch (e) {
+        console.error('Error en calidad evidencia:', e);
         res.status(500).json({ error: e.message });
     }
 });

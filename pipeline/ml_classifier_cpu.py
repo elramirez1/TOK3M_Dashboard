@@ -228,16 +228,104 @@ def entrenar_modelos_cpu(db_path=DB_PATH, max_muestra=45000, verbose=True):
     if verbose:
         print(f"[Capa 2 ML] Modelo RIESGO entrenado ({len(df_rie):,} filas, {len(clases_r_ok)} clases) -> Accuracy: {acc_r*100:.1f}% | Macro-F1: {f1_r*100:.1f}%")
 
+    # --- 4. MODELO ML_POSTURA (COLABORADORA vs TENSA vs EVASIVA vs NEUTRA) ---
+    # Combina etiquetas reales de Qwen (TRANSCRIPCION_IA.postura_cliente) + consenso conductual limpio
+    pipe_postura = None
+    acc_p, f1_p, n_pos_train = 0.0, 0.0, 0
+    try:
+        conn_ia = sqlite3.connect(uri, uri=True, timeout=30.0)
+        df_ia = pd.read_sql_query("""
+            SELECT t.TRANSCRIPCION, ia.postura_cliente, ia.tipo_riesgo
+            FROM TRANSCRIPCION_IA ia
+            JOIN TRANSCRIPCION t ON t.rowid = ia.rowid_transcripcion
+            WHERE t.TRANSCRIPCION IS NOT NULL AND length(trim(t.TRANSCRIPCION)) >= 40
+        """, conn_ia)
+        conn_ia.close()
+    except Exception:
+        df_ia = pd.DataFrame(columns=["TRANSCRIPCION", "postura_cliente", "tipo_riesgo"])
+
+    def map_ia_postura(row):
+        p = normalizar_texto(str(row.get("postura_cliente") or ""))
+        r = normalizar_texto(str(row.get("tipo_riesgo") or ""))
+        if "agresiv" in p or ("riesgo" in r and "ninguno" not in r and "bajo" not in r):
+            return "TENSA"
+        if "evasiv" in p:
+            return "EVASIVA"
+        if "colaborador" in p:
+            return "COLABORADORA"
+        if "indecis" in p or "no determinado" in p or "sin objecion" in p or "indiferente" in p:
+            return "NEUTRA"
+        return None
+
+    rows_pos = []
+    if len(df_ia) > 0:
+        df_ia["txt"] = df_ia["TRANSCRIPCION"].apply(normalizar_texto)
+        df_ia["y_postura"] = df_ia.apply(map_ia_postura, axis=1)
+        df_ia_ok = df_ia[df_ia["y_postura"].notna() & (df_ia["txt"].str.len() >= 30)][["txt", "y_postura"]]
+        rows_pos.append(df_ia_ok)
+
+    # Reforzar TENSA y EVASIVA con consenso limpio de Capa 1 sobre muestra general (ya que Agresiva/Evasiva son minoritarias en IA)
+    pat_pos_tensa = _compile_union(
+        dvar.e_enojo + getattr(dvar, "e_saturacion", []) + dvar.r_reclamos + dvar.r_groserias
+    )
+    pat_pos_evas = _compile_union(getattr(dvar, "e_evasion", []))
+    pat_pos_colab = _compile_union(getattr(dvar, "e_colaboracion", []) + dvar.k_copa_directo)
+
+    def weak_postura(row):
+        if row["CODIGO_CONTACTO"] == "CI":
+            return None
+        txt = row["txt"]
+        if pat_pos_tensa and pat_pos_tensa.search(txt):
+            return "TENSA"
+        if pat_pos_evas and pat_pos_evas.search(txt):
+            return "EVASIVA"
+        if row["CODIGO_CONTACTO"] == "CP" and pat_pos_colab and pat_pos_colab.search(txt):
+            return "COLABORADORA"
+        return None
+
+    df_weak = df.copy()
+    df_weak["y_postura"] = df_weak.apply(weak_postura, axis=1)
+    df_weak_ok = df_weak[df_weak["y_postura"].isin(["TENSA", "EVASIVA", "COLABORADORA"])][["txt", "y_postura"]]
+    rows_pos.append(df_weak_ok)
+
+    df_pos = pd.concat(rows_pos, ignore_index=True) if rows_pos else pd.DataFrame(columns=["txt", "y_postura"])
+    vc_p = df_pos["y_postura"].value_counts() if len(df_pos) > 0 else pd.Series(dtype=int)
+    clases_p_ok = vc_p[vc_p >= 30].index.tolist()
+    df_pos = df_pos[df_pos["y_postura"].isin(clases_p_ok)].copy()
+
+    if len(clases_p_ok) >= 2 and len(df_pos) >= 100:
+        dfs_pbal = []
+        for cls_name, grp in df_pos.groupby("y_postura"):
+            cap = 4500 if cls_name in ("NEUTRA", "COLABORADORA") else 3500
+            dfs_pbal.append(grp.sample(n=min(len(grp), cap), random_state=42))
+        df_pos = pd.concat(dfs_pbal, ignore_index=True)
+        n_pos_train = len(df_pos)
+        Xp_tr, Xp_te, yp_tr, yp_te = train_test_split(
+            df_pos["txt"], df_pos["y_postura"], test_size=0.15, random_state=42, stratify=df_pos["y_postura"]
+        )
+        pipe_postura = Pipeline([
+            ("tfidf", TfidfVectorizer(ngram_range=(1, 2), max_features=16000, min_df=3, sublinear_tf=True)),
+            ("clf", LogisticRegression(max_iter=350, C=1.6, class_weight="balanced"))
+        ])
+        pipe_postura.fit(Xp_tr, yp_tr)
+        preds_p = pipe_postura.predict(Xp_te)
+        acc_p = accuracy_score(yp_te, preds_p)
+        f1_p = f1_score(yp_te, preds_p, average="macro")
+        if verbose:
+            print(f"[Capa 2 ML] Modelo POSTURA entrenado ({n_pos_train:,} filas, {len(clases_p_ok)} clases) -> Accuracy: {acc_p*100:.1f}% | Macro-F1: {f1_p*100:.1f}%")
+
     bundle = {
-        "version": "2.4.0-CPU-ML",
+        "version": "2.5.0-CPU-ML",
         "trained_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "pipe_acuerdo": pipe_acuerdo,
         "pipe_motivo": pipe_motivo,
         "pipe_riesgo": pipe_riesgo,
+        "pipe_postura": pipe_postura,
         "metrics": {
             "acuerdo": {"accuracy": round(acc_ac, 4), "macro_f1": round(f1_ac, 4), "n_train": len(df_ac)},
             "motivo": {"accuracy": round(acc_m, 4), "macro_f1": round(f1_m, 4), "n_train": len(df_mot)},
             "riesgo": {"accuracy": round(acc_r, 4), "macro_f1": round(f1_r, 4), "n_train": len(df_rie)},
+            "postura": {"accuracy": round(acc_p, 4), "macro_f1": round(f1_p, 4), "n_train": n_pos_train},
         }
     }
     joblib.dump(bundle, MODEL_PATH, compress=3)
@@ -275,7 +363,7 @@ def predecir_lote_cpu(textos_limpios, auto_train=True):
     n = len(textos_limpios)
     if n == 0:
         return {
-            "ML_ACUERDO": [], "ML_MOTIVO": [], "ML_RIESGO": [], "ML_CONFIANZA": []
+            "ML_ACUERDO": [], "ML_MOTIVO": [], "ML_RIESGO": [], "ML_POSTURA": [], "ML_CONFIANZA": []
         }
 
     bundle = cargar_o_entrenar_ml(auto_train=auto_train)
@@ -284,6 +372,7 @@ def predecir_lote_cpu(textos_limpios, auto_train=True):
             "ML_ACUERDO": ["NO_MODELO"] * n,
             "ML_MOTIVO": ["SIN_OBJECION"] * n,
             "ML_RIESGO": ["NORMAL"] * n,
+            "ML_POSTURA": ["NEUTRA"] * n,
             "ML_CONFIANZA": [1.0] * n
         }
 
@@ -317,18 +406,33 @@ def predecir_lote_cpu(textos_limpios, auto_train=True):
         for row_i, i in enumerate(idx_r)
     ]
 
-    # Llamadas muy breves (< 40 chars): marcar directamente como CORTE_BREVE
+    # 4. Postura conversacional (umbral moderado para capturar tonos sutiles)
+    p_pos = bundle.get("pipe_postura")
+    if p_pos is not None:
+        proba_p = p_pos.predict_proba(serie)
+        idx_p = np.argmax(proba_p, axis=1)
+        classes_p = p_pos.classes_
+        ml_postura = [
+            str(classes_p[i]) if proba_p[row_i, i] >= 0.45 else "NEUTRA"
+            for row_i, i in enumerate(idx_p)
+        ]
+    else:
+        ml_postura = ["NEUTRA"] * n
+
+    # Llamadas muy breves (< 40 chars): marcar directamente como CORTE_BREVE / EVASIVA
     for i, txt in enumerate(serie):
         if len(txt) < 40:
             ml_acuerdo[i] = "CORTE_BREVE"
             ml_motivo[i] = "SIN_OBJECION"
             ml_riesgo[i] = "NORMAL"
+            ml_postura[i] = "EVASIVA"
             ml_conf[i] = 1.0
 
     return {
         "ML_ACUERDO": ml_acuerdo,
         "ML_MOTIVO": ml_motivo,
         "ML_RIESGO": ml_riesgo,
+        "ML_POSTURA": ml_postura,
         "ML_CONFIANZA": ml_conf
     }
 

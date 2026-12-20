@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import AppleEmoji from '../components/AppleEmoji';
+import { exportPipelinePdf } from '../utils/pipelinePdf';
 import axios from 'axios';
 
 const SERVER_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
@@ -15,7 +16,7 @@ const ETAPAS_DISPONIBLES = [
   { id: 'transcripcion', label: '4. Transcripción IA (Greedy FP16)', desc: 'Whisper Turbo CUDA acelerado 1.76x', icon: '🤖' },
   { id: 'analisis', label: '5. Auditoría y Scoring', desc: 'Reglas léxicas, emociones y riesgos vectorizados', icon: '📊' },
   { id: 'resumen', label: '6. Actualizar Dashboard (WAL)', desc: 'Métricas instantáneas en SQLite WAL', icon: '💾' },
-  { id: 'ia', label: '7. Auditoría Semántica IA Turbo (Qwen 1.5B)', desc: 'Resumen semántico, acuerdos y pauta objetiva paralela', icon: '🧠' }
+  { id: 'ia', label: '7. Auditoría Semántica IA (Qwen 2.5)', desc: 'Resumen semántico, acuerdos y pauta objetiva paralela', icon: '🧠' }
 ];
 
 const formatDuracion = (totalSegundos) => {
@@ -54,7 +55,9 @@ const Pipeline = () => {
   
   const [cargandoAccion, setCargandoAccion] = useState(false);
   const [segundosTranscurridos, setSegundosTranscurridos] = useState(0);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const logTerminalRef = useRef(null);
+  const kpisRef = useRef(null);
 
   // Auto-scroll del terminal
   useEffect(() => {
@@ -290,7 +293,7 @@ const Pipeline = () => {
       analitica: { name: 'ETAPA 5: AUDITORÍA Y MATRIZ DE CALIDAD', icon: '⚖️' },
       analisis: { name: 'ETAPA 5: AUDITORÍA Y MATRIZ DE CALIDAD', icon: '⚖️' },
       resumen: { name: 'ETAPA 6: RESÚMENES EJECUTIVOS Y CONSOLIDACIÓN', icon: '📊' },
-      ia: { name: 'ETAPA 7: AUDITORÍA SEMÁNTICA IA (QWEN 7B)', icon: '🧠' }
+      ia: { name: 'ETAPA 7: AUDITORÍA SEMÁNTICA IA (QWEN 2.5)', icon: '🧠' }
     };
 
     const stageInfo = stageMap[stage] || { name: `ETAPA ACTIVA: ${stage.toUpperCase()}`, icon: '⚡' };
@@ -638,62 +641,68 @@ const Pipeline = () => {
     return { text: 'Pendiente', color: 'bg-gray-800/60 text-gray-400 border-gray-700' };
   };
 
+  const handleExportPdf = async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const etapasInfo = ETAPAS_DISPONIBLES.map((e) => ({
+        ...e,
+        estadoText: getEstadoEtapaBadge(e.id).text,
+      }));
+      await exportPipelinePdf({
+        refs: { kpisRef },
+        meta: {
+          periodo: `${fechaInicio} a ${fechaFin}`,
+          carteras: 'Todas las Carteras',
+          ejecutivos: `${etapasSel.length} de 7 etapas activas`,
+          contactos: 'SFTP + Whisper CUDA + SQLite WAL',
+          casos: Number(eficienciaAudio.total_llamadas || 0),
+        },
+        status,
+        eficiencia: eficienciaAudio,
+        etapaActiva,
+        etapas: etapasInfo,
+      });
+    } catch (e) {
+      console.error('Error exportando PDF Pipeline:', e);
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   return (
-    <div className="space-y-8 animate-in fade-in duration-300 font-['Montserrat']">
+    <div className="space-y-6 animate-in fade-in duration-300 font-['Montserrat']">
       
-      {/* HEADER DE CAMPAÑA / PIPELINE ESTILO PREVIEW_INICIO */}
-      <div className="flex flex-col items-center text-center space-y-4 pt-2">
-        <div className="flex flex-col sm:flex-row items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-2xl text-emerald-400 animate-pulse">►</span>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black uppercase tracking-wider text-emerald-400 drop-shadow-[0_0_20px_rgba(0,255,136,0.3)]">
-              PIPELINE CORE: PROCESAMIENTO & AUDITORÍA QA
-            </h1>
-          </div>
-          <span className="rounded-full border border-emerald-400/80 bg-emerald-500/20 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-[#00FF88] shadow-[0_0_15px_rgba(0,255,136,0.3)] flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#00FF88] animate-ping"></span>
-            v2.0-ULTRA
-          </span>
-        </div>
-
-        {/* PILLS DE SISTEMAS CONECTADOS */}
-        <div className="flex flex-wrap justify-center items-center gap-2.5 pt-1">
-          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-[#00FF88]">
-            MOTOR v2.0 ULTRA ACELERADO
-          </span>
-          <span className="rounded-full border border-blue-500/40 bg-blue-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-blue-400">
-            SQL SERVER INVERCARD
-          </span>
-          <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-purple-300">
-            SFTP MULTI-HILO (3 WORKERS)
-          </span>
-          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
-            WHISPER TURBO · CUDA GREEDY FP16 (1.76x)
-          </span>
-          <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-            AUDITORÍA & SCORING VECTORIZADO
-          </span>
-          <span className="rounded-full border border-teal-500/40 bg-teal-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-teal-300">
-            SQLITE WAL HIGH-SPEED
-          </span>
-          <span className="rounded-full border border-purple-500/40 bg-purple-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-purple-300">
-            AUDITORÍA SEMÁNTICA QWEN 2.5 1.5B TURBO
-          </span>
-        </div>
-
-        {/* OBSERVACIONES DEL SISTEMA */}
-        <div className="w-full max-w-4xl border-l-4 border-emerald-500 bg-[#141d2f]/85 backdrop-blur-md backdrop-blur-md p-4 rounded-r-2xl text-left shadow-lg">
-          <div className="flex items-center justify-between mb-1">
-            <div className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
-              ARQUITECTURA DE ALTO RENDIMIENTO (v2.0 ULTRA ACTIVA)
+      {/* HEADER EJECUTIVO PIPELINE CORE */}
+      <div className="rounded-2xl bg-gradient-to-br from-[#141D2F] via-[#111827] to-[#0F172A] border border-[#283548] p-5 shadow-xl">
+        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                <AppleEmoji emoji="⚡" size={14} /> Orquestador Core v2.4
+              </span>
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                Whisper Turbo CUDA FP16
+              </span>
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                Qwen 2.5 Semántico · SQLite WAL
+              </span>
             </div>
-            <div className="text-[10px] text-gray-400 font-bold">
-              Versión base 1.0 preservada en repositorio
-            </div>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+              Pipeline Core: Ingesta, Transcripción GPU & Auditoría QA
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400">
+              Descarga SFTP multi-hilo, conversión MP3 paralela, transcripción CUDA greedy FP16, scoring vectorizado y persistencia en SQLite WAL.
+            </p>
           </div>
-          <p className="text-xs text-gray-300 font-medium">
-            "Descarga concurrente con balanceo multi-hilo y validación de integridad en caché, conversión paralela multi-núcleo a MP3, inferencia Whisper Turbo con greedy decoding FP16 en GPU NVIDIA dedicada y persistencia por lotes en SQLite modo WAL."
-          </p>
+
+          <button
+            onClick={handleExportPdf}
+            disabled={exportingPdf}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-lg shadow-emerald-500/20 transition-all disabled:opacity-50 shrink-0"
+          >
+            {exportingPdf ? 'Generando...' : 'Exportar PDF'}
+          </button>
         </div>
       </div>
 
@@ -746,21 +755,21 @@ const Pipeline = () => {
       </div>
 
       {/* PANEL DE MÉTRICAS Y VELOCIDAD DE TIEMPO REAL CON RATIO RTF PERMANENTE */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5">
+      <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5">
         {/* KPI 1: TIEMPO TOTAL PIPELINE */}
         <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="flex justify-between items-start">
             <div className="min-w-0 flex-1 pr-2">
-              <span className="text-[9px] font-black uppercase tracking-wider text-cyan-400 block truncate">Tiempo Total Pipeline</span>
-              <div className="text-2xl sm:text-3xl font-black text-white mt-2 font-mono tracking-tight truncate">
+              <span className="text-[9px] font-black uppercase tracking-wider text-cyan-400 block">Tiempo Total Pipeline</span>
+              <div className="text-2xl sm:text-3xl font-black text-white mt-2 font-mono tracking-tight">
                 {formatDuracion(segundosTranscurridos)}
               </div>
             </div>
             <span className="inline-flex items-center justify-center  p-2.5 bg-cyan-500/10 rounded-2xl shrink-0"><AppleEmoji emoji="⏱️" className="w-6 h-6" /></span>
           </div>
-          <div className="text-[10px] text-gray-500 mt-3 flex items-center gap-1.5 font-bold truncate">
+          <div className="text-[10px] text-gray-400 mt-3 flex items-center gap-1.5 font-bold">
             <span className={`w-2 h-2 rounded-full shrink-0 ${status.isRunning ? 'bg-cyan-400 animate-pulse' : 'bg-gray-600'}`}></span>
-            <span className="truncate">{status.isRunning ? 'Cronómetro global en marcha' : 'En reposo'}</span>
+            <span>{status.isRunning ? 'Cronómetro global en marcha' : 'En reposo'}</span>
           </div>
         </div>
 

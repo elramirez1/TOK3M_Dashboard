@@ -24,6 +24,9 @@ const PG_COLS = [
     'tiene_riesgo', 'CESANTE', 'ILIQUIDEZ', 'SOBREENDEUDADO', 'ENFERMEDAD', 'DESCONOCE', 'SINIESTRO',
     'FUERA PAIS', 'OLVIDO', 'FALLECIDO', 'CATASTROFE', 'NO QUIERE', 'tiene_motivo',
     'TRISTEZA', 'MIEDO', 'ENOJO', 'ALIVIO', 'PREOCUPACION', 'TOTAL_EMOCION',
+    'COLABORACION', 'SATURACION', 'EVASION', 'EMPATIA_EJEC',
+    'POSTURA_COLAB', 'POSTURA_TENSA', 'POSTURA_EVASIVA', 'POSTURA_NEUTRA',
+    'CASOS_TENSION', 'CASOS_CONTENIDOS',
     'PPM_PROMEDIO', 'PROMEDIO_SEGUNDOS'
 ];
 
@@ -98,6 +101,13 @@ async function main() {
         const client = await pool.connect();
         try {
             await client.query('ALTER TABLE resumen_maestro ADD COLUMN IF NOT EXISTS "ILIQUIDEZ" REAL DEFAULT 0');
+            for (const colName of [
+                'COLABORACION', 'SATURACION', 'EVASION', 'EMPATIA_EJEC',
+                'POSTURA_COLAB', 'POSTURA_TENSA', 'POSTURA_EVASIVA', 'POSTURA_NEUTRA',
+                'CASOS_TENSION', 'CASOS_CONTENIDOS'
+            ]) {
+                await client.query(`ALTER TABLE resumen_maestro ADD COLUMN IF NOT EXISTS "${colName}" REAL DEFAULT 0`);
+            }
             await client.query('BEGIN');
             await client.query('DELETE FROM resumen_maestro WHERE ymd = ANY($1::bigint[])', [targetYmds]);
 
@@ -126,6 +136,9 @@ async function main() {
                         r.tiene_riesgo, r.CESANTE, (r.ILIQUIDEZ ?? 0), r.SOBREENDEUDADO, r.ENFERMEDAD, r.DESCONOCE, r.SINIESTRO,
                         r['FUERA PAIS'], r.OLVIDO, r.FALLECIDO, r.CATASTROFE, r['NO QUIERE'], r.tiene_motivo,
                         r.TRISTEZA, r.MIEDO, r.ENOJO, r.ALIVIO, r.PREOCUPACION, r.TOTAL_EMOCION,
+                        (r.COLABORACION ?? 0), (r.SATURACION ?? 0), (r.EVASION ?? 0), (r.EMPATIA_EJEC ?? 0),
+                        (r.POSTURA_COLAB ?? 0), (r.POSTURA_TENSA ?? 0), (r.POSTURA_EVASIVA ?? 0), (r.POSTURA_NEUTRA ?? 0),
+                        (r.CASOS_TENSION ?? 0), (r.CASOS_CONTENIDOS ?? 0),
                         r.PPM_PROMEDIO, avgDur
                     ];
 

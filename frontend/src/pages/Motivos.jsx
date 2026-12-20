@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
+import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import { exportMotivosPdf } from '../utils/motivosPdf';
 import {
   BarChart,
@@ -294,6 +295,7 @@ const Motivos = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], ej
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [evidenciaModal, setEvidenciaModal] = useState({ open: false, tipo: 'FINAL', title: '', subtitle: '' });
 
   const kpisRef = useRef(null);
   const matrizRef = useRef(null);
@@ -668,6 +670,19 @@ ${topMotivos.map(m => `  • ${m.name}: ${m.val}%`).join('\n')}
             </button>
           </div>
 
+          <button
+            onClick={() => setEvidenciaModal({
+              open: true,
+              tipo: 'FINAL',
+              title: 'Evidencia de Casos con Motivo de No Pago',
+              subtitle: 'Llamadas reales (CD/CP) donde se detectó al menos un motivo de no pago'
+            })}
+            title="Ver casos reales y transcripciones de motivos de no pago"
+            className="flex items-center gap-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 hover:text-white border border-amber-500/40 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
+          >
+            <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
+            <span>Ver Evidencia</span>
+          </button>
           <button
             onClick={exportarCSV}
             title="Descargar reporte de motivos en CSV"
@@ -1097,6 +1112,20 @@ ${topMotivos.map(m => `  • ${m.name}: ${m.val}%`).join('\n')}
                           </AreaChart>
                         </ResponsiveContainer>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setEvidenciaModal({
+                          open: true,
+                          tipo: variable.item,
+                          title: `Evidencia: ${meta.name}`,
+                          subtitle: meta.desc
+                        })}
+                        className="mt-3 w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/25 text-[10px] font-black uppercase tracking-wider text-gray-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
+                        <span>Ver Casos Reales</span>
+                      </button>
                     </div>
                   </div>
                 );
@@ -1615,6 +1644,21 @@ ${topMotivos.map(m => `  • ${m.name}: ${m.val}%`).join('\n')}
         </div>,
         document.body
       )}
+
+      <EvidenciaCasosModal
+        isOpen={evidenciaModal.open}
+        onClose={() => setEvidenciaModal(prev => ({ ...prev, open: false }))}
+        endpoint="/motivos/evidencia"
+        tipo={evidenciaModal.tipo}
+        title={evidenciaModal.title}
+        subtitle={evidenciaModal.subtitle}
+        accentColor="#f59e0b"
+        fechaInicio={fechaInicio}
+        fechaFin={fechaFin}
+        empsSel={empsSel}
+        ejesSel={ejesSel}
+        contSel={contSel}
+      />
     </div>
   );
 };

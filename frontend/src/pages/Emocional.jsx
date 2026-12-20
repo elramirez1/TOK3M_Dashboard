@@ -26,70 +26,125 @@ const SERVER_URL = window.location.hostname === 'localhost' || window.location.h
 const api = axios.create({ baseURL: SERVER_URL });
 
 const EMO_META = {
+  COLABORACION: {
+    name: 'Colaboración / Apertura',
+    shortName: 'Colaborac.',
+    cluster: 'Recepción Positiva',
+    clusterShort: 'Recepción',
+    clusterId: 'recepcion',
+    polarity: 'POSITIVA',
+    icon: '🤝',
+    color: '#06b6d4',
+    desc: 'Disposición operativa del cliente: pregunta cómo pagar, solicita link/datos de transferencia o propone solución.'
+  },
   ALIVIO: {
-    name: 'Alivio / Distensión Positiva',
+    name: 'Alivio / Tranquilidad',
     shortName: 'Alivio',
-    cluster: 'Experiencia Positiva',
-    clusterShort: 'Positiva',
-    clusterId: 'alivio',
+    cluster: 'Recepción Positiva',
+    clusterShort: 'Recepción',
+    clusterId: 'recepcion',
     polarity: 'POSITIVA',
     icon: '😌',
     color: '#10b981',
-    desc: 'Señales de tranquilidad, agradecimiento, conformidad o resolución constructiva durante la conversación.'
+    desc: 'Señales genuinas de tranquilidad o conformidad tras recibir alternativa o solución (sin cortesía rutinaria).'
+  },
+  EMPATIA_EJEC: {
+    name: 'Empatía del Ejecutivo',
+    shortName: 'Empatía Ej.',
+    cluster: 'Empatía & Contención',
+    clusterShort: 'Contención',
+    clusterId: 'contencion',
+    polarity: 'POSITIVA',
+    icon: '💬',
+    color: '#3b82f6',
+    desc: 'Frases de contención activa del agente ("lo entiendo", "comprendo su situación", "busquemos alternativa").'
   },
   PREOCUPACION: {
-    name: 'Preocupación / Tensión Financiera',
-    shortName: 'Preocupación',
-    cluster: 'Ansiedad & Presión',
-    clusterShort: 'Ansiedad',
-    clusterId: 'ansiedad',
+    name: 'Preocupación Financiera',
+    shortName: 'Preocupac.',
+    cluster: 'Presión & Vulnerabilidad',
+    clusterShort: 'Presión',
+    clusterId: 'vulnerabilidad',
     polarity: 'TENSIÓN',
     icon: '😟',
     color: '#f59e0b',
-    desc: 'Expresión de aprieto económico, inquietud por no poder cumplir o duda frente al monto adeudado.'
+    desc: 'Inquietud por falta de liquidez, apremio económico o dificultad declarada para cubrir la cuota.'
   },
   TRISTEZA: {
     name: 'Tristeza / Vulnerabilidad',
     shortName: 'Tristeza',
-    cluster: 'Vulnerabilidad & Aflicción',
-    clusterShort: 'Vulnerab.',
+    cluster: 'Presión & Vulnerabilidad',
+    clusterShort: 'Presión',
     clusterId: 'vulnerabilidad',
     polarity: 'TENSIÓN',
     icon: '😔',
     color: '#8b5cf6',
-    desc: 'Desánimo, congoja o afectación personal asociada a enfermedad, duelo o dificultades familiares graves.'
+    desc: 'Congoja, desánimo o afectación personal por enfermedad, duelo o situación familiar compleja.'
+  },
+  MIEDO: {
+    name: 'Miedo / Temor Legal',
+    shortName: 'Miedo',
+    cluster: 'Presión & Vulnerabilidad',
+    clusterShort: 'Presión',
+    clusterId: 'vulnerabilidad',
+    polarity: 'TENSIÓN',
+    icon: '😨',
+    color: '#ec4899',
+    desc: 'Temor explícito ante eventuales acciones judiciales, embargo, reporte DICOM o pérdida patrimonial.'
+  },
+  SATURACION: {
+    name: 'Saturación / Insistencia',
+    shortName: 'Saturación',
+    cluster: 'Fricción & Evasión',
+    clusterShort: 'Fricción',
+    clusterId: 'friccion',
+    polarity: 'CRÍTICA',
+    icon: '🔁',
+    color: '#f97316',
+    desc: 'Desgaste por frecuencia de llamados ("me llaman todos los días", "ya expliqué", "otra vez"); alerta previa a reclamo.'
   },
   ENOJO: {
-    name: 'Enojo / Frustración Directa',
+    name: 'Enojo / Fricción Directa',
     shortName: 'Enojo',
-    cluster: 'Fricción & Enojo',
+    cluster: 'Fricción & Evasión',
     clusterShort: 'Fricción',
     clusterId: 'friccion',
     polarity: 'CRÍTICA',
     icon: '😠',
     color: '#ef4444',
-    desc: 'Irritación, molestia explícita, impaciencia o reclamo acalorado por insistencia de cobranza.'
+    desc: 'Irritación, frustración verbal, molestia explícita o exigencia de cese de llamados.'
   },
-  MIEDO: {
-    name: 'Miedo / Temor a Consecuencias',
-    shortName: 'Miedo',
-    cluster: 'Ansiedad & Presión',
-    clusterShort: 'Ansiedad',
-    clusterId: 'ansiedad',
+  EVASION: {
+    name: 'Evasión / Apuro Verbal',
+    shortName: 'Evasión',
+    cluster: 'Fricción & Evasión',
+    clusterShort: 'Fricción',
+    clusterId: 'friccion',
     polarity: 'TENSIÓN',
-    icon: '😨',
-    color: '#ec4899',
-    desc: 'Temor frente a eventuales acciones judiciales, embargo, reporte comercial o pérdida de bienes.'
+    icon: '⏱️',
+    color: '#64748b',
+    desc: 'Cierre defensivo o prisa ("estoy trabajando", "ando manejando", "llámeme después", "dígame rápido").'
   }
 };
 
-const EMO_ORDER = ['ALIVIO', 'PREOCUPACION', 'TRISTEZA', 'ENOJO', 'MIEDO'];
+const EMO_ORDER = [
+  'COLABORACION', 'ALIVIO', 'EMPATIA_EJEC',
+  'PREOCUPACION', 'SATURACION', 'EVASION',
+  'ENOJO', 'TRISTEZA', 'MIEDO'
+];
+
+const POSTURAS_META = [
+  { key: 'POSTURA_COLAB', label: 'Colaboradora', desc: 'Apertura, acuerdo o recepción positiva', color: '#10b981', badgeCls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' },
+  { key: 'POSTURA_NEUTRA', label: 'Neutra / Trámite', desc: 'Llamada transaccional plana sin fricción', color: '#38bdf8', badgeCls: 'bg-sky-500/15 text-sky-300 border-sky-500/35' },
+  { key: 'POSTURA_EVASIVA', label: 'Evasiva / Breve', desc: 'Monosílabos, apuro verbal o corte rápido', color: '#94a3b8', badgeCls: 'bg-slate-500/20 text-slate-300 border-slate-400/35' },
+  { key: 'POSTURA_TENSA', label: 'Tensa / Frustrada', desc: 'Enojo, saturación, preocupación o riesgo', color: '#f43f5e', badgeCls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' }
+];
 
 const EMO_CLUSTERS = [
-  { id: 'alivio', label: 'Experiencia Positiva', short: 'Positiva', sublabel: 'Alivio, tranquilidad, cortesía y recepción favorable', color: '#10b981', textCls: 'text-emerald-400', vars: ['ALIVIO'], isPositive: true },
-  { id: 'ansiedad', label: 'Ansiedad & Presión', short: 'Ansiedad', sublabel: 'Preocupación por liquidez y miedo a consecuencias', color: '#f59e0b', textCls: 'text-amber-400', vars: ['PREOCUPACION', 'MIEDO'], isPositive: false },
-  { id: 'vulnerabilidad', label: 'Vulnerabilidad & Aflicción', short: 'Vulnerab.', sublabel: 'Tristeza por salud, duelo o crisis personal', color: '#8b5cf6', textCls: 'text-purple-400', vars: ['TRISTEZA'], isPositive: false },
-  { id: 'friccion', label: 'Fricción & Enojo', short: 'Fricción', sublabel: 'Enojo, molestia verbal y choque comunicacional', color: '#ef4444', textCls: 'text-rose-400', vars: ['ENOJO'], isPositive: false }
+  { id: 'recepcion', label: 'Recepción Positiva', short: 'Recepción', sublabel: 'Colaboración operativa y alivio real del titular', color: '#10b981', textCls: 'text-emerald-400', vars: ['COLABORACION', 'ALIVIO'], isPositive: true },
+  { id: 'friccion', label: 'Fricción & Evasión', short: 'Fricción', sublabel: 'Saturación por llamados, enojo y apuro defensivo', color: '#ef4444', textCls: 'text-rose-400', vars: ['SATURACION', 'ENOJO', 'EVASION'], isPositive: false },
+  { id: 'vulnerabilidad', label: 'Presión & Vulnerabilidad', short: 'Presión', sublabel: 'Preocupación económica, tristeza y temor legal', color: '#f59e0b', textCls: 'text-amber-400', vars: ['PREOCUPACION', 'TRISTEZA', 'MIEDO'], isPositive: false },
+  { id: 'contencion', label: 'Empatía del Ejecutivo', short: 'Empatía', sublabel: 'Validación emocional y contención activa del agente', color: '#3b82f6', textCls: 'text-blue-400', vars: ['EMPATIA_EJEC'], isPositive: true }
 ];
 
 const calcExecEmoCluster = (exec, vars) => {
@@ -100,18 +155,18 @@ const calcExecEmoCluster = (exec, vars) => {
 
 const EmoRadialGauge = ({ label, sublabel, value, color, active, isPositive, onClick }) => {
   const num = Number(value || 0);
-  const cap = isPositive ? 50 : 10;
+  const cap = isPositive ? 10 : 10;
   const visualPct = Math.min(100, Math.max(0, (num / cap) * 100));
   const r = 24;
   const c = 2 * Math.PI * r;
   const offset = c - (visualPct / 100) * c;
 
   const badge = isPositive
-    ? (num >= 20 ? { txt: 'Favorable', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' }
-      : num >= 8 ? { txt: 'Moderado', cls: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' }
+    ? (num >= 5.0 ? { txt: 'Favorable', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' }
+      : num >= 2.0 ? { txt: 'Moderado', cls: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' }
       : { txt: 'Bajo', cls: 'bg-white/5 text-gray-300 border-white/15' })
-    : (num >= 3 ? { txt: 'Alto', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' }
-      : num >= 1.2 ? { txt: 'Atención', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' }
+    : (num >= 6.0 ? { txt: 'Alto', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' }
+      : num >= 2.5 ? { txt: 'Atención', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' }
       : { txt: 'Controlado', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' });
 
   return (
@@ -166,7 +221,7 @@ const CustomTooltip = ({ active, payload, label }) => {
           <span className="inline-flex items-center justify-center"><AppleEmoji emoji={meta.icon || '🎭'} className="w-4 h-4" /></span>
           <span className="text-white text-xs font-black uppercase tracking-wider">{meta.name || label}</span>
         </div>
-        <p className="text-[10px] text-gray-400 mb-2 font-medium">{meta.cluster || 'Análisis Emocional'}</p>
+        <p className="text-[10px] text-gray-400 mb-2 font-medium">{meta.cluster || 'Clima Conversacional'}</p>
         <div className="flex items-baseline gap-2">
           <span className="text-2xl font-black text-white font-mono">{Number(payload[0].value).toFixed(2)}%</span>
           <span className="text-[10px] text-purple-400 font-bold uppercase tracking-widest">Presencia</span>
@@ -179,16 +234,27 @@ const CustomTooltip = ({ active, payload, label }) => {
 
 const EvolucionTooltip = ({ active, payload }) => {
   if (active && payload && payload.length) {
-    const raw = String(payload[0].payload?.fecha || '');
+    const row = payload[0].payload || {};
+    const raw = String(row.fecha || '');
     const fechaFmt = raw.length === 8 ? `${raw.slice(6, 8)}/${raw.slice(4, 6)}/${raw.slice(0, 4)}` : raw;
-    const val = Number(payload[0].value || 0);
-    const estado = val >= 30 ? { txt: 'ALTA EXPRESIVIDAD', cls: 'text-purple-400' } : val >= 15 ? { txt: 'MEDIA', cls: 'text-pink-400' } : { txt: 'BAJA', cls: 'text-gray-300' };
+    const tension = Number(row.TENSION ?? 0);
+    const pos = Number(row.POSITIVO_NETO ?? (Number(row.ALIVIO || 0) + Number(row.COLABORACION || 0)));
+    const emp = Number(row.EMPATIA_EJEC || 0);
+    const balance = Number((pos - tension).toFixed(2));
+    const estado = balance >= 0 ? { txt: 'BALANCE FAVORABLE', cls: 'text-emerald-400' } : tension >= 8 ? { txt: 'ALTA TENSIÓN', cls: 'text-rose-400' } : { txt: 'FRICCIÓN MODERADA', cls: 'text-amber-400' };
     return (
-      <div className="bg-[#0B0F19]/95 border border-white/15 p-3 rounded-xl shadow-2xl backdrop-blur-xl">
-        <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-1">Fecha {fechaFmt}</p>
-        <div className="flex items-baseline gap-2">
-          <span className="text-xl font-black text-white font-mono">{val.toFixed(1)}%</span>
-          <span className={`text-[10px] font-black uppercase ${estado.cls}`}>{estado.txt}</span>
+      <div className="bg-[#0B0F19]/95 border border-white/15 p-3 rounded-xl shadow-2xl backdrop-blur-xl space-y-1">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Fecha {fechaFmt}</p>
+          <span className={`text-[9px] font-black uppercase ${estado.cls}`}>{estado.txt}</span>
+        </div>
+        <div className="flex items-center gap-3 text-xs font-mono font-black">
+          <span className="text-emerald-300">Positiva: {pos.toFixed(2)}%</span>
+          <span className="text-rose-300">Tensión: {tension.toFixed(2)}%</span>
+        </div>
+        <div className="flex items-center justify-between gap-3 text-[10px] font-mono text-gray-300">
+          <span>Balance: <b className={balance >= 0 ? 'text-emerald-400' : 'text-rose-300'}>{balance >= 0 ? `+${balance.toFixed(2)}` : balance.toFixed(2)} pts</b></span>
+          <span className="text-blue-300">Empatía: {emp.toFixed(2)}%</span>
         </div>
       </div>
     );
@@ -226,15 +292,16 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
   const [loadingExtras, setLoadingExtras] = useState(false);
   const [resumenKpi, setResumenKpi] = useState(null);
   const [searchEjecutivo, setSearchEjecutivo] = useState('');
-  const [filtroClima, setFiltroClima] = useState('todos'); // 'todos' | 'positivo' | 'tenso'
-  const [rankingViewMode, setRankingViewMode] = useState('variables'); // 'variables' | 'clusters'
+  const [filtroClima, setFiltroClima] = useState('todos'); // 'todos' | 'positivo' | 'tenso' | 'contencion'
+  const [rankingViewMode, setRankingViewMode] = useState('variables'); // 'variables' | 'clusters' | 'posturas'
   const [rankingCluster, setRankingCluster] = useState('todas');
-  const [rankingSort, setRankingSort] = useState({ key: 'FINAL', dir: 'desc' });
+  const [rankingSort, setRankingSort] = useState({ key: 'BALANCE', dir: 'desc' });
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
 
   const kpisRef = useRef(null);
+  const posturasRef = useRef(null);
   const matrizRef = useRef(null);
   const cardsRef = useRef(null);
   const evolucionRef = useRef(null);
@@ -265,10 +332,14 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
         if (ejesSel && ejesSel.length > 0) params.append('ejecutivos', ejesSel.join(','));
         if (contSel && contSel.length > 0) params.append('contactos', contSel.join(','));
 
+        const nonCi = (contSel || []).filter(c => c !== 'CI');
+        const kpiParams = new URLSearchParams(params);
+        kpiParams.set('contactos', nonCi.length > 0 ? nonCi.join(',') : 'CD,CP');
+
         const [rankRes, cartRes, kpiRes] = await Promise.all([
           api.get(`/emocion/ranking?${params.toString()}`).catch(() => ({ data: [] })),
           api.get(`/emocion/carteras?${params.toString()}`).catch(() => ({ data: [] })),
-          api.get(`/calidad/resumen-kpi?${params.toString()}`).catch(() => ({ data: null }))
+          api.get(`/calidad/resumen-kpi?${kpiParams.toString()}`).catch(() => ({ data: null }))
         ]);
 
         if (isMounted) {
@@ -286,37 +357,65 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
     return () => { isMounted = false; };
   }, [fechaInicio, fechaFin, empsSel, ejesSel, contSel]);
 
+  const dataMap = useMemo(() => {
+    const m = {};
+    if (Array.isArray(data)) {
+      data.forEach(d => { m[d.item] = Number(d.promedio || 0); });
+    }
+    return m;
+  }, [data]);
+
   const variablesEmocion = useMemo(() => {
     if (!data || !Array.isArray(data)) return [];
-    const byKey = new Map(data.filter(d => d.item !== 'FINAL' && EMO_META[d.item]).map(d => [d.item, d]));
+    const byKey = new Map(data.filter(d => EMO_META[d.item]).map(d => [d.item, d]));
     return EMO_ORDER.map(k => byKey.get(k)).filter(Boolean);
   }, [data]);
 
-  const datoFinal = useMemo(() => {
-    if (!data || !Array.isArray(data)) return null;
-    return data.find(d => d.item === 'FINAL');
-  }, [data]);
+  const totalFinal = Number((dataMap.FINAL || 0).toFixed(1));
 
-  const totalFinal = datoFinal ? Number(Number(datoFinal.promedio).toFixed(1)) : 0;
+  const {
+    positivoScore, tensionScore, balanceScore,
+    empatiaScore, tasaContencion, casosTension, casosContenidos
+  } = useMemo(() => {
+    const pos = Number(((dataMap.ALIVIO || 0) + (dataMap.COLABORACION || 0)).toFixed(2));
+    const ten = Number((
+      (dataMap.PREOCUPACION || 0) +
+      (dataMap.TRISTEZA || 0) +
+      (dataMap.ENOJO || 0) +
+      (dataMap.MIEDO || 0) +
+      (dataMap.SATURACION || 0)
+    ).toFixed(2));
+    const bal = Number((pos - ten).toFixed(2));
+    const emp = Number((dataMap.EMPATIA_EJEC || 0).toFixed(2));
+    const tc = Number((dataMap.TASA_CONTENCION || 0).toFixed(1));
+    const cTen = Math.round(dataMap.CASOS_TENSION || 0);
+    const cCon = Math.round(dataMap.CASOS_CONTENIDOS || 0);
+    return {
+      positivoScore: pos,
+      tensionScore: ten,
+      balanceScore: bal,
+      empatiaScore: emp,
+      tasaContencion: tc,
+      casosTension: cTen,
+      casosContenidos: cCon
+    };
+  }, [dataMap]);
 
-  const { alivioScore, tensionScore } = useMemo(() => {
-    const mapa = {};
-    variablesEmocion.forEach(v => { mapa[v.item] = Number(v.promedio || 0); });
-    const alivio = Number((mapa.ALIVIO || 0).toFixed(1));
-    const tension = Number(((mapa.PREOCUPACION || 0) + (mapa.TRISTEZA || 0) + (mapa.ENOJO || 0) + (mapa.MIEDO || 0)).toFixed(1));
-    return { alivioScore: alivio, tensionScore: tension };
-  }, [variablesEmocion]);
+  const posturasDistrib = useMemo(() => {
+    return POSTURAS_META.map(p => ({
+      ...p,
+      pct: Number((dataMap[p.key] || 0).toFixed(1))
+    }));
+  }, [dataMap]);
 
   const tasasPorCluster = useMemo(() => {
-    const mapa = {};
-    variablesEmocion.forEach(v => { mapa[v.item] = Number(v.promedio || 0); });
     const out = {};
     EMO_CLUSTERS.forEach(c => {
-      const sum = c.vars.reduce((acc, k) => acc + (mapa[k] || 0), 0);
+      const sum = c.vars.reduce((acc, k) => acc + (dataMap[k] || 0), 0);
       out[c.id] = Number(sum.toFixed(2));
     });
     return out;
-  }, [variablesEmocion]);
+  }, [dataMap]);
 
   const variablesFiltradas = useMemo(() => {
     if (clusterFiltro === 'todas') return variablesEmocion;
@@ -334,24 +433,34 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
 
   const evolucionHero = useMemo(() => {
     const arr = Array.isArray(evolucion) ? evolucion : [];
-    const series = arr.length <= 160
-      ? arr
+    const normalized = arr.map(d => {
+      const t = d.TENSION !== undefined
+        ? Number(d.TENSION)
+        : Number((Number(d.PREOCUPACION || 0) + Number(d.TRISTEZA || 0) + Number(d.ENOJO || 0) + Number(d.MIEDO || 0) + Number(d.SATURACION || 0)).toFixed(2));
+      const pos = d.POSITIVO_NETO !== undefined
+        ? Number(d.POSITIVO_NETO)
+        : Number((Number(d.ALIVIO || 0) + Number(d.COLABORACION || 0)).toFixed(2));
+      return { ...d, TENSION: t, POSITIVO_NETO: pos };
+    });
+    const series = normalized.length <= 160
+      ? normalized
       : (() => {
-          const step = Math.ceil(arr.length / 160);
-          const s = arr.filter((_, i) => i % step === 0);
-          const last = arr[arr.length - 1];
+          const step = Math.ceil(normalized.length / 160);
+          const s = normalized.filter((_, i) => i % step === 0);
+          const last = normalized[normalized.length - 1];
           if (s[s.length - 1] !== last) s.push(last);
           return s;
         })();
 
-    const vals = arr.map(d => Number(d.FINAL)).filter(v => !Number.isNaN(v));
+    const vals = normalized.map(d => Number(d.TENSION)).filter(v => !Number.isNaN(v));
+    const allVals = [...vals, ...normalized.map(d => Number(d.POSITIVO_NETO)).filter(v => !Number.isNaN(v))];
     if (!vals.length) {
-      return { series: [], yMin: 0, yMax: 40, off30: 0.25, off15: 0.62, altas: 0, medias: 0, bajas: 0, minVal: 0, maxVal: 0 };
+      return { series: [], yMin: 0, yMax: 10, off8: 0.2, off4: 0.6, altas: 0, medias: 0, bajas: 0, minVal: 0, maxVal: 0 };
     }
-    const minVal = Math.min(...vals);
-    const maxVal = Math.max(...vals);
-    const yMin = Math.max(0, Math.floor(minVal - 2));
-    const yMax = Math.max(35, Math.ceil(maxVal + 4));
+    const minVal = Math.min(...allVals);
+    const maxVal = Math.max(...allVals);
+    const yMin = 0;
+    const yMax = Math.max(8, Math.ceil(maxVal + 1.5));
     const span = Math.max(1, yMax - yMin);
     const clamp01 = v => Math.max(0, Math.min(1, v));
 
@@ -359,17 +468,30 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
       series,
       yMin,
       yMax,
-      off30: clamp01((yMax - 30) / span),
-      off15: clamp01((yMax - 15) / span),
-      altas: vals.filter(v => v >= 30).length,
-      medias: vals.filter(v => v >= 15 && v < 30).length,
-      bajas: vals.filter(v => v < 15).length,
-      minVal: Number(minVal.toFixed(1)),
-      maxVal: Number(maxVal.toFixed(1))
+      off8: clamp01((yMax - 8) / span),
+      off4: clamp01((yMax - 4) / span),
+      altas: vals.filter(v => v >= 8).length,
+      medias: vals.filter(v => v >= 4 && v < 8).length,
+      bajas: vals.filter(v => v < 4).length,
+      minVal: Number(minVal.toFixed(2)),
+      maxVal: Number(maxVal.toFixed(2))
     };
   }, [evolucion]);
 
   const rankingColumns = useMemo(() => {
+    if (rankingViewMode === 'posturas') {
+      return POSTURAS_META.map(p => ({
+        key: p.key,
+        label: p.label.split(' ')[0],
+        fullLabel: p.label,
+        clusterShort: 'Postura',
+        textCls: p.key === 'POSTURA_COLAB' ? 'text-emerald-400' : p.key === 'POSTURA_TENSA' ? 'text-rose-400' : p.key === 'POSTURA_EVASIVA' ? 'text-slate-300' : 'text-sky-400',
+        isPositive: p.key === 'POSTURA_COLAB',
+        isNeutral: p.key === 'POSTURA_NEUTRA',
+        getVal: (exec) => Number(exec[p.key] || 0)
+      }));
+    }
+
     if (rankingViewMode === 'clusters') {
       const clusters = rankingCluster === 'todas'
         ? EMO_CLUSTERS
@@ -378,7 +500,7 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
         key: `EMOC_${c.id}`,
         label: c.short,
         fullLabel: c.label,
-        clusterShort: `${c.vars.length} em.`,
+        clusterShort: `${c.vars.length} señ.`,
         textCls: c.textCls,
         isPositive: c.isPositive,
         getVal: (exec) => calcExecEmoCluster(exec, c.vars)
@@ -395,7 +517,7 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
         fullLabel: EMO_META[k]?.name || k,
         clusterShort: c.short,
         textCls: c.textCls,
-        isPositive: k === 'ALIVIO',
+        isPositive: EMO_META[k]?.polarity === 'POSITIVA',
         getVal: (exec) => Number(exec[k] || 0)
       }))
     );
@@ -411,9 +533,12 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
 
   const rankByExec = useMemo(() => {
     const sorted = [...rankingData].sort((a, b) => {
-      const diff = Number(b.ALIVIO || 0) - Number(a.ALIVIO || 0);
-      if (diff !== 0) return diff;
-      return Number(b.FINAL || 0) - Number(a.FINAL || 0);
+      const balB = Number(b.BALANCE ?? 0);
+      const balA = Number(a.BALANCE ?? 0);
+      if (balB !== balA) return balB - balA;
+      const tcDiff = Number(b.TASA_CONTENCION || 0) - Number(a.TASA_CONTENCION || 0);
+      if (tcDiff !== 0) return tcDiff;
+      return Number(b.total_gestiones || 0) - Number(a.total_gestiones || 0);
     });
     const map = new Map();
     sorted.forEach((r, i) => map.set(r.nombre_ejecutivo, i + 1));
@@ -421,15 +546,28 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
   }, [rankingData]);
 
   const rankingFiltrado = useMemo(() => {
-    let result = [...rankingData];
+    let result = [...rankingData].map(r => {
+      const t = Number(r.TENSION ?? 0);
+      const p = Number(r.POSITIVO_NETO ?? (Number(r.ALIVIO || 0) + Number(r.COLABORACION || 0)));
+      const bal = Number(r.BALANCE ?? (p - t));
+      return {
+        ...r,
+        TENSION: Number(t.toFixed(2)),
+        POSITIVO_NETO: Number(p.toFixed(2)),
+        BALANCE: Number(bal.toFixed(2)),
+        TASA_CONTENCION: Number((r.TASA_CONTENCION || 0).toFixed(1))
+      };
+    });
     if (searchEjecutivo.trim()) {
       const q = searchEjecutivo.toLowerCase();
       result = result.filter(r => (r.nombre_ejecutivo || '').toLowerCase().includes(q));
     }
     if (filtroClima === 'positivo') {
-      result = result.filter(r => Number(r.ALIVIO || 0) >= 15);
+      result = result.filter(r => Number(r.BALANCE || 0) >= 0);
     } else if (filtroClima === 'tenso') {
-      result = result.filter(r => (Number(r.ENOJO || 0) + Number(r.MIEDO || 0) + Number(r.PREOCUPACION || 0) + Number(r.TRISTEZA || 0)) >= 4);
+      result = result.filter(r => Number(r.TENSION || 0) >= 8);
+    } else if (filtroClima === 'contencion') {
+      result = result.filter(r => Number(r.EMPATIA_EJEC || 0) >= 4 || Number(r.TASA_CONTENCION || 0) >= 15);
     }
 
     const { key, dir } = rankingSort;
@@ -445,13 +583,25 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
   }, [rankingData, searchEjecutivo, filtroClima, rankingSort]);
 
   const exportarCSV = useCallback(() => {
-    if (!rankingData.length) return;
-    const headers = ['Ranking Alivio', 'Ejecutivo', 'Gestiones', 'Carga Emocional %', ...EMO_ORDER];
-    const rows = rankingData.map((e, idx) => [
-      idx + 1,
+    if (!rankingFiltrado.length) return;
+    const headers = [
+      'Ranking Balance', 'Ejecutivo', 'Gestiones', 'Balance Neto pts',
+      'Contencion %', 'Positiva Neto %', 'Tension %',
+      'Postura Colab %', 'Postura Neutra %', 'Postura Evasiva %', 'Postura Tensa %',
+      ...EMO_ORDER
+    ];
+    const rows = rankingFiltrado.map((e) => [
+      rankByExec.get(e.nombre_ejecutivo) || '',
       `"${e.nombre_ejecutivo}"`,
       e.total_gestiones,
-      `${e.FINAL}%`,
+      Number(e.BALANCE || 0).toFixed(2),
+      `${Number(e.TASA_CONTENCION || 0).toFixed(1)}%`,
+      `${Number(e.POSITIVO_NETO || 0).toFixed(2)}%`,
+      `${Number(e.TENSION || 0).toFixed(2)}%`,
+      `${Number(e.POSTURA_COLAB || 0).toFixed(1)}%`,
+      `${Number(e.POSTURA_NEUTRA || 0).toFixed(1)}%`,
+      `${Number(e.POSTURA_EVASIVA || 0).toFixed(1)}%`,
+      `${Number(e.POSTURA_TENSA || 0).toFixed(1)}%`,
       ...EMO_ORDER.map(k => `${Number(e[k] || 0).toFixed(2)}%`)
     ].join(','));
 
@@ -459,11 +609,11 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `TOKEM_Analisis_Emocional_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `TOKEM_Clima_Conversacional_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  }, [rankingData]);
+  }, [rankingFiltrado, rankByExec]);
 
   const handleExportarPDF = useCallback(async () => {
     if (exportingPdf) return;
@@ -479,20 +629,23 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
         const str = String(s);
         return str.length === 8 ? `${str.slice(6, 8)}/${str.slice(4, 6)}/${str.slice(0, 4)}` : str;
       };
-      const clusterTxt = clusterFiltro === 'todas' ? 'Todos (4 Dimensiones)' : EMO_CLUSTERS.find(c => c.id === clusterFiltro)?.label || clusterFiltro;
+      const clusterTxt = clusterFiltro === 'todas' ? 'Todas (4 Dimensiones · 9 Señales)' : EMO_CLUSTERS.find(c => c.id === clusterFiltro)?.label || clusterFiltro;
       const muestraTxt = resumenKpi?.total_casos
         ? `${Number(resumenKpi.total_casos).toLocaleString('es-CL')} casos${resumenKpi.duracion_total_seg ? ` · ${formatDurTotal(resumenKpi.duracion_total_seg)}` : ''}`
         : `${rankingData.length} ejecutivos en ranking`;
+      const nonCiSel = (contSel || []).filter(c => c !== 'CI');
+      const contactoPdfTxt = nonCiSel.length > 0 ? `${nonCiSel.join(', ')} (CI excluido)` : 'CD y CP (Excluye CI)';
+      const balTxt = `${balanceScore >= 0 ? '+' : ''}${balanceScore.toFixed(2)} pts`;
       const meta = [
         ['Período Analizado', `${fmtFecha(fechaInicio)} — ${fmtFecha(fechaFin)}`],
         ['Carteras / Empresas', empsSel?.length ? empsSel.join(', ') : 'Todas las carteras'],
-        ['Tipo de Contacto', contSel?.length ? contSel.join(', ') : 'Todos (CI, CD, CP)'],
+        ['Tipo de Contacto', contactoPdfTxt],
         ['Muestra Auditada', ejesSel?.length ? `${ejesSel.length} ejec. · ${muestraTxt}` : muestraTxt],
-        ['Balance Emocional', `Alivio: ${alivioScore}% vs Tensión: ${tensionScore}% · Vista: ${clusterTxt}`],
-        ['Expresividad Global', `${totalFinal}%`]
+        ['Balance & Contención', `${balTxt} (Positiva ${positivoScore}% vs Tensión ${tensionScore}%) · Empatía ${empatiaScore}% (Contención ${tasaContencion}%)`],
+        ['Cobertura Posturas', `Vista: ${clusterTxt} · Señales activas: ${totalFinal}%`]
       ];
       await exportEmocionPdf({
-        refs: { kpisRef, matrizRef, cardsRef, evolucionRef },
+        refs: { kpisRef, posturasRef, matrizRef, cardsRef, evolucionRef },
         meta,
         rankingRows: rankingFiltrado,
         rankingColumns,
@@ -505,26 +658,27 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
       if (prevTab !== 'emociones') setTab(prevTab);
       setExportingPdf(false);
     }
-  }, [exportingPdf, tab, clusterFiltro, resumenKpi, rankingData.length, fechaInicio, fechaFin, empsSel, contSel, ejesSel, alivioScore, tensionScore, totalFinal, rankingFiltrado, rankingColumns, rankByExec]);
+  }, [exportingPdf, tab, clusterFiltro, resumenKpi, rankingData.length, fechaInicio, fechaFin, empsSel, contSel, ejesSel, positivoScore, tensionScore, balanceScore, empatiaScore, tasaContencion, totalFinal, rankingFiltrado, rankingColumns, rankByExec]);
 
   const copiarPautaEmocional = useCallback((exec) => {
     if (!exec) return;
-    const tension = (Number(exec.ENOJO || 0) + Number(exec.MIEDO || 0) + Number(exec.PREOCUPACION || 0) + Number(exec.TRISTEZA || 0)).toFixed(2);
-    const texto = `PAUTA DE INTELIGENCIA EMOCIONAL & TRATO - TOK3M
+    const texto = `PAUTA DE CLIMA CONVERSACIONAL & EMPATÍA - TOK3M
 EJECUTIVO: ${exec.nombre_ejecutivo}
-EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()}
+BALANCE NETO: ${Number(exec.BALANCE || 0) >= 0 ? '+' : ''}${Number(exec.BALANCE || 0).toFixed(2)} pts | GESTIONES (CD+CP): ${Number(exec.total_gestiones || 0).toLocaleString()}
 
-🎭 PERFIL AFECTIVO EN CARTERA:
-  • Alivio / Distensión Positiva: ${Number(exec.ALIVIO || 0).toFixed(2)}%
-  • Preocupación Financiera: ${Number(exec.PREOCUPACION || 0).toFixed(2)}%
-  • Tristeza / Vulnerabilidad: ${Number(exec.TRISTEZA || 0).toFixed(2)}%
-  • Enojo / Fricción: ${Number(exec.ENOJO || 0).toFixed(2)}%
-  • Miedo / Temor: ${Number(exec.MIEDO || 0).toFixed(2)}%
-  • Carga de Tensión Acumulada: ${tension}%
+📊 POSTURAS DEL CLIENTE (100% COBERTURA):
+  • Colaboradora: ${Number(exec.POSTURA_COLAB || 0).toFixed(1)}% | Neutra: ${Number(exec.POSTURA_NEUTRA || 0).toFixed(1)}%
+  • Evasiva/Breve: ${Number(exec.POSTURA_EVASIVA || 0).toFixed(1)}% | Tensa: ${Number(exec.POSTURA_TENSA || 0).toFixed(1)}%
 
-💡 RECOMENDACIÓN DE COMUNICACIÓN EMPÁTICA:
-  1. Validar emocionalmente la situación antes de exigir fecha de pago cuando predomina preocupación o tristeza.
-  2. Mantener tono calmo y pausado ante señales de enojo o miedo, transformando la llamada hacia un cierre con alivio.
+🎭 SEÑALES POSITIVAS vs TENSIÓN:
+  • Colaboración: ${Number(exec.COLABORACION || 0).toFixed(2)}% | Alivio: ${Number(exec.ALIVIO || 0).toFixed(2)}%
+  • Empatía Ejecutivo: ${Number(exec.EMPATIA_EJEC || 0).toFixed(2)}% (Contención en tensión: ${Number(exec.TASA_CONTENCION || 0).toFixed(1)}%)
+  • Preocupación: ${Number(exec.PREOCUPACION || 0).toFixed(2)}% | Saturación: ${Number(exec.SATURACION || 0).toFixed(2)}% | Evasión: ${Number(exec.EVASION || 0).toFixed(2)}%
+  • Enojo: ${Number(exec.ENOJO || 0).toFixed(2)}% | Tristeza: ${Number(exec.TRISTEZA || 0).toFixed(2)}% | Miedo: ${Number(exec.MIEDO || 0).toFixed(2)}%
+
+💡 PLAN DE COACHING EMPÁTICO:
+  1. Ante señales de saturación o preocupación financiera, validar explícitamente ("lo entiendo / busquemos alternativa") antes de insistir en la fecha.
+  2. Reducir evasión temprana con apertura clara orientada a colaboración y facilidades de pago.
 `;
 
     navigator.clipboard.writeText(texto).then(() => {
@@ -539,7 +693,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
         <div className="w-16 h-16 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-3xl mb-4 text-purple-400">
           <AppleEmoji emoji="🎭" className="w-9 h-9" />
         </div>
-        <p className="font-black tracking-widest uppercase text-center text-base md:text-lg text-white">No hay datos emocionales disponibles</p>
+        <p className="font-black tracking-widest uppercase text-center text-base md:text-lg text-white">No hay datos de clima conversacional disponibles</p>
         <p className="text-xs mt-2 text-gray-400 text-center max-w-md">Verifica que el rango de fechas y filtros seleccionados contengan llamadas analizadas.</p>
       </div>
     );
@@ -555,14 +709,14 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
             <AppleEmoji emoji="🎭" className="w-7 h-7" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-[0.25em] text-pink-400">Emotional Analytics &amp; Sentiment</span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[10px] font-black uppercase tracking-[0.25em] text-pink-400">Behavioral Climate &amp; Posture Analytics</span>
               <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-purple-500/10 text-purple-300 border border-purple-500/30">
-                5 SEÑALES AFECTIVAS
+                9 SEÑALES + 4 POSTURAS ML
               </span>
             </div>
             <h2 className="text-xl md:text-2xl font-black text-white uppercase tracking-tight">
-              Análisis Emocional &amp; Clima Conversacional
+              Clima Conversacional &amp; Postura del Cliente
             </h2>
           </div>
         </div>
@@ -578,7 +732,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
               }`}
             >
               <AppleEmoji emoji="🎭" className="w-3.5 h-3.5" />
-              <span>Emociones &amp; Balance</span>
+              <span>Clima &amp; Posturas</span>
             </button>
             <button
               onClick={() => setTab('ranking')}
@@ -589,7 +743,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
               }`}
             >
               <AppleEmoji emoji="🏆" className="w-3.5 h-3.5" />
-              <span>Ranking Ejecutivos</span>
+              <span>Ranking &amp; Empatía</span>
             </button>
             <button
               onClick={() => setTab('carteras')}
@@ -606,7 +760,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
 
           <button
             onClick={exportarCSV}
-            title="Descargar reporte emocional en CSV"
+            title="Descargar reporte de clima y posturas en CSV"
             className="hidden sm:flex items-center gap-2 bg-[#0B0F19] text-gray-300 hover:text-white border border-white/10 hover:border-purple-500/50 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
           >
             <AppleEmoji emoji="📥" className="w-3.5 h-3.5" />
@@ -624,51 +778,69 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
         </div>
       </div>
 
+      {/* AVISO METODOLÓGICO EXPLÍCITO: EXCLUSIÓN DE CI + ENFOQUE CONDUCTUAL */}
+      <div className="bg-amber-500/[0.08] border border-amber-400/30 rounded-2xl px-4 py-3 flex items-start gap-3">
+        <span className="inline-flex items-center justify-center shrink-0 mt-0.5">
+          <AppleEmoji emoji="ℹ️" className="w-4 h-4" />
+        </span>
+        <p className="text-[11px] text-amber-100/90 leading-relaxed">
+          <b className="text-amber-300 uppercase tracking-wider">Alcance y Enfoque (Excluye CI · CD + CP):</b>{' '}
+          Excluye <b>Contactos Indirectos (CI)</b> para evitar distorsión por recados o cortesías de terceros. Además de las 5 señales afectivas limpias, incorpora <b>4 señales conductuales de cobranza</b> (Colaboración, Saturación, Evasión y Empatía del Ejecutivo) y clasifica el <b>100% de las llamadas</b> en 4 posturas combinando reglas + clasificador CPU <code>ML_POSTURA</code>.
+        </p>
+      </div>
+
       {/* 4 MACRO KPI CARDS NO REDUNDANTES */}
       {(() => {
         const totalCasos = Number(resumenKpi?.total_casos || 0);
         const cp = Number(resumenKpi?.casos_cp || 0);
         const cd = Number(resumenKpi?.casos_cd || 0);
-        const ci = Number(resumenKpi?.casos_ci || 0);
         const pctOf = (n) => (totalCasos > 0 ? Math.round((n * 100) / totalCasos) : 0);
         const diasCount = Number(resumenKpi?.dias_count || 0);
         const promDiario = diasCount > 0 ? Math.round(totalCasos / diasCount) : 0;
         const conAudioTotal = Number(resumenKpi?.con_audio_total || 0);
         const cortesAbruptos = Number(resumenKpi?.cortes_abruptos || 0);
         const cortesPct = conAudioTotal > 0 ? ((cortesAbruptos * 100) / conAudioTotal).toFixed(1) : null;
+        const balStr = `${balanceScore >= 0 ? '+' : ''}${balanceScore.toFixed(1)}`;
+        const climaBadge = balanceScore >= 0
+          ? { txt: 'Balance Favorable', cls: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' }
+          : balanceScore >= -3.5
+          ? { txt: 'Tensión Moderada', cls: 'bg-amber-500/20 text-amber-300 border border-amber-500/30' }
+          : { txt: 'Alta Fricción', cls: 'bg-rose-500/20 text-rose-300 border border-rose-500/30' };
 
         return (
           <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* KPI 1: EXPRESIVIDAD Y BALANCE POSITIVO vs TENSIÓN */}
+            {/* KPI 1: BALANCE CLIMA NETO */}
             <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative overflow-hidden group hover:border-purple-500/40 transition-all">
               <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-purple-500/5 rounded-full blur-2xl group-hover:bg-purple-500/10 transition-all pointer-events-none" />
               <div className="flex justify-between items-start mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Expresividad Global</span>
-                <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${
-                  alivioScore >= tensionScore * 2
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                }`}>
-                  {alivioScore >= tensionScore * 2 ? 'Clima Positivo' : 'Tensión Mixta'}
+                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Balance Emocional</span>
+                <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${climaBadge.cls}`}>
+                  {climaBadge.txt}
                 </span>
               </div>
               <div className="flex items-baseline gap-2 mb-2">
-                <span className="text-4xl sm:text-5xl font-black text-white font-mono leading-none">{totalFinal}%</span>
-                <span className="text-[10px] text-gray-400 font-bold">5 señales</span>
+                <span className={`text-3xl sm:text-4xl font-black font-mono leading-none ${balanceScore >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                  {balStr}
+                </span>
+                <span className="text-[10px] text-gray-400 font-bold">pts · Expr. {totalFinal}%</span>
               </div>
-              <div className="w-full bg-gray-800/80 h-1.5 rounded-full overflow-hidden mb-2">
+              <div className="w-full bg-gray-800/80 h-1.5 rounded-full overflow-hidden mb-2 flex">
                 <div
-                  className="h-full rounded-full transition-all duration-1000 bg-gradient-to-r from-pink-500 to-purple-400"
-                  style={{ width: `${Math.min(totalFinal, 100)}%` }}
+                  className="h-full bg-emerald-400 transition-all duration-700"
+                  style={{ width: `${positivoScore + tensionScore > 0 ? (positivoScore * 100) / (positivoScore + tensionScore) : 50}%` }}
+                />
+                <div
+                  className="h-full bg-rose-400 transition-all duration-700"
+                  style={{ width: `${positivoScore + tensionScore > 0 ? (tensionScore * 100) / (positivoScore + tensionScore) : 50}%` }}
                 />
               </div>
               <div className="flex justify-between items-center text-[10px] font-bold">
-                <span className="text-emerald-300 font-mono">Alivio: {alivioScore}%</span>
+                <span className="text-emerald-300 font-mono">Positiva: {positivoScore}%</span>
                 <span className="text-rose-300 font-mono">Tensión: {tensionScore}%</span>
               </div>
             </div>
 
-            {/* KPI 2: CASOS EVALUADOS */}
+            {/* KPI 2: CASOS EVALUADOS (CD + CP) */}
             <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative overflow-hidden group hover:border-cyan-500/40 transition-all">
               <div className="flex justify-between items-start mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-cyan-400">Casos Evaluados</span>
@@ -678,88 +850,67 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                 <span className="text-3xl sm:text-4xl font-black text-white font-mono leading-none">
                   {resumenKpi ? totalCasos.toLocaleString('es-CL') : '—'}
                 </span>
-                <span className="text-[10px] text-gray-400 font-bold uppercase">registros</span>
+                <span className="text-[10px] text-gray-400 font-bold uppercase">CD + CP</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
                 <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 font-mono">
                   CP {pctOf(cp)}% · {cp.toLocaleString('es-CL')}
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-300 border border-sky-500/25 font-mono">
-                  CD {pctOf(cd)}%
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-300 border border-purple-500/25 font-mono">
-                  CI {pctOf(ci)}%
+                  CD {pctOf(cd)}% · {cd.toLocaleString('es-CL')}
                 </span>
               </div>
             </div>
 
-            {/* KPI 3: DURACIÓN DE AUDIO & RITMO */}
-            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative overflow-hidden group hover:border-indigo-500/40 transition-all">
+            {/* KPI 3: EMPATÍA Y CONTENCIÓN DEL EJECUTIVO */}
+            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative overflow-hidden group hover:border-blue-500/40 transition-all">
               <div className="flex justify-between items-start mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-indigo-400">Duración de Audio</span>
-                <span className="inline-flex items-center justify-center"><AppleEmoji emoji="⏱️" className="w-4 h-4" /></span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-blue-400">Empatía &amp; Contención</span>
+                <span className="inline-flex items-center justify-center"><AppleEmoji emoji="💬" className="w-4 h-4" /></span>
               </div>
-              {resumenKpi?.duracion_promedio_seg !== null && resumenKpi?.duracion_promedio_seg !== undefined ? (
-                <>
-                  <div className="flex items-baseline justify-between gap-2 mb-2">
-                    <div>
-                      <span className="text-3xl sm:text-4xl font-black text-white font-mono leading-none">
-                        {formatDurCorta(resumenKpi.duracion_promedio_seg)}
-                      </span>
-                      <span className="text-[10px] text-gray-400 font-bold ml-1.5">prom.</span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-lg bg-indigo-500/15 text-indigo-200 border border-indigo-400/30 text-[11px] font-black font-mono">
-                      {formatDurTotal(resumenKpi.duracion_total_seg)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center text-[10px] text-gray-400 font-medium">
-                    <span>Ritmo: <b className="text-gray-200 font-mono">{resumenKpi.ppm_promedio || 0}</b> PPM</span>
-                    {resumenKpi.palabras_promedio ? (
-                      <span><b className="text-gray-200 font-mono">{resumenKpi.palabras_promedio}</b> pal/llamada</span>
-                    ) : null}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="flex items-baseline gap-2 mb-2">
-                    <span className="text-3xl sm:text-4xl font-black text-white font-mono leading-none">
-                      {resumenKpi?.ppm_promedio || 0}
-                    </span>
-                    <span className="text-xs text-gray-400 font-bold">PPM prom.</span>
-                  </div>
-                  <div className="text-[11px] text-gray-400">
-                    Velocidad promedio de locución en muestra
-                  </div>
-                </>
-              )}
+              <div className="flex items-baseline justify-between gap-2 mb-2">
+                <div>
+                  <span className="text-3xl sm:text-4xl font-black text-blue-300 font-mono leading-none">
+                    {empatiaScore.toFixed(1)}%
+                  </span>
+                  <span className="text-[10px] text-gray-400 font-bold ml-1.5">uso agente</span>
+                </div>
+                <span className="px-2 py-0.5 rounded-lg bg-blue-500/15 text-blue-200 border border-blue-400/30 text-[10px] font-black font-mono">
+                  Contenc. {tasaContencion}%
+                </span>
+              </div>
+              <div className="text-[10px] text-gray-400 font-medium flex justify-between items-center">
+                <span>Casos con tensión: <b className="text-gray-200 font-mono">{casosTension.toLocaleString('es-CL')}</b></span>
+                <span className="text-blue-300 font-mono">{casosContenidos.toLocaleString('es-CL')} contenidos</span>
+              </div>
             </div>
 
-            {/* KPI 4: ALCANCE Y COBERTURA */}
+            {/* KPI 4: DURACIÓN AUDIO, RITMO & ALCANCE */}
             <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative overflow-hidden group hover:border-pink-500/40 transition-all">
               <div className="flex justify-between items-start mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-pink-400">Alcance &amp; Cobertura</span>
-                <span className="inline-flex items-center justify-center"><AppleEmoji emoji="👥" className="w-4 h-4" /></span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-pink-400">Audio &amp; Alcance</span>
+                <span className="inline-flex items-center justify-center"><AppleEmoji emoji="⏱️" className="w-4 h-4" /></span>
               </div>
-              <div className="flex items-baseline gap-3 mb-2">
+              <div className="flex items-baseline justify-between gap-2 mb-2">
                 <div>
                   <span className="text-3xl sm:text-4xl font-black text-white font-mono leading-none">
-                    {resumenKpi ? resumenKpi.ejecutivos_count : rankingData.length}
+                    {resumenKpi?.duracion_promedio_seg !== null && resumenKpi?.duracion_promedio_seg !== undefined
+                      ? formatDurCorta(resumenKpi.duracion_promedio_seg)
+                      : `${resumenKpi?.ppm_promedio || 0} PPM`}
                   </span>
-                  <span className="text-[10px] text-gray-400 font-bold ml-1">ejec.</span>
+                  {resumenKpi?.duracion_promedio_seg !== null && resumenKpi?.duracion_promedio_seg !== undefined && (
+                    <span className="text-[10px] text-gray-400 font-bold ml-1.5">prom · {resumenKpi?.ppm_promedio || 0} PPM</span>
+                  )}
                 </div>
-                <span className="text-gray-600 font-bold">/</span>
-                <div>
-                  <span className="text-2xl sm:text-3xl font-black text-pink-300 font-mono leading-none">
-                    {resumenKpi ? resumenKpi.carteras_count : carterasData.length}
-                  </span>
-                  <span className="text-[10px] text-gray-400 font-bold ml-1">carteras</span>
-                </div>
+                <span className="text-xs font-black text-pink-300 font-mono">
+                  {resumenKpi ? resumenKpi.ejecutivos_count : rankingData.length} ejec / {resumenKpi ? resumenKpi.carteras_count : carterasData.length} cart
+                </span>
               </div>
               <div className="flex justify-between items-center text-[10px] text-gray-400 font-medium">
                 <span>{diasCount} día(s) · ~{promDiario.toLocaleString('es-CL')}/día</span>
                 {cortesPct !== null && (
                   <span className="text-amber-300 font-bold">
-                    Cortes: {cortesPct}%
+                    Cortes abruptos: {cortesPct}%
                   </span>
                 )}
               </div>
@@ -769,10 +920,56 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
       })()}
 
       {/* ========================================================================= */}
-      {/* SUB-TAB 1: EMOCIONES & BALANCE */}
+      {/* SUB-TAB 1: CLIMA & POSTURAS */}
       {/* ========================================================================= */}
       {tab === 'emociones' && (
         <div className="space-y-6">
+          {/* MAPA DE 4 POSTURAS DEL CLIENTE (100% COBERTURA CD+CP) */}
+          <div ref={posturasRef} className="bg-[#141d2f]/85 backdrop-blur-md p-5 md:p-6 rounded-3xl border border-white/10 shadow-2xl">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4">
+              <div>
+                <h3 className="text-sm md:text-base font-black text-white uppercase tracking-wider flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+                  Distribución Completa de Postura del Cliente (100% de Llamadas CD+CP)
+                </h3>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Clasificación mutuamente excluyente (Capa 1 Conductual + Capa 2 CPU <code>ML_POSTURA</code>) que elimina el sesgo de llamadas monosilábicas sin palabras emocionales explícitas
+                </p>
+              </div>
+              <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 shrink-0">
+                Cobertura Total 100%
+              </span>
+            </div>
+
+            <div className="w-full h-3.5 rounded-full overflow-hidden bg-[#0B0F19] border border-white/10 flex mb-4">
+              {posturasDistrib.map(p => (
+                <div
+                  key={p.key}
+                  title={`${p.label}: ${p.pct}%`}
+                  className="h-full transition-all duration-700"
+                  style={{ width: `${Math.max(p.pct, 0)}%`, backgroundColor: p.color }}
+                />
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {posturasDistrib.map(p => (
+                <div key={p.key} className="bg-[#0B0F19]/80 border border-white/10 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
+                      <span className="text-xs font-black text-white uppercase tracking-tight">{p.label}</span>
+                    </div>
+                    <p className="text-[10px] text-gray-400 mt-1 leading-snug">{p.desc}</p>
+                  </div>
+                  <span className={`px-2.5 py-1 rounded-xl text-sm font-black font-mono border shrink-0 ${p.badgeCls}`}>
+                    {p.pct.toFixed(1)}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
           <div ref={matrizRef} className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
             <div className="xl:col-span-8 bg-[#141d2f]/85 backdrop-blur-md p-5 md:p-7 rounded-3xl border border-white/10 shadow-2xl relative flex flex-col">
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-3">
@@ -780,7 +977,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <h3 className="text-lg md:text-xl font-black text-white uppercase flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-purple-400 animate-pulse"></span>
-                      Matriz Comparativa de Sentimientos
+                      Matriz Comparativa: Señales Afectivas &amp; Conductuales (9)
                     </h3>
                     {clusterFiltro !== 'todas' && (
                       <button
@@ -788,16 +985,16 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                         onClick={() => setClusterFiltro('todas')}
                         className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-purple-500/15 text-purple-300 border border-purple-400/40 hover:bg-purple-500/25 cursor-pointer transition-all"
                       >
-                        Ver todas (5) ✕
+                        Ver todas (9) ✕
                       </button>
                     )}
                   </div>
-                  <p className="text-xs text-gray-400 font-medium mt-0.5">Presencia porcentual por emoción detectada durante la gestión telefónica</p>
+                  <p className="text-xs text-gray-400 font-medium mt-0.5">Presencia porcentual real de señales afectivas limpias, comportamiento en llamada y empatía del agente</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
-                  <span className="flex items-center gap-1.5 text-emerald-400"><span className="w-2.5 h-0.5 bg-emerald-400"></span> Positiva (Alivio)</span>
-                  <span className="flex items-center gap-1.5 text-amber-400"><span className="w-2.5 h-0.5 bg-amber-400"></span> 2% Tensión Base</span>
-                  <span className="flex items-center gap-1.5 text-rose-400"><span className="w-2.5 h-0.5 bg-rose-400"></span> 10% Referencia Alta</span>
+                  <span className="flex items-center gap-1.5 text-emerald-400"><span className="w-2.5 h-0.5 bg-emerald-400"></span> Positiva / Empatía</span>
+                  <span className="flex items-center gap-1.5 text-amber-400"><span className="w-2.5 h-0.5 bg-amber-400"></span> 2% Atención Base</span>
+                  <span className="flex items-center gap-1.5 text-rose-400"><span className="w-2.5 h-0.5 bg-rose-400"></span> 5% Alerta Alta</span>
                 </div>
               </div>
 
@@ -806,7 +1003,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                   <BarChart
                     data={variablesFiltradas}
                     margin={{ top: 24, bottom: 38, left: -16, right: 16 }}
-                    barCategoryGap="22%"
+                    barCategoryGap="20%"
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#1F2937" vertical={false} />
                     <XAxis
@@ -817,11 +1014,11 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                       textAnchor="end"
                       fontSize={10}
                       fontWeight="800"
-                      height={54}
+                      height={56}
                       tickFormatter={val => EMO_META[val]?.shortName || val}
                     />
                     <YAxis
-                      domain={[0, (dataMax) => Math.max(15, Math.ceil(dataMax + 3))]}
+                      domain={[0, (dataMax) => Math.max(6, Math.ceil(dataMax + 1))]}
                       stroke="#64748b"
                       tickFormatter={(v) => `${v}%`}
                       fontSize={11}
@@ -835,17 +1032,17 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                       stroke="#fbbf24"
                       strokeDasharray="4 4"
                       strokeWidth={1.5}
-                      label={{ value: '2% Tensión Base', fill: '#fbbf24', fontSize: 10, fontWeight: 'bold', position: 'insideTopRight' }}
+                      label={{ value: '2% Atención', fill: '#fbbf24', fontSize: 10, fontWeight: 'bold', position: 'insideTopRight' }}
                     />
                     <ReferenceLine
-                      y={10}
+                      y={5}
                       ifOverflow="extendDomain"
-                      stroke="#a855f7"
+                      stroke="#f43f5e"
                       strokeDasharray="4 4"
                       strokeWidth={1.5}
-                      label={{ value: '10% Alta Expresión', fill: '#c084fc', fontSize: 10, fontWeight: 'bold', position: 'insideTopRight' }}
+                      label={{ value: '5% Alerta Alta', fill: '#fb7185', fontSize: 10, fontWeight: 'bold', position: 'insideTopRight' }}
                     />
-                    <Bar dataKey="promedio" radius={[6, 6, 0, 0]} maxBarSize={48} isAnimationActive={false}>
+                    <Bar dataKey="promedio" radius={[6, 6, 0, 0]} maxBarSize={44} isAnimationActive={false}>
                       <LabelList
                         dataKey="promedio"
                         position="top"
@@ -863,17 +1060,17 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
 
               <div className="mt-2 pt-3 border-t border-white/10 flex flex-wrap justify-between items-center gap-2 text-[11px] text-gray-400">
                 <div className="flex flex-wrap items-center gap-3">
+                  <span className="flex items-center gap-1.5 text-cyan-400 font-bold"><span className="w-2 h-2 rounded-full bg-cyan-500"></span> Colaboración</span>
                   <span className="flex items-center gap-1.5 text-emerald-400 font-bold"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> Alivio</span>
-                  <span className="flex items-center gap-1.5 text-amber-400 font-bold"><span className="w-2 h-2 rounded-full bg-amber-500"></span> Preocupación</span>
-                  <span className="flex items-center gap-1.5 text-purple-400 font-bold"><span className="w-2 h-2 rounded-full bg-purple-500"></span> Tristeza</span>
+                  <span className="flex items-center gap-1.5 text-blue-400 font-bold"><span className="w-2 h-2 rounded-full bg-blue-500"></span> Empatía Ej.</span>
+                  <span className="flex items-center gap-1.5 text-orange-400 font-bold"><span className="w-2 h-2 rounded-full bg-orange-500"></span> Saturación</span>
                   <span className="flex items-center gap-1.5 text-rose-400 font-bold"><span className="w-2 h-2 rounded-full bg-red-500"></span> Enojo</span>
-                  <span className="flex items-center gap-1.5 text-pink-400 font-bold"><span className="w-2 h-2 rounded-full bg-pink-500"></span> Miedo</span>
                 </div>
-                <span className="text-[10px] text-gray-500">Ideal operativo: maximizar Alivio y contener Enojo / Miedo</span>
+                <span className="text-[10px] text-gray-500">Foco: elevar Colaboración + Empatía y contener Saturación / Enojo</span>
               </div>
             </div>
 
-            {/* RADIALES POR DIMENSIÓN EMOCIONAL */}
+            {/* RADIALES POR DIMENSIÓN */}
             <div className="xl:col-span-4 bg-[#141d2f]/85 backdrop-blur-md p-5 md:p-6 rounded-3xl border border-white/10 shadow-2xl flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
@@ -914,32 +1111,32 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
             </div>
           </div>
 
-          {/* GRID DE LAS 5 TARJETAS INDIVIDUALES */}
+          {/* GRID DE LAS 9 TARJETAS INDIVIDUALES */}
           <div ref={cardsRef}>
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-2">
               <h4 className="text-xs font-black text-gray-300 uppercase tracking-widest flex items-center gap-2">
-                <AppleEmoji emoji="🧠" className="w-4 h-4" /> Desglose Individual y Curva Diaria ({variablesFiltradas.length} Emociones)
+                <AppleEmoji emoji="🧠" className="w-4 h-4" /> Desglose Individual y Curva Diaria ({variablesFiltradas.length} Señales)
               </h4>
               <span className="text-[11px] text-gray-400 font-medium">
-                Verde para Alivio positivo · Ámbar/Rojo cuando las señales de tensión superan niveles base
+                Verde/Azul para señales constructivas y empatía · Ámbar/Rojo cuando las señales de fricción superan niveles base
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {variablesFiltradas.map((variable) => {
-                const meta = EMO_META[variable.item] || { name: variable.item, cluster: 'Emoción', polarity: 'TENSIÓN', icon: '🎭', color: '#a855f7' };
+                const meta = EMO_META[variable.item] || { name: variable.item, cluster: 'Clima', polarity: 'TENSIÓN', icon: '🎭', color: '#a855f7' };
                 const score = Number(variable.promedio || 0);
                 const isPos = meta.polarity === 'POSITIVA';
 
                 const statusCardStyle = isPos
-                  ? 'bg-gradient-to-br from-emerald-500/[0.12] via-[#141d2f]/90 to-[#0d1527]/95 border-emerald-500/35 hover:border-emerald-400/60 shadow-[0_12px_30px_rgba(16,185,129,0.10)]'
+                  ? 'bg-gradient-to-br from-emerald-500/[0.10] via-[#141d2f]/90 to-[#0d1527]/95 border-emerald-500/30 hover:border-emerald-400/55 shadow-[0_12px_30px_rgba(16,185,129,0.08)]'
                   : score >= 3.0
                   ? 'bg-gradient-to-br from-rose-500/[0.12] via-[#141d2f]/90 to-[#0d1527]/95 border-rose-500/35 hover:border-rose-400/60 shadow-[0_12px_30px_rgba(244,63,94,0.10)]'
                   : score >= 1.2
                   ? 'bg-gradient-to-br from-amber-500/[0.10] via-[#141d2f]/90 to-[#0d1527]/95 border-amber-500/30 hover:border-amber-400/55 shadow-[0_12px_30px_rgba(245,158,11,0.08)]'
                   : 'bg-gradient-to-br from-purple-500/[0.06] via-[#141d2f]/90 to-[#0d1527]/95 border-white/10 hover:border-white/25';
 
-                const clusterTextClass = isPos ? 'text-emerald-300/90' : score >= 3 ? 'text-rose-300/90' : score >= 1.2 ? 'text-amber-300/85' : 'text-purple-300/80';
+                const clusterTextClass = isPos ? 'text-emerald-300/90' : score >= 3.0 ? 'text-rose-300/90' : score >= 1.2 ? 'text-amber-300/85' : 'text-purple-300/80';
 
                 return (
                   <div
@@ -954,13 +1151,13 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                         <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase shrink-0 ${
                           isPos
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                            : score >= 3
+                            : score >= 3.0
                             ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
                             : score >= 1.2
                             ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                             : 'bg-white/5 text-gray-300 border border-white/15'
                         }`}>
-                          {isPos ? 'Positiva' : score >= 3 ? 'Elevada' : score >= 1.2 ? 'Moderada' : 'Baja'}
+                          {isPos ? 'Constructiva' : score >= 3.0 ? 'Elevada' : score >= 1.2 ? 'Moderada' : 'Baja'}
                         </span>
                       </div>
 
@@ -991,7 +1188,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                           <div
                             className="h-full rounded-full transition-all duration-700"
                             style={{
-                              width: `${Math.min(isPos ? score * 2 : score * 12, 100)}%`,
+                              width: `${Math.min(score * 14, 100)}%`,
                               backgroundColor: meta.color
                             }}
                           />
@@ -1038,31 +1235,33 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
             </div>
           </div>
 
-          {/* BANNER FOOTER: EVOLUCIÓN SENTIMIENTO GENERAL */}
+          {/* BANNER FOOTER: EVOLUCIÓN RECEPCIÓN POSITIVA vs TENSIÓN */}
           <div ref={evolucionRef} className="bg-[#141d2f]/85 backdrop-blur-md p-6 md:p-8 rounded-3xl border border-purple-500/30 shadow-2xl relative overflow-hidden">
             <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-5 gap-4">
               <div>
                 <h4 className="text-white font-black text-lg md:text-xl uppercase flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-purple-400 animate-pulse"></span>
-                  Evolución Histórica del Clima Emocional
+                  Evolución Histórica: Recepción Positiva vs Tensión
                 </h4>
                 <p className="text-xs text-gray-400 font-medium mt-0.5">
-                  Escala real ({evolucionHero.minVal}% – {evolucionHero.maxVal}%) con bandas de expresividad emocional
+                  Rango observado ({evolucionHero.minVal}% – {evolucionHero.maxVal}%) · Positiva (Colaboración + Alivio) frente a Tensión (Preocupación + Saturación + Enojo + Tristeza + Miedo)
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black uppercase bg-white/5 text-gray-300 border border-white/15">
-                  Baja &lt;15%: {evolucionHero.bajas}d
+                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  Controlada &lt;4%: {evolucionHero.bajas}d
                 </span>
-                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black uppercase bg-pink-500/15 text-pink-300 border border-pink-500/30">
-                  Media 15–29%: {evolucionHero.medias}d
+                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black uppercase bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                  Moderada 4–8%: {evolucionHero.medias}d
                 </span>
-                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black uppercase bg-purple-500/15 text-purple-300 border border-purple-500/35">
-                  Alta &ge;30%: {evolucionHero.altas}d
+                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black uppercase bg-rose-500/15 text-rose-300 border border-rose-500/35">
+                  Alta &ge;8%: {evolucionHero.altas}d
                 </span>
-                <div className="text-2xl md:text-3xl font-black text-white bg-[#0B0F19] px-4 py-1.5 rounded-xl border border-white/10 font-mono ml-1">
-                  {totalFinal}%
+                <div className="text-xl md:text-2xl font-black text-white bg-[#0B0F19] px-4 py-1.5 rounded-xl border border-white/10 font-mono ml-1 flex items-center gap-2">
+                  <span className="text-emerald-300">{positivoScore}%</span>
+                  <span className="text-gray-600 text-xs">vs</span>
+                  <span className="text-rose-300">{tensionScore}%</span>
                 </div>
               </div>
             </div>
@@ -1072,23 +1271,27 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                 <AreaChart data={evolucionHero.series} margin={{ top: 12, right: 16, left: -10, bottom: 4 }}>
                   <defs>
                     <linearGradient id="gradEmoStroke" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#a855f7" />
-                      <stop offset={`${evolucionHero.off30 * 100}%`} stopColor="#a855f7" />
-                      <stop offset={`${evolucionHero.off30 * 100}%`} stopColor="#ec4899" />
-                      <stop offset={`${evolucionHero.off15 * 100}%`} stopColor="#ec4899" />
-                      <stop offset={`${evolucionHero.off15 * 100}%`} stopColor="#94a3b8" />
+                      <stop offset="0%" stopColor="#f43f5e" />
+                      <stop offset={`${evolucionHero.off8 * 100}%`} stopColor="#f43f5e" />
+                      <stop offset={`${evolucionHero.off8 * 100}%`} stopColor="#f59e0b" />
+                      <stop offset={`${evolucionHero.off4 * 100}%`} stopColor="#f59e0b" />
+                      <stop offset={`${evolucionHero.off4 * 100}%`} stopColor="#94a3b8" />
                       <stop offset="100%" stopColor="#94a3b8" />
                     </linearGradient>
                     <linearGradient id="gradEmoFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#a855f7" stopOpacity={0.35} />
-                      <stop offset={`${evolucionHero.off30 * 100}%`} stopColor="#a855f7" stopOpacity={0.2} />
-                      <stop offset={`${evolucionHero.off15 * 100}%`} stopColor="#ec4899" stopOpacity={0.12} />
-                      <stop offset="100%" stopColor="#94a3b8" stopOpacity={0.04} />
+                      <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.30} />
+                      <stop offset={`${evolucionHero.off8 * 100}%`} stopColor="#f43f5e" stopOpacity={0.18} />
+                      <stop offset={`${evolucionHero.off4 * 100}%`} stopColor="#f59e0b" stopOpacity={0.10} />
+                      <stop offset="100%" stopColor="#94a3b8" stopOpacity={0.03} />
+                    </linearGradient>
+                    <linearGradient id="gradPosFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#10b981" stopOpacity={0.28} />
+                      <stop offset="100%" stopColor="#10b981" stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1F2937" vertical={false} />
-                  {evolucionHero.yMax > 30 && (
-                    <ReferenceArea y1={30} y2={evolucionHero.yMax} fill="#a855f7" fillOpacity={0.08} ifOverflow="extendDomain" />
+                  {evolucionHero.yMax > 8 && (
+                    <ReferenceArea y1={8} y2={evolucionHero.yMax} fill="#f43f5e" fillOpacity={0.08} ifOverflow="extendDomain" />
                   )}
                   <XAxis
                     dataKey="fecha"
@@ -1110,27 +1313,37 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                   />
                   <Tooltip content={<EvolucionTooltip />} />
                   <ReferenceLine
-                    y={15}
+                    y={4}
                     ifOverflow="extendDomain"
-                    stroke="#ec4899"
+                    stroke="#f59e0b"
                     strokeDasharray="4 4"
-                    label={{ value: '15% Media', fill: '#f472b6', fontSize: 10, position: 'insideBottomRight' }}
+                    label={{ value: '4% Tensión Moderada', fill: '#fbbf24', fontSize: 10, position: 'insideBottomRight' }}
                   />
                   <ReferenceLine
-                    y={30}
+                    y={8}
                     ifOverflow="extendDomain"
-                    stroke="#a855f7"
+                    stroke="#f43f5e"
                     strokeDasharray="4 4"
-                    label={{ value: '30% Alta', fill: '#c084fc', fontSize: 10, position: 'insideTopRight' }}
+                    label={{ value: '8% Alta Tensión', fill: '#fb7185', fontSize: 10, position: 'insideTopRight' }}
                   />
                   <Area
                     type="monotone"
-                    dataKey="FINAL"
+                    dataKey="TENSION"
                     stroke="url(#gradEmoStroke)"
                     fill="url(#gradEmoFill)"
                     strokeWidth={3}
                     dot={evolucionHero.series.length <= 45 ? { r: 2.5, fill: '#f8fafc', strokeWidth: 1.5, stroke: '#0B0F19' } : false}
-                    activeDot={{ r: 5, fill: '#f8fafc', stroke: '#a855f7', strokeWidth: 2 }}
+                    activeDot={{ r: 5, fill: '#f8fafc', stroke: '#f43f5e', strokeWidth: 2 }}
+                    isAnimationActive={false}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="POSITIVO_NETO"
+                    stroke="#10b981"
+                    fill="url(#gradPosFill)"
+                    strokeWidth={2.5}
+                    dot={false}
+                    activeDot={{ r: 4, fill: '#10b981', stroke: '#0B0F19', strokeWidth: 2 }}
                     isAnimationActive={false}
                   />
                 </AreaChart>
@@ -1141,7 +1354,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
       )}
 
       {/* ========================================================================= */}
-      {/* SUB-TAB 2: RANKING EMOCIONAL POR EJECUTIVO */}
+      {/* SUB-TAB 2: RANKING CLIMA & EMPATÍA POR EJECUTIVO */}
       {/* ========================================================================= */}
       {tab === 'ranking' && (
         <div className="space-y-6">
@@ -1183,7 +1396,15 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                     filtroClima === 'positivo' ? 'bg-emerald-500 text-white border-emerald-400' : 'bg-[#0B0F19] text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10'
                   }`}
                 >
-                  Alto Alivio (&ge;15%)
+                  Balance Positivo
+                </button>
+                <button
+                  onClick={() => setFiltroClima('contencion')}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider cursor-pointer border transition-all ${
+                    filtroClima === 'contencion' ? 'bg-blue-500 text-white border-blue-400' : 'bg-[#0B0F19] text-blue-400 border-blue-500/30 hover:bg-blue-500/10'
+                  }`}
+                >
+                  Alta Contención
                 </button>
                 <button
                   onClick={() => setFiltroClima('tenso')}
@@ -1191,7 +1412,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                     filtroClima === 'tenso' ? 'bg-rose-500 text-white border-rose-400' : 'bg-[#0B0F19] text-rose-400 border-rose-500/30 hover:bg-rose-500/10'
                   }`}
                 >
-                  Alta Tensión (&ge;4%)
+                  Alta Tensión (&ge;8%)
                 </button>
               </div>
             </div>
@@ -1209,7 +1430,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                         : 'text-gray-400 hover:text-white border border-transparent'
                     }`}
                   >
-                    5 Emociones
+                    9 Señales
                   </button>
                   <button
                     type="button"
@@ -1220,39 +1441,52 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                         : 'text-gray-400 hover:text-white border border-transparent'
                     }`}
                   >
-                    Acortar a Dimensiones (4)
+                    Dimensiones (4)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRankingViewMode('posturas')}
+                    className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                      rankingViewMode === 'posturas'
+                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
+                        : 'text-gray-400 hover:text-white border border-transparent'
+                    }`}
+                  >
+                    Posturas 100% (4)
                   </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400 mr-1">Dimensión:</span>
-                <button
-                  type="button"
-                  onClick={() => setRankingCluster('todas')}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase cursor-pointer border transition-all ${
-                    rankingCluster === 'todas'
-                      ? 'bg-white text-black border-white'
-                      : 'bg-[#0B0F19] text-gray-400 border-white/10 hover:text-white'
-                  }`}
-                >
-                  Todas
-                </button>
-                {EMO_CLUSTERS.map(c => (
+              {rankingViewMode !== 'posturas' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-gray-400 mr-1">Dimensión:</span>
                   <button
-                    key={c.id}
                     type="button"
-                    onClick={() => setRankingCluster(rankingCluster === c.id ? 'todas' : c.id)}
+                    onClick={() => setRankingCluster('todas')}
                     className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase cursor-pointer border transition-all ${
-                      rankingCluster === c.id
-                        ? 'bg-white/15 text-white border-white/40'
+                      rankingCluster === 'todas'
+                        ? 'bg-white text-black border-white'
                         : 'bg-[#0B0F19] text-gray-400 border-white/10 hover:text-white'
                     }`}
                   >
-                    {c.short}
+                    Todas
                   </button>
-                ))}
-              </div>
+                  {EMO_CLUSTERS.map(c => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setRankingCluster(rankingCluster === c.id ? 'todas' : c.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase cursor-pointer border transition-all ${
+                        rankingCluster === c.id
+                          ? 'bg-white/15 text-white border-white/40'
+                          : 'bg-[#0B0F19] text-gray-400 border-white/10 hover:text-white'
+                      }`}
+                    >
+                      {c.short}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1260,38 +1494,47 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
             <div className="overflow-x-auto">
               <table className="w-full table-fixed text-left text-xs">
                 <colgroup>
-                  <col className="w-[56px]" />
-                  <col className="w-[210px]" />
-                  <col className="w-[74px]" />
-                  <col className="w-[86px]" />
+                  <col className="w-[54px]" />
+                  <col className="w-[200px]" />
+                  <col className="w-[68px]" />
+                  <col className="w-[78px]" />
+                  <col className="w-[78px]" />
                   {rankingColumns.map(col => (
-                    <col key={`col-${col.key}`} />
+                    <col key={`col-${col.key}`} className="w-[82px]" />
                   ))}
-                  <col className="w-[88px]" />
+                  <col className="w-[84px]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-white/10 bg-[#0B0F19] text-[10px] font-black uppercase tracking-wider text-gray-400">
                     <th
-                      onClick={() => toggleRankingSort('ALIVIO')}
-                      title="Ordenar por experiencia positiva (Alivio)"
+                      onClick={() => toggleRankingSort('BALANCE')}
+                      title="Ordenar por Balance Emocional Neto"
                       className="py-3.5 px-2 text-center sticky left-0 z-20 bg-[#0B0F19] border-r border-white/5 cursor-pointer hover:text-white select-none"
                     >
                       Rank
                     </th>
-                    <th className="py-3.5 px-3 sticky left-[56px] z-20 bg-[#0B0F19] border-r border-white/10">
+                    <th className="py-3.5 px-3 sticky left-[54px] z-20 bg-[#0B0F19] border-r border-white/10">
                       Ejecutivo
                     </th>
                     <th
                       onClick={() => toggleRankingSort('total_gestiones')}
-                      className="py-3.5 px-2 text-center cursor-pointer hover:text-white select-none whitespace-nowrap"
+                      className="py-3.5 px-1.5 text-center cursor-pointer hover:text-white select-none whitespace-nowrap"
                     >
                       Gest. {rankingSort.key === 'total_gestiones' ? (rankingSort.dir === 'desc' ? '▼' : '▲') : ''}
                     </th>
                     <th
-                      onClick={() => toggleRankingSort('FINAL')}
-                      className="py-3.5 px-2 text-center cursor-pointer hover:text-white select-none whitespace-nowrap"
+                      onClick={() => toggleRankingSort('BALANCE')}
+                      title="Balance Neto = Positiva (Colaboración + Alivio) - Tensión"
+                      className="py-3.5 px-1.5 text-center cursor-pointer hover:text-white select-none whitespace-nowrap"
                     >
-                      Expresiv. {rankingSort.key === 'FINAL' ? (rankingSort.dir === 'desc' ? '▼' : '▲') : ''}
+                      Balance {rankingSort.key === 'BALANCE' ? (rankingSort.dir === 'desc' ? '▼' : '▲') : ''}
+                    </th>
+                    <th
+                      onClick={() => toggleRankingSort('TASA_CONTENCION')}
+                      title="% de llamadas con tensión en que el ejecutivo aplicó empatía"
+                      className="py-3.5 px-1.5 text-center cursor-pointer hover:text-white select-none whitespace-nowrap text-blue-300"
+                    >
+                      Contenc. {rankingSort.key === 'TASA_CONTENCION' ? (rankingSort.dir === 'desc' ? '▼' : '▲') : ''}
                     </th>
                     {rankingColumns.map(col => (
                       <th
@@ -1317,13 +1560,14 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                 <tbody className="divide-y divide-white/[0.07] font-medium">
                   {rankingFiltrado.length === 0 ? (
                     <tr>
-                      <td colSpan={5 + rankingColumns.length} className="py-12 text-center text-gray-500">
-                        {loadingExtras ? 'Cargando ranking emocional...' : 'No se encontraron ejecutivos con el filtro aplicado.'}
+                      <td colSpan={6 + rankingColumns.length} className="py-12 text-center text-gray-500">
+                        {loadingExtras ? 'Cargando ranking de clima conversacional...' : 'No se encontraron ejecutivos con el filtro aplicado.'}
                       </td>
                     </tr>
                   ) : (
                     rankingFiltrado.map((exec) => {
-                      const tasa = Number(exec.FINAL || 0);
+                      const bal = Number(exec.BALANCE || 0);
+                      const tc = Number(exec.TASA_CONTENCION || 0);
                       const trueRank = rankByExec.get(exec.nombre_ejecutivo) || 0;
 
                       return (
@@ -1332,32 +1576,52 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                             <span className="text-gray-300 font-mono text-xs">{trueRank}°</span>
                           </td>
 
-                          <td className="py-3 px-3 font-bold text-white group-hover:text-purple-400 transition-colors sticky left-[56px] z-10 bg-[#11192b] group-hover:bg-[#192338] border-r border-white/10 whitespace-normal break-words leading-snug">
+                          <td className="py-3 px-3 font-bold text-white group-hover:text-purple-400 transition-colors sticky left-[54px] z-10 bg-[#11192b] group-hover:bg-[#192338] border-r border-white/10 whitespace-normal break-words leading-snug">
                             {exec.nombre_ejecutivo}
                           </td>
 
-                          <td className="py-3 px-2 text-center font-mono text-gray-300 whitespace-nowrap">
+                          <td className="py-3 px-1.5 text-center font-mono text-gray-300 whitespace-nowrap">
                             {Number(exec.total_gestiones || 0).toLocaleString('es-CL')}
                           </td>
 
-                          <td className="py-3 px-2 text-center whitespace-nowrap">
-                            <span className="px-2 py-0.5 rounded-lg text-[11px] font-black font-mono bg-purple-500/20 text-purple-300 border border-purple-500/35">
-                              {tasa.toFixed(1)}%
+                          <td className="py-3 px-1.5 text-center whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded-lg text-[11px] font-black font-mono border ${
+                              bal >= 0
+                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
+                                : bal >= -3.5
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/35'
+                                : 'bg-rose-500/20 text-rose-300 border-rose-500/35'
+                            }`}>
+                              {bal >= 0 ? `+${bal.toFixed(1)}` : bal.toFixed(1)}
+                            </span>
+                          </td>
+
+                          <td className="py-3 px-1.5 text-center whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded-lg text-[11px] font-black font-mono border ${
+                              tc >= 15
+                                ? 'bg-blue-500/20 text-blue-300 border-blue-500/35'
+                                : tc >= 5
+                                ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                                : 'bg-white/5 text-gray-400 border-white/10'
+                            }`}>
+                              {tc.toFixed(1)}%
                             </span>
                           </td>
 
                           {rankingColumns.map(col => {
                             const val = col.getVal(exec);
-                            const cellCls = col.isPositive
-                              ? (val >= 15 ? 'text-emerald-300 bg-emerald-500/[0.07]' : val >= 5 ? 'text-cyan-300 bg-cyan-500/[0.04]' : 'text-gray-400')
-                              : (val >= 3 ? 'text-rose-300 bg-rose-500/[0.07]' : val >= 1.2 ? 'text-amber-300 bg-amber-500/[0.05]' : 'text-gray-400');
+                            const cellCls = col.isNeutral
+                              ? 'text-sky-300'
+                              : col.isPositive
+                              ? (val >= 5 ? 'text-emerald-300 bg-emerald-500/[0.07]' : val >= 2 ? 'text-cyan-300 bg-cyan-500/[0.04]' : 'text-gray-400')
+                              : (val >= 4 ? 'text-rose-300 bg-rose-500/[0.07]' : val >= 1.5 ? 'text-amber-300 bg-amber-500/[0.05]' : 'text-gray-400');
                             return (
                               <td
                                 key={col.key}
                                 title={`${exec.nombre_ejecutivo} · ${col.fullLabel}: ${val.toFixed(2)}%`}
                                 className={`py-3 px-1.5 text-center font-mono text-[11px] font-bold border-l border-white/[0.04] whitespace-nowrap ${cellCls}`}
                               >
-                                {val.toFixed(2)}%
+                                {val.toFixed(1)}%
                               </td>
                             );
                           })}
@@ -1389,8 +1653,8 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
         <div className="space-y-6">
           <div className="flex justify-between items-center">
             <div>
-              <h3 className="text-lg font-black text-white uppercase">Clima Emocional por Cartera / Mandante</h3>
-              <p className="text-xs text-gray-400">Señales de alivio y tensión emocional segregadas por empresa contratante</p>
+              <h3 className="text-lg font-black text-white uppercase">Clima Conversacional por Cartera / Mandante</h3>
+              <p className="text-xs text-gray-400">Balance neto, tasa de contención empática y señales conductuales por mandante (CD + CP)</p>
             </div>
             <span className="text-xs font-black text-purple-400 bg-purple-500/10 border border-purple-500/30 px-3 py-1 rounded-xl">
               {carterasData.length} Carteras Auditadas
@@ -1399,8 +1663,12 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {carterasData.map((cartera) => {
-              const score = Number(cartera.FINAL || 0);
               const alivio = Number(cartera.ALIVIO || 0);
+              const colab = Number(cartera.COLABORACION || 0);
+              const emp = Number(cartera.EMPATIA_EJEC || 0);
+              const sat = Number(cartera.SATURACION || 0);
+              const balance = Number(cartera.BALANCE ?? 0);
+              const tc = Number(cartera.TASA_CONTENCION || 0);
               const gestiones = Number(cartera.total_gestiones || 0);
 
               return (
@@ -1417,28 +1685,31 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                             {cartera.empresa}
                           </h4>
                           <span className="text-[10px] text-gray-500 font-bold uppercase tracking-widest">
-                            {gestiones.toLocaleString('es-CL')} gestiones evaluadas
+                            {gestiones.toLocaleString('es-CL')} gestiones (CD+CP)
                           </span>
                         </div>
                       </div>
                       <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                        alivio >= 15 ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30' :
-                        'bg-purple-500/10 text-purple-300 border border-purple-500/30'
+                        balance >= 0 ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30' :
+                        balance >= -3.5 ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30' :
+                        'bg-rose-500/10 text-rose-300 border border-rose-500/30'
                       }`}>
-                        {alivio >= 15 ? 'Favorable' : 'Moderado'}
+                        {balance >= 0 ? 'Favorable' : balance >= -3.5 ? 'Moderado' : 'Fricción Alta'}
                       </span>
                     </div>
 
                     <div className="flex items-baseline justify-between mb-4 bg-[#0B0F19] p-3 rounded-xl border border-white/10">
-                      <span className="text-xs text-gray-400 font-bold uppercase">Expresividad Global</span>
-                      <span className="text-2xl font-black text-white font-mono">{score.toFixed(1)}%</span>
+                      <span className="text-xs text-gray-400 font-bold uppercase">Balance Neto</span>
+                      <span className={`text-2xl font-black font-mono ${balance >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                        {balance >= 0 ? `+${balance.toFixed(2)}` : balance.toFixed(2)} pts
+                      </span>
                     </div>
 
                     <div className="space-y-2 mb-4">
                       {[
-                        { label: '😌 Alivio (Positiva)', val: alivio, bar: 'bg-emerald-400', text: 'text-emerald-300', mult: 2 },
-                        { label: '😟 Preocupación', val: Number(cartera.PREOCUPACION || 0), bar: 'bg-amber-400', text: 'text-amber-300', mult: 10 },
-                        { label: '😠 Enojo / Fricción', val: Number(cartera.ENOJO || 0), bar: 'bg-rose-400', text: 'text-rose-300', mult: 10 }
+                        { label: '🤝 Colaboración + Alivio', val: colab + alivio, bar: 'bg-emerald-400', text: 'text-emerald-300', mult: 10 },
+                        { label: '💬 Empatía Ejecutivo', val: emp, bar: 'bg-blue-400', text: 'text-blue-300', mult: 12 },
+                        { label: '🔁 Saturación / Enojo', val: sat + Number(cartera.ENOJO || 0), bar: 'bg-rose-400', text: 'text-rose-300', mult: 12 }
                       ].map(b => (
                         <div key={b.label}>
                           <div className="flex justify-between text-[10px] font-bold mb-1">
@@ -1453,9 +1724,9 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-white/10 text-[10px] text-gray-500 flex justify-between">
-                    <span>Tristeza: <b className="text-gray-300">{Number(cartera.TRISTEZA || 0).toFixed(2)}%</b></span>
-                    <span>Miedo: <b className="text-gray-300">{Number(cartera.MIEDO || 0).toFixed(2)}%</b></span>
+                  <div className="pt-3 border-t border-white/10 text-[10px] text-gray-400 flex justify-between">
+                    <span>Postura Colab: <b className="text-emerald-300">{Number(cartera.POSTURA_COLAB || 0).toFixed(1)}%</b></span>
+                    <span>Contención: <b className="text-blue-300">{tc.toFixed(1)}%</b></span>
                   </div>
                 </div>
               );
@@ -1465,14 +1736,14 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL FICHA 360° EMOCIONAL (PORTAL) */}
+      {/* MODAL FICHA 360° CLIMA & EMPATÍA (PORTAL) */}
       {/* ========================================================================= */}
       {selectedExecutive && createPortal(
         <div
           onClick={(e) => { if (e.target === e.currentTarget) setSelectedExecutive(null); }}
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-300 font-['Montserrat']"
         >
-          <div className="bg-[#141d2f] border border-purple-500/40 rounded-3xl w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 md:p-8 relative">
+          <div className="bg-[#141d2f] border border-purple-500/40 rounded-3xl w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 md:p-8 relative">
             <button
               onClick={() => setSelectedExecutive(null)}
               className="absolute top-6 right-6 w-8 h-8 rounded-full bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center font-bold text-sm cursor-pointer transition-colors"
@@ -1486,20 +1757,36 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
               </div>
               <div>
                 <span className="text-[10px] font-black uppercase tracking-widest text-purple-400">
-                  Ficha 360° de Clima Emocional
+                  Ficha 360° de Clima &amp; Contención Empática
                 </span>
                 <h3 className="text-xl md:text-2xl font-black text-white">
                   {selectedExecutive.nombre_ejecutivo}
                 </h3>
                 <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-gray-400">
-                  <span>Gestiones Auditadas: <b className="text-white font-mono">{Number(selectedExecutive.total_gestiones || 0).toLocaleString('es-CL')}</b></span>
+                  <span>Gestiones (CD+CP): <b className="text-white font-mono">{Number(selectedExecutive.total_gestiones || 0).toLocaleString('es-CL')}</b></span>
                   <span>•</span>
-                  <span>Expresividad Global: <b className="text-purple-400 font-mono text-sm">{Number(selectedExecutive.FINAL || 0).toFixed(1)}%</b></span>
+                  <span>Balance Neto: <b className={`font-mono text-sm ${Number(selectedExecutive.BALANCE || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{Number(selectedExecutive.BALANCE || 0) >= 0 ? '+' : ''}{Number(selectedExecutive.BALANCE || 0).toFixed(2)} pts</b></span>
+                  <span>•</span>
+                  <span>Contención en Tensión: <b className="text-blue-400 font-mono text-sm">{Number(selectedExecutive.TASA_CONTENCION || 0).toFixed(1)}%</b></span>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mb-6">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-5">
+              {POSTURAS_META.map(p => (
+                <div key={p.key} className="bg-[#0B0F19] p-3 rounded-xl border border-white/10">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-400 uppercase">
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: p.color }} />
+                    {p.label}
+                  </div>
+                  <div className="text-lg font-black font-mono text-white mt-1">
+                    {Number(selectedExecutive[p.key] || 0).toFixed(1)}%
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mb-6">
               {EMO_ORDER.map(k => {
                 const m = EMO_META[k];
                 return (
@@ -1516,13 +1803,13 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
 
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-white/10">
               <span className="text-[11px] text-gray-500">
-                Guía de empatía y manejo de clima emocional para coaching 1 a 1
+                Guía de empatía, manejo de saturación y apertura hacia acuerdos
               </span>
               <button
                 onClick={() => copiarPautaEmocional(selectedExecutive)}
                 className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white text-xs font-black uppercase tracking-wider shadow-lg shadow-purple-500/20 transition-all cursor-pointer flex items-center justify-center gap-2"
               >
-                <AppleEmoji emoji="📋" className="w-4 h-4" /> Copiar Pauta Emocional
+                <AppleEmoji emoji="📋" className="w-4 h-4" /> Copiar Pauta de Clima
               </button>
             </div>
           </div>
@@ -1532,7 +1819,7 @@ EXPRESIVIDAD EMOCIONAL: ${exec.FINAL}% | GESTIONES: ${Number(exec.total_gestione
 
       {copyToast && createPortal(
         <div className="fixed bottom-6 right-6 z-[110] bg-purple-600 text-white px-4 py-2.5 rounded-xl shadow-2xl font-black text-xs flex items-center gap-2 animate-in slide-in-from-bottom duration-300 font-['Montserrat']">
-          <AppleEmoji emoji="✅" className="w-4 h-4" /> Pauta emocional copiada al portapapeles
+          <AppleEmoji emoji="✅" className="w-4 h-4" /> Pauta de clima copiada al portapapeles
         </div>,
         document.body
       )}

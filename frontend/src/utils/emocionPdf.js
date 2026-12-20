@@ -19,13 +19,14 @@ import {
 function drawEmocionRankingPages(doc, wmRight, wmLeft, rankingRows, columns, rankByExec) {
   if (!rankingRows || rankingRows.length === 0) return;
 
-  const fixedRankW = 12;
-  const fixedExecW = 54;
-  const fixedGestW = 16;
-  const fixedTasaW = 18;
-  const colsToShow = columns.slice(0, 6);
-  const varAreaW = USABLE_W - fixedRankW - fixedExecW - fixedGestW - fixedTasaW;
-  const varW = colsToShow.length > 0 ? varAreaW / colsToShow.length : 26;
+  const fixedRankW = 11;
+  const fixedExecW = 48;
+  const fixedGestW = 14;
+  const fixedTasaW = 16;
+  const fixedContW = 16;
+  const colsToShow = columns.slice(0, 9);
+  const varAreaW = USABLE_W - fixedRankW - fixedExecW - fixedGestW - fixedTasaW - fixedContW;
+  const varW = colsToShow.length > 0 ? varAreaW / colsToShow.length : 18;
 
   const rowH = 6.6;
   const headerH = 9.2;
@@ -56,8 +57,10 @@ function drawEmocionRankingPages(doc, wmRight, wmLeft, rankingRows, columns, ran
     cx += fixedExecW;
     doc.text('GEST.', cx + fixedGestW / 2, y + 5.7, { align: 'center' });
     cx += fixedGestW;
-    doc.text('EXPRESIV.', cx + fixedTasaW / 2, y + 5.7, { align: 'center' });
+    doc.text('BALANCE', cx + fixedTasaW / 2, y + 5.7, { align: 'center' });
     cx += fixedTasaW;
+    doc.text('CONTENC.', cx + fixedContW / 2, y + 5.7, { align: 'center' });
+    cx += fixedContW;
 
     for (const c of colsToShow) {
       doc.setFontSize(5.5);
@@ -97,20 +100,27 @@ function drawEmocionRankingPages(doc, wmRight, wmLeft, rankingRows, columns, ran
       doc.text(Number(exec.total_gestiones || 0).toLocaleString('es-CL'), rx + fixedGestW / 2, y + 4.4, { align: 'center' });
       rx += fixedGestW;
 
-      const finalScore = Number(exec.FINAL || 0);
+      const bal = Number(exec.BALANCE ?? 0);
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(...(finalScore >= 25 ? COLORS.purple : finalScore >= 10 ? COLORS.cyan : COLORS.textMuted));
-      doc.text(`${finalScore.toFixed(1)}%`, rx + fixedTasaW / 2, y + 4.4, { align: 'center' });
+      doc.setTextColor(...(bal >= 0 ? COLORS.emerald : bal >= -3.5 ? COLORS.amber : COLORS.rose));
+      doc.text(`${bal >= 0 ? '+' : ''}${bal.toFixed(1)}`, rx + fixedTasaW / 2, y + 4.4, { align: 'center' });
       rx += fixedTasaW;
+
+      const tc = Number(exec.TASA_CONTENCION || 0);
+      doc.setTextColor(...(tc >= 15 ? COLORS.cyan : tc >= 5 ? COLORS.textLight : COLORS.textMuted));
+      doc.text(`${tc.toFixed(1)}%`, rx + fixedContW / 2, y + 4.4, { align: 'center' });
+      rx += fixedContW;
 
       for (const c of colsToShow) {
         const val = Number(c.getVal(exec) || 0);
-        if (c.isPositive) {
-          doc.setTextColor(...(val >= 15 ? COLORS.emerald : val >= 5 ? COLORS.cyan : COLORS.textMuted));
+        if (c.isNeutral) {
+          doc.setTextColor(...COLORS.textLight);
+        } else if (c.isPositive) {
+          doc.setTextColor(...(val >= 5 ? COLORS.emerald : val >= 2 ? COLORS.cyan : COLORS.textMuted));
         } else {
           doc.setTextColor(...(val >= 4 ? COLORS.rose : val >= 1.5 ? COLORS.amber : COLORS.textMuted));
         }
-        doc.text(`${val.toFixed(2)}%`, rx + varW / 2, y + 4.4, { align: 'center' });
+        doc.text(`${val.toFixed(1)}%`, rx + varW / 2, y + 4.4, { align: 'center' });
         rx += varW;
       }
 
@@ -129,11 +139,12 @@ export async function exportEmocionPdf({
   const now = new Date();
   const stamp = `${now.toLocaleDateString('es-CL')} ${now.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}`;
 
-  const [wmRight, wmLeft, logoInfo, capKpis, capMatriz, capCards, capEvolucion] = await Promise.all([
+  const [wmRight, wmLeft, logoInfo, capKpis, capPosturas, capMatriz, capCards, capEvolucion] = await Promise.all([
     createRotatedWatermark('/icons/tokem_logo_agua.png', 0.08, -6),
     createRotatedWatermark('/icons/tokem_logo_agua.png', 0.08, 6),
     loadLogoDataUrl(),
     captureElementPng(refs?.kpisRef?.current),
+    captureElementPng(refs?.posturasRef?.current),
     captureElementPng(refs?.matrizRef?.current),
     captureElementPng(refs?.cardsRef?.current),
     captureElementPng(refs?.evolucionRef?.current),
@@ -155,18 +166,22 @@ export async function exportEmocionPdf({
     accent: COLORS.purple,
   });
 
-  if (capKpis || capMatriz) {
+  if (capKpis || capPosturas || capMatriz) {
     doc.addPage();
     drawDarkBackground(doc, wmRight, wmLeft);
     let y = drawCapturedSectionHeader(
       doc,
       CONTENT_TOP + 3,
-      'RESUMEN OPERATIVO & MATRIZ COMPARATIVA DE EMOCIONES',
-      'Frecuencia porcentual por señal emocional y distribución radial por dimensión afectiva'
+      'RESUMEN OPERATIVO, POSTURAS (100%) & MATRIZ DE CLIMA',
+      'Balance emocional neto, tasa de contención empática, 4 posturas del cliente y 9 señales conductuales'
     );
     if (capKpis) {
-      const usedH = drawFittedImage(doc, capKpis, MARGIN_X, y, USABLE_W, 38);
-      y += usedH + 5;
+      const usedH = drawFittedImage(doc, capKpis, MARGIN_X, y, USABLE_W, 34);
+      y += usedH + 4;
+    }
+    if (capPosturas) {
+      const usedH = drawFittedImage(doc, capPosturas, MARGIN_X, y, USABLE_W, 34);
+      y += usedH + 4;
     }
     if (capMatriz) {
       drawFittedImage(doc, capMatriz, MARGIN_X, y, USABLE_W, CONTENT_BOTTOM - y);

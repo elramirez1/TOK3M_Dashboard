@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import AppleEmoji from '../components/AppleEmoji';
+import { exportQaBotPdf } from '../utils/qabotPdf';
 import axios from 'axios';
 
 const SERVER_URL = window.location.hostname.includes('railway.app')
@@ -8,7 +10,7 @@ const SERVER_URL = window.location.hostname.includes('railway.app')
 
 const api = axios.create({ baseURL: SERVER_URL });
 
-export default function QABot() {
+export default function QABot({ fechaInicio = '', fechaFin = '' }) {
   const [kpis, setKpis] = useState(null);
   const [analisisFallas, setAnalisisFallas] = useState(null);
   const [flujos, setFlujos] = useState([]);
@@ -52,6 +54,17 @@ export default function QABot() {
   const [diaB_Sel, setDiaB_Sel] = useState('');
   const [filtroCompFlujo, setFiltroCompFlujo] = useState('todos');
   const [busquedaComp, setBusquedaComp] = useState('');
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  const kpisRef = useRef(null);
+
+  // Sincroniza fecha global si coincide con un día auditado en BOT_QA
+  useEffect(() => {
+    if (fechaInicio && fechaFin && fechaInicio === fechaFin && fechas.some(f => f.fecha === fechaInicio)) {
+      setFechaSel(fechaInicio);
+      setPagina(1);
+    }
+  }, [fechaInicio, fechaFin, fechas]);
 
   // Cargar comparativa multidía
   const fetchComparativa = useCallback(async (overrides = {}) => {
@@ -226,31 +239,84 @@ export default function QABot() {
     }
   };
 
+  const handleExportCsv = () => {
+    if (!llamadas.length) return;
+    const headers = ['Fecha', 'Hora', 'Flujo', 'Cliente', 'Telefono', 'Detalle_Bot', 'Detalle_Auditado', 'Discrepancia', 'Tipo_Discrepancia', 'Transcripcion'];
+    const lines = [
+      headers.join(','),
+      ...llamadas.map((l) => [
+        `"${l.fecha_gestion || ''}"`,
+        `"${l.hora_gestion || ''}"`,
+        `"${l.flujo || ''}"`,
+        `"${String(l.nombre_cliente || '').replace(/"/g, '""')}"`,
+        `"${l.telefono || ''}"`,
+        `"${String(l.detalle_bot || '').replace(/"/g, '""')}"`,
+        `"${String(l.detalle_auditado || '').replace(/"/g, '""')}"`,
+        l.es_discrepancia ? 1 : 0,
+        `"${String(l.tipo_discrepancia || '').replace(/"/g, '""')}"`,
+        `"${String(l.transcripcion || '').replace(/"/g, '""')}"`,
+      ].join(','))
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `TOK3M_QABot_${fechaSel}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportPdf = async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      await exportQaBotPdf({
+        refs: { kpisRef },
+        meta: {
+          periodo: fechaSel !== 'todas' ? `Día ${fechaSel}` : 'Histórico Auditado Bot',
+          carteras: flujoSel !== 'todos' ? flujoSel : 'Todos los Flujos Bot',
+          ejecutivos: `${flujos.length} flujos (FastAGI / Streaming)`,
+          contactos: 'Muestra_Bot VoIP',
+          casos: Number(kpis?.total_gestiones ?? kpis?.total_auditadas ?? 0),
+        },
+        flujos,
+        llamadas,
+        analisisFallas,
+      });
+    } catch (e) {
+      console.error('Error exportando PDF QABot:', e);
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-6 text-white pb-12 animate-in fade-in duration-300">
       
-      {/* 1. HEADER Y CONTROL DE PROCESO */}
-      <div className="bg-[#141d2f]/85 backdrop-blur-md backdrop-blur-xl border border-white/10 rounded-3xl p-6 shadow-2xl flex flex-col lg:flex-row items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center justify-center "><AppleEmoji emoji="🤖" className="w-8 h-8" /></span>
-            <h1 className="text-2xl font-black tracking-tight bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 bg-clip-text text-transparent">
-              TOK3M BOT GUARDIAN
-            </h1>
-            <span className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-widest">
-              QA ENGINE v2.5
+      {/* 1. HEADER EJECUTIVO Y CONTROL DE PROCESO */}
+      <div className="bg-gradient-to-br from-[#141D2F] via-[#111827] to-[#0F172A] border border-[#283548] rounded-2xl p-5 shadow-xl flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              <AppleEmoji emoji="🤖" size={14} /> QA Engine v2.5 · VoIP Guardian
             </span>
-            <span className="bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider font-mono">
-              6.680 Audios (100% Match) • 22.460 Gestiones
+            <span className="bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold px-2.5 py-0.5 rounded-full font-mono">
+              {Number(kpis?.audios_matched ?? kpis?.grabaciones_con_audio ?? 0).toLocaleString('es-CL')} Audios · {Number(kpis?.total_gestiones ?? kpis?.total_auditadas ?? 0).toLocaleString('es-CL')} Gestiones
+            </span>
+            <span className="bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
+              Stack: FastAGI Whisper & Streaming
             </span>
           </div>
-          <p className="text-gray-400 text-xs mt-1">
-            Auditoría de precisión y fraude: Transcripción Whisper vs. Tipificación de Bots Asterisk & Deepgram
+          <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+            QA Bot Guardian: Precisión de Flujos & Tipificación
+          </h2>
+          <p className="text-slate-400 text-xs sm:text-sm">
+            Auditoría de precisión y compliance: Transcripción Whisper vs. Tipificación de Bots Asterisk & Deepgram.
           </p>
         </div>
 
         {/* CONTROLES DERECHA */}
-        <div className="flex items-center gap-3 w-full lg:w-auto justify-end">
+        <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-end">
           <button
             onClick={() => {
               const targetDate = fechaSel !== 'todas' ? fechaSel : (fechas.length > 0 ? fechas[0].fecha : 'todas');
@@ -258,16 +324,32 @@ export default function QABot() {
               setMostrarInformesModal(true);
               fetchInformes(targetDate);
             }}
-            className="px-4 py-3 bg-gradient-to-r from-purple-600/30 via-indigo-600/30 to-blue-600/30 hover:from-purple-600/50 hover:to-blue-600/50 text-purple-200 border border-purple-500/40 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all"
+            className="px-3.5 py-2 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-500/40 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all"
             title="Ver Resumen Gerencial, Prompt para la IA del Bot y Métricas de Proceso"
           >
-            <AppleEmoji emoji="📑" className="w-4 h-4" />
-            <span>INFORMES & PROMPT IA</span>
+            <AppleEmoji emoji="📑" className="w-3.5 h-3.5" />
+            <span>Informes & Prompt</span>
+          </button>
+
+          <button
+            onClick={handleExportCsv}
+            disabled={llamadas.length === 0}
+            className="px-3 py-2 bg-[#0B0F19] hover:border-cyan-500/50 text-slate-300 border border-[#283548] rounded-xl font-bold text-xs transition-all disabled:opacity-40"
+          >
+            CSV
+          </button>
+
+          <button
+            onClick={handleExportPdf}
+            disabled={exportingPdf}
+            className="px-3.5 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-lg shadow-emerald-500/20 transition-all disabled:opacity-50"
+          >
+            {exportingPdf ? 'Generando...' : 'Exportar PDF'}
           </button>
 
           <button
             onClick={() => { fetchFlujos(); fetchKpis(); fetchAnalisisFallas(); fetchLlamadas(); }}
-            className="p-3 bg-gray-800/80 hover:bg-gray-700 text-gray-300 rounded-2xl border border-gray-700/60 transition-all text-xs font-bold"
+            className="px-2.5 py-2 bg-[#0B0F19] hover:bg-slate-800 text-slate-300 rounded-xl border border-[#283548] transition-all text-xs font-bold"
             title="Refrescar métricas y flujos"
           >
             🔄
@@ -276,14 +358,14 @@ export default function QABot() {
           <button
             onClick={handleEjecutar}
             disabled={engineStatus.isRunning || ejecutandoAccion}
-            className={`px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-xl transition-all ${
+            className={`px-4 py-2 rounded-xl font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-xl transition-all ${
               engineStatus.isRunning
                 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 cursor-not-allowed animate-pulse'
-                : 'bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-black shadow-emerald-500/20 active:scale-95'
+                : 'bg-emerald-500 hover:bg-emerald-400 text-black'
             }`}
           >
             <span>{engineStatus.isRunning ? '⚡' : '▶'}</span>
-            {engineStatus.isRunning ? `PROCESANDO (${engineStatus.progress || 0}%)` : 'AUDITAR CARPETA MUESTRA_BOT'}
+            {engineStatus.isRunning ? `${engineStatus.progress || 0}%` : 'Auditar Muestra'}
           </button>
         </div>
       </div>
@@ -445,7 +527,7 @@ export default function QABot() {
       )}
 
       {/* 2. KPIS PRINCIPALES (CARDS) */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div ref={kpisRef} className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {/* GRABACIONES CON AUDIO AUDITADAS */}
         <div className="bg-[#141d2f]/80 backdrop-blur-md border border-emerald-500/30 p-4 rounded-2xl flex flex-col justify-between">
           <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">🎙️ Audios en Muestra</span>
@@ -1852,8 +1934,8 @@ export default function QABot() {
       </div>
 
       {/* 5. MODAL DETALLE DE LLAMADA CON REPRODUCTOR Y TRANSCRIPCIÓN */}
-      {llamadaSel && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      {llamadaSel && createPortal(
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
           <div className="bg-[#141d2f]/85 backdrop-blur-md border border-gray-700 max-w-2xl w-full rounded-3xl p-6 shadow-2xl space-y-4 max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-200">
             
             {/* CABECERA MODAL */}
@@ -1963,12 +2045,13 @@ export default function QABot() {
             </div>
 
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* 6. MODAL INFORMES IA & PROMPT PARA BOTS */}
-      {mostrarInformesModal && (
-        <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4">
+      {mostrarInformesModal && createPortal(
+        <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-[100] flex items-center justify-center p-4">
           <div className="bg-[#0f172a] border border-gray-700 max-w-4xl w-full rounded-3xl p-6 shadow-2xl space-y-4 max-h-[92vh] flex flex-col animate-in zoom-in-95 duration-200">
             
             {/* CABECERA */}
@@ -2425,7 +2508,8 @@ export default function QABot() {
             </div>
 
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
     </div>

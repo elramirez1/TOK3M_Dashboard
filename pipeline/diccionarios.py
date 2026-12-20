@@ -37,7 +37,8 @@ palabras_negativas = [
 r_groserias = [
     "hueon", "hueona", "hueones", "huea", "hueas", "hueando", "hueado", "mamahueo",
     "weon", "weona", "weones", "wea", "weas", "wear", "weando",
-    "concha", "conchetumadre", "conchesumadre", "ctm", "chucha", "chuchado", "culiao", "culiado", "culiados",
+    "concha tu madre", "concha de tu madre", "concha su madre", "concha de su madre", "la concha", "concha la lora",
+    "conchetumadre", "conchesumadre", "ctm", "chucha", "chuchado", "culiao", "culiado", "culiados",
     "puta", "putas", "mierda", "carajo", "estupido", "estupida", "idiota", "imbecil",
     "tonta", "tonto", "callate", "andate a la", "andate a la mierda", "andate a la cresta",
     "ladrones", "estafadores", "sinverguenza", "miserable"
@@ -281,36 +282,90 @@ k_cierre = [
 # ---------------------------------------------------------------------
 
 e_triste = [
-    "decepcionado", "triste", "abandonado", "derrotado", "sin esperanzas", "desanimado",
-    "desesperado", "desesperada", "desmotivado", "abatido", "nostalgia", "soledad",
-    "deprimido", "deprimida", "depresion", "agotado", "agotada", "dolor", "llorando",
-    "fallecio", "murio", "muerte", "luto", "pena", "mal momento", "pasando mal"
+    "decepcionado", "decepcionada", "triste", "abandonado", "abandonada", "derrotado", "derrotada",
+    "sin esperanzas", "desanimado", "desanimada", "desesperado", "desesperada", "desmotivado",
+    "desmotivada", "abatido", "abatida", "nostalgia", "deprimido", "deprimida", "depresion",
+    "agotado", "agotada", "dolor", "llorando", "fallecio", "murio", "muerte", "luto",
+    "me da pena", "mucha pena", "da pena", "mal momento", "pasando mal"
 ]
+e_triste_exclusion = []
 
 e_miedo = [
-    "asustado", "asustada", "temeroso", "angustiado", "angustiada", "estresado", "estresada",
-    "ansioso", "ansiosa", "aterrorizado", "panico", "miedo", "temor", "embargo", "embargar",
+    "asustado", "asustada", "temeroso", "temerosa", "angustiado", "angustiada", "estresado", "estresada",
+    "ansioso", "ansiosa", "aterrorizado", "aterrorizada", "panico", "miedo", "temor", "embargo", "embargar",
     "dicom", "boletin comercial", "demanda", "juicio", "amenaza", "siniestro", "accidente"
 ]
+e_miedo_exclusion = ["sin embargo"]
 
 e_enojo = [
-    "enojado", "enojada", "furioso", "molesto", "molesta", "irritado", "exasperado",
-    "indignado", "indignada", "rabia", "furia", "ira", "cansado de", "cansada de",
-    "harto", "harta", "aburrido de", "aburrida de", "acoso", "hostigamiento",
-    "dejen de llamar", "no me llamen mas", "me llaman todos los dias", "gritar", "hueon", "weon"
+    "enojado", "enojada", "furioso", "furiosa", "molesto", "molesta", "irritado", "irritada",
+    "exasperado", "exasperada", "indignado", "indignada", "rabia", "furia", "cansado de", "cansada de",
+    "estoy harto", "estoy harta", "me tienen harto", "me tienen harta", "harto de", "harta de",
+    "aburrido de", "aburrida de", "acoso", "hostigamiento", "molestia", "falta de respeto",
+    "impotencia", "frustrado", "frustrada", "chato", "chata", "cabreado", "cabreada",
+    "me tiene chato", "me tienen chato", "dejen de llamar", "no me llamen mas",
+    "me llaman todos los dias", "gritar", "hueon", "weon"
+]
+e_enojo_exclusion = [
+    "disculpe la molesta", "disculpe la molestia", "perdone la molesta", "perdone la molestia",
+    "mucha molesta", "mucha molestia", "no se moleste", "no le molesta", "sin falta de respeto"
 ]
 
 e_alivio = [
-    "aliviado", "aliviada", "aliviar", "tranquilo", "tranquila", "relajado", "calmado",
-    "que bueno", "super bien", "excelente", "muchas gracias", "se agradece", "muy amable",
-    "me sirve", "perfecto"
+    "aliviado", "aliviada", "aliviar", "que alivio", "que tranquilidad", "tranquilo", "tranquila",
+    "me quedo tranquilo", "me quedo tranquila", "mas tranquilo", "mas tranquila",
+    "relajado", "relajada", "calmado", "calmada", "super bien", "me sirve",
+    "excelente atencion", "muy buena atencion", "agradecido", "agradecida"
+]
+e_alivio_exclusion = [
+    "quedese tranquilo", "quedese tranquila", "este tranquilo", "este tranquila",
+    "tranquilo no mas", "tranquila no mas"
 ]
 
 e_preocupacion = [
-    "preocupado", "preocupada", "preocupes", "preocupa", "confundido", "confundida",
-    "inseguro", "nervioso", "nerviosa", "complicado", "complicada", "apretado", "apretada",
-    "no me alcanza", "no tengo plata", "dificil situacion", "sin pega", "sin trabajo"
+    "preocupado", "preocupada", "preocupa", "confundido", "confundida",
+    "inseguro", "insegura", "nervioso", "nerviosa", "complicado", "complicada",
+    "apretado", "apretada", "no me alcanza", "no tengo plata", "dificil situacion",
+    "angustia", "incertidumbre"
 ]
+e_preocupacion_exclusion = [
+    "no se preocupe", "no te preocupes", "no se preocupa", "no me preocupa",
+    "ni se preocupe", "sin preocuparse"
+]
+
+# Clima conductual y pragmático en cobranza (v2.5)
+e_colaboracion = [
+    "como lo hago", "como puedo pagar", "donde pago", "donde puedo pagar",
+    "deme los datos", "mandeme", "envieme", "enviar el link", "mandar el link",
+    "quiero pagar", "voy a pagar", "agendemos", "busquemos una solucion",
+    "me interesa", "como pagamos", "cual es la cuenta", "datos de transferencia",
+    "codigo de pago", "quiero regularizar", "quiero ponerme al dia"
+]
+e_colaboracion_exclusion = ["no quiero pagar", "no voy a pagar"]
+
+e_saturacion = [
+    "ya me llamaron", "me han llamado", "todos los dias", "cuantas veces",
+    "otra vez", "ya di mi explicacion", "ya explique", "recien hable",
+    "llamaron ayer", "habia llamado antes", "me llaman a cada rato",
+    "otra llamada mas", "cuantas llamadas"
+]
+e_saturacion_exclusion = []
+
+e_evasion = [
+    "estoy trabajando", "estoy en reunion", "ando manejando", "voy manejando",
+    "no puedo hablar", "llame despues", "llameme despues", "mas tarde",
+    "estoy ocupado", "estoy ocupada", "digame rapido", "no tengo tiempo",
+    "voy saliendo", "estoy en el trabajo", "estoy conduciendo"
+]
+e_evasion_exclusion = []
+
+e_empatia_ejecutivo = [
+    "lo entiendo", "la entiendo", "comprendo", "entiendo su situacion",
+    "comprendo su situacion", "lamento mucho", "lamento lo ocurrido",
+    "estamos para ayudar", "le podemos ayudar", "buscar una solucion",
+    "buscar una alternativa", "ver alguna facilidad", "ver una opcion"
+]
+e_empatia_exclusion = ["no comprendo", "no lo entiendo", "no la entiendo"]
 
 # ---------------------------------------------------------------------
 # ANALISIS MOTIVOS DE NO PAGO (Español hablado en Chile)

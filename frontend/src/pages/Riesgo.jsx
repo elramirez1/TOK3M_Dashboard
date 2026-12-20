@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
+import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import { exportRiesgoPdf } from '../utils/riesgoPdf';
 import {
   BarChart,
@@ -248,6 +249,7 @@ const Riesgo = ({ data, evolucion = [], datosCubo = [], fechaInicio, fechaFin, e
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [evidenciaModal, setEvidenciaModal] = useState({ open: false, tipo: 'FINAL', title: '', subtitle: '' });
 
   const kpisRef = useRef(null);
   const matrizRef = useRef(null);
@@ -737,6 +739,19 @@ TOTAL GESTIONES EVALUADAS: ${exec.total_gestiones.toLocaleString()} | ALERTAS TO
           </div>
 
           <button
+            onClick={() => setEvidenciaModal({
+              open: true,
+              tipo: 'FINAL',
+              title: 'Evidencia de Casos con Alerta de Riesgo',
+              subtitle: 'Llamadas reales con al menos una alerta regulatoria o de hostilidad detectada'
+            })}
+            title="Ver casos reales y transcripciones con alertas de riesgo"
+            className="flex items-center gap-2 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 hover:text-white border border-rose-500/40 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
+          >
+            <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
+            <span>Ver Evidencia</span>
+          </button>
+          <button
             onClick={exportarCSV}
             title="Descargar reporte de riesgo en CSV"
             className="hidden sm:flex items-center gap-2 bg-[#0B0F19] text-gray-300 hover:text-white border border-white/10 hover:border-red-500/50 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
@@ -1163,6 +1178,20 @@ TOTAL GESTIONES EVALUADAS: ${exec.total_gestiones.toLocaleString()} | ALERTAS TO
                           </AreaChart>
                         </ResponsiveContainer>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setEvidenciaModal({
+                          open: true,
+                          tipo: variable.item,
+                          title: `Evidencia: ${meta.name}`,
+                          subtitle: meta.desc
+                        })}
+                        className="mt-3 w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/25 text-[10px] font-black uppercase tracking-wider text-gray-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
+                        <span>Ver Casos Reales</span>
+                      </button>
                     </div>
                   </div>
                 );
@@ -1757,6 +1786,21 @@ TOTAL GESTIONES EVALUADAS: ${exec.total_gestiones.toLocaleString()} | ALERTAS TO
         </div>,
         document.body
       )}
+
+      <EvidenciaCasosModal
+        isOpen={evidenciaModal.open}
+        onClose={() => setEvidenciaModal(prev => ({ ...prev, open: false }))}
+        endpoint="/riesgo/evidencia"
+        tipo={evidenciaModal.tipo}
+        title={evidenciaModal.title}
+        subtitle={evidenciaModal.subtitle}
+        accentColor="#ef4444"
+        fechaInicio={fechaInicio}
+        fechaFin={fechaFin}
+        empsSel={empsSel}
+        ejesSel={ejesSel}
+        contSel={contSel}
+      />
     </div>
   );
 };

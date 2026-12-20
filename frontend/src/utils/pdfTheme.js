@@ -24,6 +24,10 @@ export const COLORS = {
   red: [239, 68, 68],         // #EF4444
   orange: [249, 115, 22],     // #F97316
   purple: [168, 85, 247],     // #A855F7
+  teal: [20, 184, 166],       // #14B8A6
+  pink: [244, 114, 182],      // #F472B6
+  indigo: [99, 102, 241],     // #6366F1
+  blue: [59, 130, 246],       // #3B82F6
 };
 
 export function loadImage(src) {

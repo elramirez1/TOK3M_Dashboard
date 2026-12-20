@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import AppleEmoji from '../components/AppleEmoji';
+import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import { exportCalidadPdf } from '../utils/calidadPdf';
 import axios from 'axios';
 import {
@@ -415,6 +416,7 @@ const Calidad = ({
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [evidenciaModal, setEvidenciaModal] = useState({ open: false, tipo: 'FINAL', title: '', subtitle: '' });
 
   // REGLAS DE PAUTA POR CARTERA Y SIMULADOR AD-HOC
   const [showRulesModal, setShowRulesModal] = useState(false);
@@ -969,6 +971,26 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                 {excludedVars.length > 0 ? `-${excludedVars.length}` : `${Object.keys(rulesByCartera).length}C`}
               </span>
             )}
+          </button>
+
+          <button
+            onClick={() => {
+              const faseTipo = faseFiltro !== 'todas' ? `FASE_${faseFiltro}` : 'FINAL';
+              const faseLabel = faseFiltro !== 'todas'
+                ? (FASES_DEF.find(f => f.id === faseFiltro)?.label || `Fase ${faseFiltro}`)
+                : 'Todas las Fases';
+              setEvidenciaModal({
+                open: true,
+                tipo: faseTipo,
+                title: `Incumplimientos de Calidad — ${faseLabel}`,
+                subtitle: 'Llamadas reales donde no se cumplió al menos un protocolo obligatorio aplicable',
+              });
+            }}
+            title="Ver llamadas reales que no cumplen la pauta de calidad"
+            className="flex items-center gap-2 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 hover:text-white border border-rose-500/40 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
+          >
+            <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
+            <span>Ver Incumplimientos</span>
           </button>
 
           <button
@@ -1563,6 +1585,20 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                               </AreaChart>
                             </ResponsiveContainer>
                           </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setEvidenciaModal({
+                              open: true,
+                              tipo: variable.item,
+                              title: `Casos que No Cumplen: ${meta.name}`,
+                              subtitle: `${meta.fase} · Aplica en ${meta.appliesLabel} · ${meta.desc}`
+                            })}
+                            className="mt-3 w-full py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 hover:border-rose-400/50 text-[10px] font-black uppercase tracking-wider text-rose-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                          >
+                            <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
+                            <span>Ver Casos que No Cumplen</span>
+                          </button>
                         </>
                       )}
                     </div>
@@ -2391,6 +2427,22 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
         </div>,
         document.body
       )}
+
+      <EvidenciaCasosModal
+        isOpen={evidenciaModal.open}
+        onClose={() => setEvidenciaModal(prev => ({ ...prev, open: false }))}
+        endpoint="/calidad/evidencia"
+        tipo={evidenciaModal.tipo}
+        title={evidenciaModal.title}
+        subtitle={evidenciaModal.subtitle}
+        accentColor="#f43f5e"
+        fechaInicio={fechaInicio}
+        fechaFin={fechaFin}
+        empsSel={empsSel}
+        ejesSel={ejesSel}
+        contSel={contSel}
+        excluirVars={excludedVars}
+      />
 
     </div>
   );
