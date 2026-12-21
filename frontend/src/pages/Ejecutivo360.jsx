@@ -166,6 +166,8 @@ export default function Ejecutivo360({
   const [ejecutivosList, setEjecutivosList] = useState([]);
   const [selectedExec, setSelectedExec] = useState('');
   const [searchExec, setSearchExec] = useState('');
+  const [execSortOrder, setExecSortOrder] = useState('qa_asc'); // 'qa_asc' | 'qa_desc'
+  const [execStatusFilter, setExecStatusFilter] = useState('todos'); // 'todos' | 'critico' | 'atencion' | 'optimo'
   const [data, setData] = useState(null);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingData, setLoadingData] = useState(false);
@@ -248,11 +250,42 @@ export default function Ejecutivo360({
     return () => { mounted = false; };
   }, [selectedExec, fechaInicio, fechaFin, empsSel, contSel]);
 
+  const execRosterCounts = useMemo(() => {
+    const base = ejesSel.length > 0
+      ? ejecutivosList.filter((e) => ejesSel.includes(e.nombre))
+      : ejecutivosList;
+    return {
+      total: base.length,
+      critico: base.filter((e) => Number(e.calidad || 0) < 65).length,
+      atencion: base.filter((e) => Number(e.calidad || 0) >= 65 && Number(e.calidad || 0) < 85).length,
+      optimo: base.filter((e) => Number(e.calidad || 0) >= 85).length,
+    };
+  }, [ejecutivosList, ejesSel]);
+
   const filteredExecOptions = useMemo(() => {
     const q = searchExec.trim().toLowerCase();
-    if (!q) return ejecutivosList;
-    return ejecutivosList.filter((e) => e.nombre.toLowerCase().includes(q));
-  }, [ejecutivosList, searchExec]);
+    let list = ejesSel.length > 0
+      ? ejecutivosList.filter((e) => ejesSel.includes(e.nombre))
+      : [...ejecutivosList];
+
+    if (q) {
+      list = list.filter((e) => e.nombre.toLowerCase().includes(q));
+    }
+    if (execStatusFilter === 'critico') {
+      list = list.filter((e) => Number(e.calidad || 0) < 65);
+    } else if (execStatusFilter === 'atencion') {
+      list = list.filter((e) => Number(e.calidad || 0) >= 65 && Number(e.calidad || 0) < 85);
+    } else if (execStatusFilter === 'optimo') {
+      list = list.filter((e) => Number(e.calidad || 0) >= 85);
+    }
+
+    list.sort((a, b) => {
+      const qaDiff = Number(a.calidad || 0) - Number(b.calidad || 0);
+      if (qaDiff !== 0) return execSortOrder === 'qa_asc' ? qaDiff : -qaDiff;
+      return Number(b.gestiones || 0) - Number(a.gestiones || 0);
+    });
+    return list;
+  }, [ejecutivosList, ejesSel, searchExec, execStatusFilter, execSortOrder]);
 
   const coachingPlan = useMemo(() => {
     if (!data?.calidad_16) return { fortalezas: [], brechas: [] };
@@ -499,36 +532,130 @@ export default function Ejecutivo360({
           </div>
         </div>
 
-        {/* Selector de Ejecutivo + Tabs de Secciones Modulares */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-4 border-t border-white/10 items-end">
-          <div className="lg:col-span-3">
-            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 block mb-1">
-              Filtrar por Nombre
-            </label>
-            <input
-              type="text"
-              value={searchExec}
-              onChange={(e) => setSearchExec(e.target.value)}
-              placeholder="Buscar ejecutivo..."
-              className="w-full bg-[#0B0F19] border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 outline-none"
-            />
-          </div>
-          <div className="lg:col-span-9">
-            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 block mb-1">
-              Ejecutivo en Análisis ({filteredExecOptions.length} disponibles con los filtros temporales/empresa actuales)
-            </label>
-            <select
-              value={selectedExec}
-              onChange={(e) => setSelectedExec(e.target.value)}
-              disabled={loadingList}
-              className="w-full bg-[#0B0F19] border border-cyan-500/40 rounded-xl px-3.5 py-2 text-xs font-bold text-white focus:border-cyan-400 outline-none cursor-pointer"
-            >
-              {filteredExecOptions.map((e) => (
-                <option key={e.nombre} value={e.nombre}>
-                  {e.nombre} · {Number(e.gestiones).toLocaleString('es-CL')} gestiones · QA {e.calidad ?? 0}% · COPA {e.copa ?? 0}% · Riesgo {e.riesgo ?? 0}%
-                </option>
+        {/* Roster Visual de Ejecutivos Ordenado por Nota QA con Semáforo */}
+        <div className="pt-4 border-t border-white/10 space-y-3">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={searchExec}
+                onChange={(e) => setSearchExec(e.target.value)}
+                placeholder="Buscar ejecutivo..."
+                className="w-full sm:w-56 bg-[#0B0F19] border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 outline-none"
+              />
+              <div className="bg-[#0B0F19] p-1 rounded-xl border border-white/10 inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setExecSortOrder('qa_asc')}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase cursor-pointer transition-all ${
+                    execSortOrder === 'qa_asc'
+                      ? 'bg-rose-500/20 text-rose-200 border border-rose-500/40'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Peor → Mejor QA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExecSortOrder('qa_desc')}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase cursor-pointer transition-all ${
+                    execSortOrder === 'qa_desc'
+                      ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Mejor → Peor QA
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'todos', label: `Todos (${execRosterCounts.total})`, activeCls: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50' },
+                { id: 'critico', label: `Críticos <65% (${execRosterCounts.critico})`, dot: 'bg-rose-500', activeCls: 'bg-rose-500/20 text-rose-200 border-rose-400/50' },
+                { id: 'atencion', label: `Atención 65-84% (${execRosterCounts.atencion})`, dot: 'bg-amber-400', activeCls: 'bg-amber-500/20 text-amber-200 border-amber-400/50' },
+                { id: 'optimo', label: `Óptimos >=85% (${execRosterCounts.optimo})`, dot: 'bg-emerald-400', activeCls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setExecStatusFilter(f.id)}
+                  className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase border cursor-pointer transition-all inline-flex items-center gap-1.5 ${
+                    execStatusFilter === f.id
+                      ? f.activeCls
+                      : 'bg-[#0B0F19]/80 text-slate-400 border-white/10 hover:text-white'
+                  }`}
+                >
+                  {f.dot && <span className={`w-2 h-2 rounded-full ${f.dot}`} />}
+                  <span>{f.label}</span>
+                </button>
               ))}
-            </select>
+            </div>
+          </div>
+
+          <div className="max-h-56 overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+            {loadingList ? (
+              <div className="col-span-full py-6 text-center text-xs text-cyan-300 animate-pulse">
+                Cargando ejecutivos ordenados por nota de calidad...
+              </div>
+            ) : filteredExecOptions.length === 0 ? (
+              <div className="col-span-full py-6 text-center text-xs text-slate-400">
+                No hay ejecutivos disponibles con los filtros seleccionados.
+              </div>
+            ) : (
+              filteredExecOptions.map((e, idx) => {
+                const qa = Number(e.calidad || 0);
+                const risk = Number(e.riesgo || 0);
+                const isSelected = selectedExec === e.nombre;
+                const isCrit = qa < 65;
+                const isWarn = qa >= 65 && qa < 85;
+
+                const toneCls = isCrit
+                  ? 'bg-rose-500/[0.08] border-rose-500/35 hover:border-rose-400/65'
+                  : isWarn
+                  ? 'bg-amber-500/[0.08] border-amber-500/35 hover:border-amber-400/65'
+                  : 'bg-emerald-500/[0.08] border-emerald-500/35 hover:border-emerald-400/65';
+
+                const qaColor = isCrit ? 'text-rose-300' : isWarn ? 'text-amber-300' : 'text-emerald-300';
+                const dotColor = isCrit ? 'bg-rose-500' : isWarn ? 'bg-amber-400' : 'bg-emerald-400';
+
+                return (
+                  <button
+                    key={e.nombre}
+                    type="button"
+                    onClick={() => setSelectedExec(e.nombre)}
+                    className={`text-left p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${toneCls} ${
+                      isSelected ? 'ring-2 ring-cyan-400 shadow-[0_0_18px_rgba(34,211,238,0.22)]' : ''
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
+                        <span className="text-[10px] font-mono font-black text-slate-400">#{idx + 1}</span>
+                        <span className="text-xs font-black text-white leading-snug whitespace-normal break-words">
+                          {e.nombre}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-slate-400">
+                        <span>{Number(e.gestiones).toLocaleString('es-CL')} gest.</span>
+                        <span>COPA <b className="text-slate-200">{e.copa ?? 0}%</b></span>
+                        <span className={risk >= 5 ? 'text-rose-300 font-bold' : ''}>
+                          Riesgo {risk}%
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className={`text-lg font-black font-mono leading-none ${qaColor}`}>
+                        {qa.toFixed(1)}%
+                      </div>
+                      <div className="text-[9px] font-black uppercase text-slate-400 mt-0.5">
+                        {isCrit ? 'Coachear' : isWarn ? 'Atención' : 'Óptimo'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
 
@@ -1083,20 +1210,44 @@ export default function Ejecutivo360({
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-                      {data.ia_auditoria.casos.map((c) => (
-                        <div key={c.id} className="bg-[#0B0F19]/85 border border-white/10 rounded-2xl p-4 space-y-2 text-xs">
-                          <div className="flex justify-between items-center font-mono text-[10px] text-slate-400">
-                            <span>{c.fecha_gestion} · {c.empresa} ({c.codigo_contacto})</span>
-                            <span className="font-black text-purple-300">IA {c.nota_calidad_ia}%</span>
+                      {data.ia_auditoria.casos.map((c) => {
+                        const hasRisk = Boolean(c.infraccion_ley) || (c.tipo_riesgo && !['ninguno', 'no aplica', 'sin riesgo', 'n/a', ''].includes(String(c.tipo_riesgo).trim().toLowerCase()));
+                        return (
+                          <div key={c.id} className={`bg-[#0B0F19]/85 border rounded-2xl p-4 space-y-2 text-xs ${hasRisk ? 'border-rose-500/40' : 'border-white/10'}`}>
+                            <div className="flex flex-wrap justify-between items-center gap-2 font-mono text-[10px] text-slate-400">
+                              <span>{c.fecha_gestion} · {c.empresa} ({c.codigo_contacto})</span>
+                              <div className="flex items-center gap-1.5">
+                                {c.modelo_ia && (
+                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                                    c.modelo_ia.includes('7b')
+                                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                                      : 'bg-slate-800 text-slate-400 border-white/10'
+                                  }`}>
+                                    {c.modelo_ia}
+                                  </span>
+                                )}
+                                <span className="font-black text-purple-300">IA {c.nota_calidad_ia}%</span>
+                              </div>
+                            </div>
+                            {hasRisk && (
+                              <div className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/35 text-[10px] font-black text-rose-200">
+                                🚨 Alerta: {c.tipo_riesgo || 'Infracción Ley'}
+                              </div>
+                            )}
+                            {c.items_fallados && (
+                              <div className="text-[10px] text-amber-300 font-semibold">
+                                <b>Ítems fallados:</b> {c.items_fallados}
+                              </div>
+                            )}
+                            <p className="text-slate-200 leading-relaxed">{c.resumen_ejecutivo}</p>
+                            {c.coaching_accionable && (
+                              <p className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-2">
+                                <b>Coaching IA:</b> {c.coaching_accionable}
+                              </p>
+                            )}
                           </div>
-                          <p className="text-slate-200 leading-relaxed">{c.resumen_ejecutivo}</p>
-                          {c.coaching_accionable && (
-                            <p className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-2">
-                              <b>Coaching IA:</b> {c.coaching_accionable}
-                            </p>
-                          )}
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </>
                 )}

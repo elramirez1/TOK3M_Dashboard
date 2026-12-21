@@ -10,6 +10,7 @@ const USERS_DB_PATH = process.env.USERS_DB_PATH || path.join(__dirname, '..', 'u
 const JWT_SECRET = process.env.JWT_SECRET || 'tok3m-qa-jwt-secret-2026';
 
 const ALL_MODULE_IDS = [
+    'torre_control',
     'pipeline',
     'resumen',
     'calidad',
@@ -28,6 +29,7 @@ const ALL_MODULE_IDS = [
 ];
 
 const DEFAULT_USER_MODULES = [
+    'torre_control',
     'resumen',
     'calidad',
     'pago',

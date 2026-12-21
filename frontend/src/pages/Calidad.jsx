@@ -416,7 +416,11 @@ const Calidad = ({
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
-  const [evidenciaModal, setEvidenciaModal] = useState({ open: false, tipo: 'FINAL', title: '', subtitle: '' });
+  const [evidenciaModal, setEvidenciaModal] = useState({ open: false, tipo: 'FINAL', title: '', subtitle: '', emps: null, ejes: null });
+  const [aporteGroupBy, setAporteGroupBy] = useState('ejecutivo'); // 'ejecutivo' | 'empresa'
+  const [aporteFase, setAporteFase] = useState('todas'); // 'todas' | '1' | '2' | '3' | '4'
+  const [aporteData, setAporteData] = useState({ totales_fase: {}, rows: [] });
+  const [loadingAporte, setLoadingAporte] = useState(false);
 
   // REGLAS DE PAUTA POR CARTERA Y SIMULADOR AD-HOC
   const [showRulesModal, setShowRulesModal] = useState(false);
@@ -521,6 +525,62 @@ const Calidad = ({
     fetchResumenKpi();
     return () => { isMounted = false; };
   }, [fechaInicio, fechaFin, empsSel, ejesSel, contSel]);
+
+  useEffect(() => {
+    if (tab !== 'incumplimientos') return;
+    let isMounted = true;
+    const fetchAporte = async () => {
+      setLoadingAporte(true);
+      try {
+        const params = new URLSearchParams();
+        params.append('groupBy', aporteGroupBy);
+        if (fechaInicio) params.append('inicio', fechaInicio);
+        if (fechaFin) params.append('fin', fechaFin);
+        if (empsSel && empsSel.length > 0) params.append('empresas', empsSel.join(','));
+        if (ejesSel && ejesSel.length > 0) params.append('ejecutivos', ejesSel.join(','));
+        if (contSel && contSel.length > 0) params.append('contactos', contSel.join(','));
+        if (excludedVars && excludedVars.length > 0) params.append('excluir', excludedVars.join(','));
+
+        const res = await api.get(`/calidad/aporte-incumplimiento?${params.toString()}`);
+        if (isMounted) setAporteData(res.data || { totales_fase: {}, rows: [] });
+      } catch (e) {
+        console.error('Error cargando aporte de incumplimiento:', e);
+        if (isMounted) setAporteData({ totales_fase: {}, rows: [] });
+      } finally {
+        if (isMounted) setLoadingAporte(false);
+      }
+    };
+    fetchAporte();
+    return () => { isMounted = false; };
+  }, [tab, aporteGroupBy, fechaInicio, fechaFin, empsSel, ejesSel, contSel, excludedVars, rulesVersion]);
+
+  const aporteRanking = useMemo(() => {
+    const raw = aporteData?.rows || [];
+    const sorted = [...raw]
+      .map((r) => {
+        const f = r.fases?.[aporteFase] || { app: 0, fail: 0, tasa: 0, aporte_pct: 0, worst_var: null };
+        return {
+          entidad: r.entidad,
+          gestiones: r.gestiones,
+          app: f.app || 0,
+          fail: f.fail || 0,
+          tasa: f.tasa || 0,
+          aporte_pct: f.aporte_pct || 0,
+          worst_var: f.worst_var || null,
+          f1_aporte: r.fases?.[1]?.aporte_pct || 0,
+          f2_aporte: r.fases?.[2]?.aporte_pct || 0,
+          f3_aporte: r.fases?.[3]?.aporte_pct || 0,
+          f4_aporte: r.fases?.[4]?.aporte_pct || 0,
+        };
+      })
+      .sort((a, b) => (b.aporte_pct - a.aporte_pct) || (b.fail - a.fail));
+
+    let acc = 0;
+    return sorted.map((item, idx) => {
+      acc = Math.min(100, Number((acc + item.aporte_pct).toFixed(2)));
+      return { ...item, rank: idx + 1, pareto_acum: acc };
+    });
+  }, [aporteData, aporteFase]);
 
   const toggleManualVar = useCallback((varKey) => {
     if (!onExcludedVarsChange) return;
@@ -949,6 +1009,17 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
             >
               <AppleEmoji emoji="🏢" className="w-3.5 h-3.5" />
               <span>Carteras</span>
+            </button>
+            <button
+              onClick={() => setTab('incumplimientos')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                tab === 'incumplimientos'
+                  ? 'bg-gradient-to-r from-rose-600 to-orange-600 text-white shadow-lg shadow-rose-500/20'
+                  : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
+              }`}
+            >
+              <AppleEmoji emoji="⚠️" className="w-3.5 h-3.5" />
+              <span>Aporte Incumplimiento</span>
             </button>
           </div>
 
@@ -2126,6 +2197,263 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
       )}
 
       {/* ========================================================================= */}
+      {/* TAB 4: RANKING DE APORTE AL INCUMPLIMIENTO (PARETO POR FASE) */}
+      {/* ========================================================================= */}
+      {tab === 'incumplimientos' && (
+        <div className="space-y-6 animate-in fade-in duration-300">
+          {/* Controles de Agrupación y Fase */}
+          <div className="bg-[#141d2f]/85 backdrop-blur-md p-5 sm:p-6 rounded-3xl border border-rose-500/25 shadow-2xl space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-widest text-rose-300">
+                  Pareto de Responsabilidad Operativa
+                </span>
+                <h3 className="text-lg sm:text-xl font-black text-white flex items-center gap-2">
+                  <AppleEmoji emoji="⚠️" className="w-5 h-5" /> Ranking de Aporte al Incumplimiento por Fase
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Mide qué {aporteGroupBy === 'empresa' ? 'carteras/empresas' : 'ejecutivos'} concentran el mayor porcentaje del volumen total de fallos en cada fase del protocolo.
+                </p>
+              </div>
+
+              <div className="bg-[#0B0F19] p-1 rounded-2xl border border-white/10 inline-flex items-center gap-1 self-start">
+                <button
+                  type="button"
+                  onClick={() => setAporteGroupBy('ejecutivo')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer transition-all inline-flex items-center gap-1.5 ${
+                    aporteGroupBy === 'ejecutivo'
+                      ? 'bg-rose-600 text-white shadow-lg shadow-rose-500/20'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  <AppleEmoji emoji="👤" className="w-3.5 h-3.5" /> Por Ejecutivos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAporteGroupBy('empresa')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer transition-all inline-flex items-center gap-1.5 ${
+                    aporteGroupBy === 'empresa'
+                      ? 'bg-rose-600 text-white shadow-lg shadow-rose-500/20'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  <AppleEmoji emoji="🏢" className="w-3.5 h-3.5" /> Por Empresas
+                </button>
+              </div>
+            </div>
+
+            {/* Selector de Fase */}
+            <div className="flex flex-wrap gap-2 pt-3 border-t border-white/10">
+              {[
+                { id: 'todas', label: 'Global (4 Fases)', color: 'from-rose-600 to-orange-600' },
+                { id: '1', label: 'Fase 1: Apertura & Legal', color: 'from-sky-600 to-blue-600' },
+                { id: '2', label: 'Fase 2: Contacto & Trato', color: 'from-emerald-600 to-teal-600' },
+                { id: '3', label: 'Fase 3: Negociación', color: 'from-amber-600 to-orange-600' },
+                { id: '4', label: 'Fase 4: Cierre & Acuerdos', color: 'from-purple-600 to-indigo-600' },
+              ].map((f) => {
+                const active = aporteFase === f.id;
+                const totInfo = aporteData?.totales_fase?.[f.id];
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setAporteFase(f.id)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider border cursor-pointer transition-all flex items-center gap-2 ${
+                      active
+                        ? `bg-gradient-to-r ${f.color} text-white border-white/25 shadow-lg`
+                        : 'bg-[#0B0F19]/80 text-slate-300 border-white/10 hover:text-white hover:border-white/25'
+                    }`}
+                  >
+                    <span>{f.label}</span>
+                    {totInfo && (
+                      <span className="px-1.5 py-0.5 rounded bg-black/30 text-[10px] font-mono">
+                        {totInfo.tasa}% incump.
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {loadingAporte ? (
+            <div className="py-16 text-center text-xs font-black uppercase tracking-widest text-rose-300 animate-pulse bg-[#141d2f]/60 rounded-3xl border border-white/10">
+              Calculando aporte al incumplimiento por fase...
+            </div>
+          ) : (
+            <>
+              {/* 4 KPIs Resumen de la Fase Seleccionada */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-[#141d2f]/85 border border-rose-500/30 rounded-3xl p-5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-rose-300">Tasa Incumplimiento Fase</span>
+                  <p className="text-3xl font-black font-mono text-rose-300 mt-1">
+                    {aporteData?.totales_fase?.[aporteFase]?.tasa ?? 0}%
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    {(aporteData?.totales_fase?.[aporteFase]?.fail ?? 0).toLocaleString('es-CL')} puntos fallidos de {(aporteData?.totales_fase?.[aporteFase]?.app ?? 0).toLocaleString('es-CL')} evaluados
+                  </p>
+                </div>
+
+                <div className="bg-[#141d2f]/85 border border-amber-500/30 rounded-3xl p-5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-300">Mayor Aporte (#1)</span>
+                  <p className="text-sm font-black text-white mt-1 leading-snug">
+                    {aporteRanking[0]?.entidad || '—'}
+                  </p>
+                  <p className="text-lg font-black font-mono text-amber-300 mt-1">
+                    {aporteRanking[0]?.aporte_pct ?? 0}% del total de fallos
+                  </p>
+                </div>
+
+                <div className="bg-[#141d2f]/85 border border-cyan-500/30 rounded-3xl p-5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-cyan-300">Concentración Top 3 (Pareto)</span>
+                  <p className="text-3xl font-black font-mono text-cyan-300 mt-1">
+                    {aporteRanking.slice(0, 3).reduce((s, r) => s + r.aporte_pct, 0).toFixed(1)}%
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    De los incumplimientos se originan en los 3 primeros
+                  </p>
+                </div>
+
+                <div className="bg-[#141d2f]/85 border border-white/10 rounded-3xl p-5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Entidades Evaluadas</span>
+                  <p className="text-3xl font-black font-mono text-white mt-1">{aporteRanking.length}</p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Ordenadas de mayor a menor impacto en el incumplimiento
+                  </p>
+                </div>
+              </div>
+
+              {/* Gráfico Top 10 Aporte al Incumplimiento */}
+              {aporteRanking.length > 0 && (
+                <div className="bg-[#141d2f]/85 border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xl">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2">
+                      <AppleEmoji emoji="📊" className="w-4 h-4" /> Top 10 Mayor % de Aporte al Incumplimiento
+                    </h4>
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      La suma de todos los participantes = 100% de los fallos de la fase
+                    </span>
+                  </div>
+
+                  <div className="h-[290px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={aporteRanking.slice(0, 10).map((r) => ({ ...r, shortName: r.entidad.length > 20 ? `${r.entidad.slice(0, 19)}…` : r.entidad }))}
+                        margin={{ top: 20, right: 16, left: -10, bottom: 55 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                        <XAxis dataKey="shortName" tick={{ fill: '#cbd5e1', fontSize: 10, fontWeight: 700 }} angle={-28} textAnchor="end" interval={0} />
+                        <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} unit="%" />
+                        <Tooltip
+                          contentStyle={{ backgroundColor: '#0B0F19', border: '1px solid #334155', borderRadius: 12, fontSize: 12 }}
+                          formatter={(val, name, props) => [
+                            `${val}% (${props?.payload?.fail?.toLocaleString('es-CL')} pts fallidos · Tasa propia ${props?.payload?.tasa}%)`,
+                            'Aporte al Incumplimiento'
+                          ]}
+                          labelFormatter={(_, payload) => payload?.[0]?.payload?.entidad || ''}
+                        />
+                        <Bar dataKey="aporte_pct" radius={[8, 8, 0, 0]} maxBarSize={42}>
+                          {aporteRanking.slice(0, 10).map((entry, idx) => (
+                            <Cell key={entry.entidad} fill={idx < 3 ? '#f43f5e' : idx < 6 ? '#f59e0b' : '#38bdf8'} />
+                          ))}
+                          <LabelList dataKey="aporte_pct" position="top" formatter={(v) => `${v}%`} style={{ fill: '#f8fafc', fontSize: 10, fontWeight: 800, fontFamily: 'monospace' }} />
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
+
+              {/* Tabla Completa Pareto */}
+              <div className="bg-[#141d2f]/85 border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xl">
+                <h4 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2">
+                  <AppleEmoji emoji="📋" className="w-4 h-4" /> Detalle Completo de Aporte por {aporteGroupBy === 'empresa' ? 'Empresa / Cartera' : 'Ejecutivo'}
+                </h4>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead>
+                      <tr className="text-[10px] uppercase tracking-wider text-slate-400 border-b border-white/10">
+                        <th className="py-2.5 pr-3">#</th>
+                        <th className="py-2.5 px-3">{aporteGroupBy === 'empresa' ? 'Empresa / Cartera' : 'Ejecutivo'}</th>
+                        <th className="py-2.5 px-3 text-right">Gestiones</th>
+                        <th className="py-2.5 px-3 text-right">Tasa Incump.</th>
+                        <th className="py-2.5 px-3 text-right">Pts. Fallidos</th>
+                        <th className="py-2.5 px-3 min-w-[160px]">% Aporte a la Fase</th>
+                        <th className="py-2.5 px-3 text-right">Pareto Acum.</th>
+                        <th className="py-2.5 px-3">Foco Principal</th>
+                        <th className="py-2.5 pl-3 text-right">Evidencia</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {aporteRanking.map((r) => (
+                        <tr key={r.entidad} className="hover:bg-white/5 transition-colors">
+                          <td className="py-3 pr-3 font-mono font-black text-slate-400">
+                            <span className={`px-2 py-0.5 rounded-md ${r.rank <= 3 ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : ''}`}>
+                              #{r.rank}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 font-bold text-white whitespace-normal break-words max-w-[240px]">
+                            {r.entidad}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-slate-300">
+                            {r.gestiones.toLocaleString('es-CL')}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-bold text-amber-300">
+                            {r.tasa}%
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-slate-300">
+                            {r.fail.toLocaleString('es-CL')}
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-2 bg-[#0B0F19] rounded-full overflow-hidden border border-white/5">
+                                <div
+                                  className={`h-full rounded-full ${r.rank <= 3 ? 'bg-rose-500' : r.rank <= 6 ? 'bg-amber-400' : 'bg-cyan-400'}`}
+                                  style={{ width: `${Math.min(100, r.aporte_pct * 2.5)}%` }}
+                                />
+                              </div>
+                              <span className="font-mono font-black text-white w-14 text-right">{r.aporte_pct}%</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-bold text-cyan-300">
+                            {r.pareto_acum}%
+                          </td>
+                          <td className="py-3 px-3">
+                            {r.worst_var ? (
+                              <span className="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-[10px] font-bold text-rose-200">
+                                {PROTOCOL_META[r.worst_var]?.name || r.worst_var}
+                              </span>
+                            ) : '—'}
+                          </td>
+                          <td className="py-3 pl-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setEvidenciaModal({
+                                open: true,
+                                tipo: aporteFase === 'todas' ? 'FINAL' : `FASE_${aporteFase}`,
+                                title: `Incumplimientos — ${r.entidad}`,
+                                subtitle: `${aporteFase === 'todas' ? 'Todas las fases' : `Fase ${aporteFase}`} · Aporte ${r.aporte_pct}% (${r.fail.toLocaleString('es-CL')} pts fallidos)`,
+                                emps: aporteGroupBy === 'empresa' ? [r.entidad] : null,
+                                ejes: aporteGroupBy === 'ejecutivo' ? [r.entidad] : null,
+                              })}
+                              className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/35 text-[10px] font-black uppercase text-rose-200 cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <AppleEmoji emoji="🔍" className="w-3 h-3" /> Casos
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* MODAL FICHA 360° DE COACHING INDIVIDUAL */}
       {/* ========================================================================= */}
       {selectedExecutive && createPortal(
@@ -2438,8 +2766,8 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
         accentColor="#f43f5e"
         fechaInicio={fechaInicio}
         fechaFin={fechaFin}
-        empsSel={empsSel}
-        ejesSel={ejesSel}
+        empsSel={evidenciaModal.emps || empsSel}
+        ejesSel={evidenciaModal.ejes || ejesSel}
         contSel={contSel}
         excluirVars={excludedVars}
       />

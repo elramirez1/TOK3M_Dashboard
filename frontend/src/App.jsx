@@ -19,6 +19,7 @@ const Correlacion = lazy(() => import('./pages/Correlacion'));
 const AuditoriaIA = lazy(() => import('./pages/AuditoriaIA'));
 const QABot = lazy(() => import('./pages/QABot'));
 const Ejecutivo360 = lazy(() => import('./pages/Ejecutivo360'));
+const TorreControl = lazy(() => import('./pages/TorreControl'));
 const Usuarios = lazy(() => import('./pages/Usuarios'));
 
 const ModuleFallback = () => (
@@ -192,6 +193,7 @@ function App() {
   );
 
   const allModules = useMemo(() => [
+    { id: 'torre_control', icon: '🛡️', name: 'TORRE DE CONTROL', kpi: 'CTRL', color: '#22d3ee', colorClass: 'text-cyan-400', desc: 'Vista total de todos los indicadores, triage de incidencias y salto directo a investigación.' },
     { id: 'pipeline', icon: '⚡', name: 'PIPELINE CORE', kpi: 'CORE', color: '#06b6d4', colorClass: 'text-cyan-400', desc: 'Descarga SFTP, cruce BBDD, transcripción Whisper Turbo GPU y scoring híbrido v2.4.' },
     { id: 'resumen', icon: '📊', name: 'RESUMEN EJECUTIVO', kpi: 'LIVE', color: '#3b82f6', colorClass: 'text-blue-400', desc: 'Panel macro integral: calendario anual, tendencia, calidad, COPA, riesgo y rankings.' },
     { id: 'ejecutivo360', icon: '👨‍💼', name: 'FICHA 360° EJECUTIVO', kpi: '360°', color: '#38bdf8', colorClass: 'text-sky-400', desc: 'Radiografía integral de un ejecutivo: Calidad, COPA, Riesgo, Emocional, PPM, Corte, IA y Coaching.' },
@@ -1068,6 +1070,20 @@ function App() {
                 <QABot
                   fechaInicio={fechaInicio}
                   fechaFin={fechaFin}
+                />
+              )}
+              {view === 'torre_control' && (
+                <TorreControl
+                  fechaInicio={fechaInicio}
+                  fechaFin={fechaFin}
+                  empsSel={empsSel}
+                  ejesSel={ejesSel}
+                  contSel={contSel}
+                  onInvestigate={({ targetView, empresa, ejecutivo }) => {
+                    if (empresa) setEmpsSel([empresa]);
+                    if (ejecutivo) setEjesSel([ejecutivo]);
+                    if (targetView) setView(targetView);
+                  }}
                 />
               )}
               {view === 'ejecutivo360' && (

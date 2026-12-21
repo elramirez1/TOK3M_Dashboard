@@ -197,7 +197,7 @@ router.get('/ejecutivos', async (req, res) => {
              FROM resumen_maestro
              ${whereSql ? `${whereSql} AND` : 'WHERE'} nombre_ejecutivo IS NOT NULL AND TRIM(nombre_ejecutivo) != ''
              GROUP BY nombre_ejecutivo
-             ORDER BY gestiones DESC`,
+             ORDER BY calidad ASC, gestiones DESC`,
             params
         );
         res.json(rows);
@@ -241,6 +241,13 @@ router.get('/', async (req, res) => {
         }
         const iaWhereSql = `WHERE ${iaParts.join(' AND ')}`;
 
+        const iaValidCond = `
+            COALESCE(items_fallados, '') != 'Audio breve / Sin contacto efectivo'
+            AND LOWER(COALESCE(justificacion_ia, '')) NOT LIKE '%2 frases%'
+            AND LOWER(COALESCE(justificacion_ia, '')) NOT LIKE '%coaching directo%'
+            AND (COALESCE(nota_calidad_ia, 0) > 0 OR COALESCE(infraccion_ley, 0) = 1)
+        `;
+
         const [
             execAgg,
             teamAgg,
@@ -252,6 +259,7 @@ router.get('/', async (req, res) => {
             embudoCorte,
             iaSummary,
             iaCasos,
+            iaChecklistRows,
         ] = await Promise.all([
             queryGet(db, `SELECT ${selSql} FROM resumen_maestro ${execWhere.whereSql}`, execWhere.params),
             queryGet(db, `SELECT ${selSql} FROM resumen_maestro ${teamWhere.whereSql}`, teamWhere.params),
@@ -340,30 +348,94 @@ router.get('/', async (req, res) => {
                 db,
                 `SELECT COUNT(*) as auditadas,
                         ROUND(AVG(nota_calidad_ia), 1) as nota_ia_prom,
-                        SUM(CASE WHEN LOWER(COALESCE(estado_negociacion, '')) LIKE '%acuerdo%' AND LOWER(COALESCE(estado_negociacion, '')) NOT LIKE '%sin acuerdo%' THEN 1 ELSE 0 END) as acuerdos,
+                        SUM(CASE WHEN UPPER(COALESCE(estado_acuerdo, '')) LIKE '%COMPROMISO%' OR UPPER(COALESCE(estado_acuerdo, '')) LIKE '%ACUERDO%' AND UPPER(COALESCE(estado_acuerdo, '')) NOT LIKE '%NO_ACUERDO%' THEN 1 ELSE 0 END) as acuerdos,
                         SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND LOWER(TRIM(tipo_riesgo)) NOT IN ('', 'ninguno', 'no aplica', 'sin riesgo', 'n/a') AND tipo_riesgo NOT LIKE '%|%') THEN 1 ELSE 0 END) as alertas_ia,
-                        ROUND(AVG(saludo_y_presentacion) * 100.0, 1) as p1,
-                        ROUND(AVG(identificacion_interlocutor) * 100.0, 1) as p2,
-                        ROUND(AVG(aviso_llamada_grabada) * 100.0, 1) as p3,
-                        ROUND(AVG(informacion_deuda_y_empresa) * 100.0, 1) as p4,
-                        ROUND(AVG(indagacion_motivo_no_pago) * 100.0, 1) as p5,
-                        ROUND(AVG(oferta_y_canales_pago) * 100.0, 1) as p6,
-                        ROUND(AVG(cierre_formal_y_compromiso) * 100.0, 1) as p7
+                        SUM(CASE WHEN modelo_ia = 'qwen2.5:7b' THEN 1 ELSE 0 END) as count_7b
                  FROM TRANSCRIPCION_IA
                  ${iaWhereSql}
-                   AND COALESCE(items_fallados, '') != 'Audio breve / Sin contacto efectivo'`,
+                   AND ${iaValidCond}`,
                 iaParams
-            ).catch(() => ({ auditadas: 0, nota_ia_prom: 0, acuerdos: 0, alertas_ia: 0 })),
+            ).catch((e) => {
+                console.error('Error iaSummary:', e.message);
+                return { auditadas: 0, nota_ia_prom: 0, acuerdos: 0, alertas_ia: 0, count_7b: 0 };
+            }),
             queryAll(
                 db,
-                `SELECT id, fecha_gestion, empresa, codigo_contacto, nota_calidad_ia, estado_negociacion, tipo_riesgo, infraccion_ley, postura_cliente, resumen_ejecutivo, coaching_accionable, items_fallados
+                `SELECT rowid_transcripcion as id,
+                        fecha_gestion,
+                        empresa,
+                        codigo_contacto,
+                        modelo_ia,
+                        nota_calidad_ia,
+                        estado_acuerdo as estado_negociacion,
+                        tipo_riesgo,
+                        infraccion_ley,
+                        postura_cliente,
+                        resumen_ejecutivo,
+                        justificacion_ia as coaching_accionable,
+                        observacion_compliance,
+                        items_fallados
                  FROM TRANSCRIPCION_IA
                  ${iaWhereSql}
-                 ORDER BY fecha_gestion DESC, id DESC
+                   AND ${iaValidCond}
+                   AND COALESCE(justificacion_ia, '') != COALESCE(resumen_ejecutivo, '')
+                   AND LENGTH(COALESCE(justificacion_ia, '')) > 35
+                 ORDER BY (modelo_ia = 'qwen2.5:7b') DESC,
+                          (infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND LOWER(TRIM(tipo_riesgo)) NOT IN ('', 'ninguno', 'no aplica', 'sin riesgo', 'n/a') AND tipo_riesgo NOT LIKE '%|%')) DESC,
+                          (LENGTH(COALESCE(items_fallados, '')) > 0) DESC,
+                          fecha_gestion DESC,
+                          rowid_transcripcion DESC
                  LIMIT 6`,
+                iaParams
+            ).catch((e) => {
+                console.error('Error iaCasos:', e.message);
+                return [];
+            }),
+            queryAll(
+                db,
+                `SELECT checklist_json
+                 FROM TRANSCRIPCION_IA
+                 ${iaWhereSql}
+                   AND ${iaValidCond}
+                   AND checklist_json IS NOT NULL`,
                 iaParams
             ).catch(() => []),
         ]);
+
+        const IA_KEYS = [
+            ['p1', 'saludo_y_presentacion'],
+            ['p2', 'identificacion_interlocutor'],
+            ['p3', 'aviso_llamada_grabada'],
+            ['p4', 'informacion_deuda_y_empresa'],
+            ['p5', 'indagacion_motivo_no_pago'],
+            ['p6', 'oferta_y_canales_pago'],
+            ['p7', 'cierre_formal_y_compromiso'],
+        ];
+        const iaCounts = Object.fromEntries(IA_KEYS.map(([p]) => [p, { ok: 0, tot: 0 }]));
+        for (const r of iaChecklistRows || []) {
+            try {
+                const chk = typeof r.checklist_json === 'string' ? JSON.parse(r.checklist_json) : r.checklist_json;
+                if (!chk || typeof chk !== 'object') continue;
+                for (const [pKey, jsonKey] of IA_KEYS) {
+                    const entry = chk[jsonKey];
+                    if (entry && typeof entry.cumple === 'boolean') {
+                        iaCounts[pKey].tot += 1;
+                        if (entry.cumple) iaCounts[pKey].ok += 1;
+                    }
+                }
+            } catch {
+                // ignore malformed row
+            }
+        }
+        const iaSummaryFull = {
+            ...iaSummary,
+            ...Object.fromEntries(
+                IA_KEYS.map(([p]) => [
+                    p,
+                    iaCounts[p].tot > 0 ? Number(((iaCounts[p].ok * 100) / iaCounts[p].tot).toFixed(1)) : 0,
+                ])
+            ),
+        };
 
         const rankCalIdx = teamRanking.findIndex((r) => r.nombre === ejecutivo);
         const byVol = [...teamRanking].sort((a, b) => Number(b.gestiones) - Number(a.gestiones));
@@ -474,7 +546,7 @@ router.get('/', async (req, res) => {
             carteras,
             evolucion,
             ia_auditoria: {
-                summary: iaSummary,
+                summary: iaSummaryFull,
                 casos: iaCasos,
             },
         });

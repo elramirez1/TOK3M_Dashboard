@@ -205,6 +205,7 @@ app.use('/api/ia', require('./routes/ia'));
 app.use('/api/bot-qa', require('./routes/bot_qa'));
 app.use('/api/usuarios', usuariosRouter);
 app.use('/api/ejecutivo360', require('./routes/ejecutivo360'));
+app.use('/api/torre-control', require('./routes/torre_control'));
 
 // --- INICIO DEL SERVIDOR ---
 const PORT = process.env.PORT || 8000;

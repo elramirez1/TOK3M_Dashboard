@@ -560,4 +560,138 @@ router.get('/evidencia', async (req, res) => {
     }
 });
 
+const PHASE_VARS_MAP = {
+    1: ['SALUDO', 'PRESENTACION', 'EMPEX', 'GRABADO'],
+    2: ['TITULAR', 'FAMILIAR', 'CORDIALIDAD', 'RECADO', 'ENCARGO'],
+    3: ['INFORMACION', 'MOTIVO', 'OFERTA', 'CANALES'],
+    4: ['COPA', 'DUDAS', 'CIERRE'],
+};
+
+router.get('/aporte-incumplimiento', async (req, res) => {
+    try {
+        const pool = req.app.get('pool');
+        const w = getFilters(req);
+        const adHocSet = parseAdHocExclusions(req);
+        const { rulesMap } = await loadRulesMap(pool);
+        const groupBy = String(req.query.groupBy || 'ejecutivo').toLowerCase() === 'empresa' ? 'empresa' : 'nombre_ejecutivo';
+
+        const appExprs = [];
+        const failExprs = [];
+        for (const col of CAL_COLS) {
+            if (adHocSet.has(col)) continue;
+            const allowed = (CONTACT_RULES[col] || ['CI', 'CD', 'CP']).map((c) => `'${c}'`).join(',');
+            const excludedEmps = [...rulesMap.entries()]
+                .filter(([, vars]) => vars.has(col))
+                .map(([emp]) => `'${escSql(emp)}'`);
+            const cond = excludedEmps.length > 0
+                ? `codigo_contacto IN (${allowed}) AND COALESCE(empresa, '') NOT IN (${excludedEmps.join(',')})`
+                : `codigo_contacto IN (${allowed})`;
+            appExprs.push(`SUM(CASE WHEN ${cond} THEN total_gestiones ELSE 0 END) as app_${col}`);
+            failExprs.push(`SUM(CASE WHEN ${cond} THEN total_gestiones * (1.0 - COALESCE(${col}, 0) / 100.0) ELSE 0 END) as fail_${col}`);
+        }
+
+        if (appExprs.length === 0) {
+            return res.json({ groupBy, totales_fase: {}, rows: [] });
+        }
+
+        const q = `
+            SELECT
+                ${groupBy} as entidad,
+                SUM(total_gestiones) as gestiones,
+                ${appExprs.join(',\n')},
+                ${failExprs.join(',\n')}
+            FROM resumen_maestro
+            ${w}
+            GROUP BY ${groupBy}
+            HAVING ${groupBy} IS NOT NULL AND TRIM(${groupBy}) != '' AND SUM(total_gestiones) >= 1
+        `;
+
+        const r = await pool.query(q);
+        const rawRows = r.rows || [];
+
+        const globalTotals = {
+            todas: { app: 0, fail: 0 },
+            1: { app: 0, fail: 0 },
+            2: { app: 0, fail: 0 },
+            3: { app: 0, fail: 0 },
+            4: { app: 0, fail: 0 },
+        };
+
+        const computed = rawRows.map((row) => {
+            const fases = {
+                todas: { app: 0, fail: 0, worst_var: null, worst_fail: -1 },
+            };
+
+            for (const pNum of [1, 2, 3, 4]) {
+                let pApp = 0;
+                let pFail = 0;
+                let pWorst = null;
+                let pWorstFail = -1;
+                for (const col of PHASE_VARS_MAP[pNum]) {
+                    if (adHocSet.has(col)) continue;
+                    const cApp = Number(row[`app_${col}`] || 0);
+                    const cFail = Math.max(0, Number(row[`fail_${col}`] || 0));
+                    pApp += cApp;
+                    pFail += cFail;
+                    if (cApp > 0 && cFail > pWorstFail) {
+                        pWorstFail = cFail;
+                        pWorst = col;
+                    }
+                    if (cApp > 0 && cFail > fases.todas.worst_fail) {
+                        fases.todas.worst_fail = cFail;
+                        fases.todas.worst_var = col;
+                    }
+                }
+                fases[pNum] = {
+                    app: Math.round(pApp),
+                    fail: Number(pFail.toFixed(1)),
+                    tasa: pApp > 0 ? Number(((pFail * 100.0) / pApp).toFixed(1)) : 0,
+                    worst_var: pWorst,
+                };
+                fases.todas.app += pApp;
+                fases.todas.fail += pFail;
+                globalTotals[pNum].app += pApp;
+                globalTotals[pNum].fail += pFail;
+            }
+
+            fases.todas = {
+                app: Math.round(fases.todas.app),
+                fail: Number(fases.todas.fail.toFixed(1)),
+                tasa: fases.todas.app > 0 ? Number(((fases.todas.fail * 100.0) / fases.todas.app).toFixed(1)) : 0,
+                worst_var: fases.todas.worst_var,
+            };
+            globalTotals.todas.app += fases.todas.app;
+            globalTotals.todas.fail += fases.todas.fail;
+
+            return {
+                entidad: row.entidad,
+                gestiones: Number(row.gestiones || 0),
+                fases,
+            };
+        });
+
+        for (const row of computed) {
+            for (const key of ['todas', 1, 2, 3, 4]) {
+                const gFail = globalTotals[key].fail;
+                row.fases[key].aporte_pct = gFail > 0 ? Number(((row.fases[key].fail * 100.0) / gFail).toFixed(2)) : 0;
+            }
+        }
+
+        const totales_fase = {};
+        for (const key of ['todas', 1, 2, 3, 4]) {
+            const t = globalTotals[key];
+            totales_fase[key] = {
+                app: Math.round(t.app),
+                fail: Number(t.fail.toFixed(1)),
+                tasa: t.app > 0 ? Number(((t.fail * 100.0) / t.app).toFixed(1)) : 0,
+            };
+        }
+
+        res.json({ groupBy, totales_fase, rows: computed });
+    } catch (e) {
+        console.error('Error en calidad aporte-incumplimiento:', e);
+        res.status(500).json({ error: e.message });
+    }
+});
+
 module.exports = router;
