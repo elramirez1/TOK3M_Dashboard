@@ -4,6 +4,7 @@ import ExcelFilter from './components/ExcelFilter';
 import AppleEmoji from './components/AppleEmoji';
 import Login from './components/Login';
 import logo from './assets/logo.jpg';
+import { SERVER_URL } from './utils/apiUrl';
 
 const Resumen = lazy(() => import('./pages/Resumen'));
 const Calidad = lazy(() => import('./pages/Calidad'));
@@ -33,11 +34,6 @@ const ModuleFallback = () => (
     <div className="h-80 rounded-2xl bg-[#141D2F] border border-[#283548]" />
   </div>
 );
-
-// Detectamos la URL del servidor dinámicamente
-const SERVER_URL = window.location.hostname.includes('railway.app')
-  ? 'https://considerate-charm-production-d8f6.up.railway.app/api'
-  : `http://${window.location.hostname}:8000/api`;
 
 const api = axios.create({ baseURL: SERVER_URL });
 

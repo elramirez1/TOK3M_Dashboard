@@ -4,6 +4,7 @@ import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
 import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import { exportEjecutivo360Pdf } from '../utils/ejecutivo360Pdf';
+import { SERVER_URL } from '../utils/apiUrl';
 import {
   ResponsiveContainer,
   BarChart,
@@ -19,10 +20,6 @@ import {
   LabelList,
   Cell,
 } from 'recharts';
-
-const SERVER_URL = window.location.hostname.includes('railway.app')
-  ? 'https://considerate-charm-production-d8f6.up.railway.app/api'
-  : `http://${window.location.hostname}:8000/api`;
 
 const api = axios.create({ baseURL: SERVER_URL });
 

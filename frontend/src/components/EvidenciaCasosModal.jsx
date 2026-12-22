@@ -2,10 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import AppleEmoji from './AppleEmoji';
-
-const SERVER_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-  ? 'http://127.0.0.1:8000/api'
-  : 'https://considerate-charm-production-d8f6.up.railway.app/api';
+import { SERVER_URL } from '../utils/apiUrl';
 
 const api = axios.create({ baseURL: SERVER_URL });
 

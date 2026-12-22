@@ -4,6 +4,7 @@ import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
 import { exportEmocionPdf } from '../utils/emocionPdf';
 import { formatFilterList } from '../utils/pdfTheme';
+import { SERVER_URL } from '../utils/apiUrl';
 import {
   BarChart,
   Bar,
@@ -19,10 +20,6 @@ import {
   ReferenceArea,
   LabelList
 } from 'recharts';
-
-const SERVER_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-  ? 'http://127.0.0.1:8000/api'
-  : 'https://considerate-charm-production-d8f6.up.railway.app/api';
 
 const api = axios.create({ baseURL: SERVER_URL });
 

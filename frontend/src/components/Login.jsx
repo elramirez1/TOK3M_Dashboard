@@ -1,10 +1,6 @@
 import React, { useState } from 'react';
 import axios from 'axios';
-
-// Detectamos la URL del servidor dinámicamente igual que en App.jsx
-const SERVER_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-  ? 'http://127.0.0.1:8000/api'
-  : 'https://considerate-charm-production-d8f6.up.railway.app/api';
+import { SERVER_URL } from '../utils/apiUrl';
 
 const Login = ({ onLogin }) => {
   const [user, setUser] = useState('');

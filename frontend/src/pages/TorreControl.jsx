@@ -3,10 +3,7 @@ import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
 import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import { exportTorreControlPdf } from '../utils/torreControlPdf';
-
-const SERVER_URL = window.location.hostname.includes('railway.app')
-  ? 'https://considerate-charm-production-d8f6.up.railway.app/api'
-  : `http://${window.location.hostname}:8000/api`;
+import { SERVER_URL } from '../utils/apiUrl';
 
 const api = axios.create({ baseURL: SERVER_URL });
 

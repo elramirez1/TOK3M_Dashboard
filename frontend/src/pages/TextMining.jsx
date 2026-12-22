@@ -4,6 +4,7 @@ import { exportTextMiningPdf } from '../utils/textminingPdf';
 import * as d3 from 'd3';
 import cloud from 'd3-cloud';
 import axios from 'axios';
+import { SERVER_URL } from '../utils/apiUrl';
 import {
   BarChart,
   Bar,
@@ -16,10 +17,6 @@ import {
   LabelList,
   ReferenceLine
 } from 'recharts';
-
-const SERVER_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-  ? 'http://127.0.0.1:8000/api'
-  : 'https://considerate-charm-production-d8f6.up.railway.app/api';
 
 const api = axios.create({ baseURL: SERVER_URL });
 

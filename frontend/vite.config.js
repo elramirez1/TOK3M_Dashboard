@@ -29,7 +29,7 @@ export default defineConfig({
     allowedHosts: ['tok3mdashboard-production.up.railway.app'], // Autorizamos tu URL
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        target: `http://127.0.0.1:${process.env.VITE_API_PORT || 8000}`,
         changeOrigin: true
       }
     }
@@ -41,7 +41,7 @@ export default defineConfig({
     allowedHosts: ['tok3mdashboard-production.up.railway.app'], // También aquí
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        target: `http://127.0.0.1:${process.env.VITE_API_PORT || 8000}`,
         changeOrigin: true
       }
     }
