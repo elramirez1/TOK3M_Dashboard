@@ -643,14 +643,14 @@ function App() {
       </div>
 
       {/* HEADER PRINCIPAL IDÉNTICO A BRAIN TOK3M */}
-      <header className="max-w-7xl mx-auto flex flex-col lg:flex-row justify-between items-center border-b border-gray-800 h-auto lg:h-24 py-6 lg:py-0 relative z-50 gap-4 lg:gap-0 w-full">
+      <header className="w-full max-w-[1060px] mx-auto flex flex-col lg:flex-row justify-between items-center border-b border-gray-800 h-auto lg:h-24 py-6 lg:py-0 relative z-50 gap-4 lg:gap-0">
 
-        {/* LOGO FLOTANTE EXTREMO IZQUIERDO */}
-        <div className="relative flex items-center justify-center lg:justify-start w-full lg:w-[165px] h-[76px] lg:h-full shrink-0">
+        {/* LOGO: Extremo izquierdo */}
+        <div className="relative flex items-center justify-center lg:justify-start w-full lg:w-[180px] h-[80px] lg:h-full shrink-0">
           <img
             src="/Logo_QA.png"
             alt="TOK3M QA Logo"
-            className="lg:absolute lg:top-1/2 lg:left-0 lg:-translate-y-[54%] h-[84px] lg:h-[126px] w-auto object-contain z-[60] transform transition-all duration-300 cursor-pointer hover:brightness-110"
+            className="lg:absolute lg:top-1/2 lg:left-0 lg:-translate-y-[60%] h-[100px] lg:h-[150px] w-auto object-contain z-[60] transform transition-all duration-300 cursor-pointer"
             onClick={() => setView('menu')}
             onError={(e) => {
               e.currentTarget.src = '/Logo_agente.png';
@@ -659,125 +659,119 @@ function App() {
           />
         </div>
 
-        {/* DOCK DE NAVEGACIÓN EN CABECERA: COMPACTO Y ALINEADO AL ANCHO DEL HUB */}
-        <div className="flex-1 flex justify-center w-full lg:px-2">
-          <nav className="w-full max-w-[700px] flex flex-wrap justify-center lg:flex-nowrap items-center gap-1">
-            {modulos.map((m) => {
-              const isActive = view === m.id;
-              return (
-                <button
-                  key={m.id}
-                  onClick={() => setView(m.id)}
-                  aria-label={m.name}
-                  className={`relative flex items-center justify-center w-8 h-8 xl:w-9 xl:h-9 rounded-xl transition-all duration-300 group/nav cursor-pointer shrink-0 ${
-                    isActive
-                      ? 'bg-white/10 ring-1 ring-white/25 scale-105'
-                      : 'hover:bg-white/5 opacity-65 grayscale hover:opacity-100 hover:grayscale-0 hover:scale-105'
-                  }`}
-                  style={isActive ? { boxShadow: `0 0 18px ${m.color}33` } : {}}
+        {/* NAVEGACIÓN EN CABECERA: Compacta igual que BRAIN TOK3M */}
+        <nav className="flex-1 flex flex-wrap justify-center lg:flex-nowrap items-center gap-1.5 lg:px-4 w-full">
+          {modulos.map((m) => {
+            const isActive = view === m.id;
+            return (
+              <button
+                key={m.id}
+                onClick={() => setView(m.id)}
+                aria-label={m.name}
+                className={`relative flex flex-col items-center justify-center p-2 lg:p-1 rounded-xl transition-all duration-300 group/nav cursor-pointer ${
+                  isActive
+                    ? 'bg-white/10 ring-1 ring-white/20'
+                    : 'hover:bg-white/5 opacity-40 grayscale hover:opacity-100 hover:grayscale-0'
+                }`}
+              >
+                {/* TOOLTIP AL PASAR EL MOUSE */}
+                <div
+                  className="absolute -top-8 left-1/2 -translate-x-1/2 bg-gray-900 border border-gray-700 px-2 py-1 rounded text-[8px] font-bold uppercase tracking-tight text-white opacity-0 group-hover/nav:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-2xl z-[80] hidden lg:block"
+                  style={{ borderColor: `${m.color}66` }}
                 >
-                  {/* TOOLTIP FLOTANTE INFERIOR */}
-                  <div
-                    className="absolute top-full mt-2 left-1/2 -translate-x-1/2 bg-[#0b0f19] border border-gray-700 px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-white opacity-0 group-hover/nav:opacity-100 transition-opacity duration-200 pointer-events-none whitespace-nowrap shadow-2xl z-[80]"
-                    style={{ borderColor: `${m.color}66` }}
-                  >
-                    {m.name}
-                  </div>
+                  {m.name}
+                </div>
 
-                  <AppleEmoji emoji={m.icon} className="w-5 h-5 xl:w-[22px] xl:h-[22px]" />
-                  {isActive && (
-                    <span
-                      className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-4 h-0.5 rounded-full"
-                      style={{ backgroundColor: m.color }}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+                <AppleEmoji emoji={m.icon} className="w-7 h-7 lg:w-6 lg:h-6" />
+                {isActive && (
+                  <span
+                    className="w-4 h-0.5 rounded-full mt-1"
+                    style={{ backgroundColor: m.color }}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
 
-        {/* ACCIONES DERECHA: HUB / OUT + USUARIO */}
+        {/* BOTONES DERECHA: HUB / OUT + USUARIO */}
         <div className="relative flex flex-col items-center w-full lg:w-auto shrink-0 lg:pl-4 lg:border-l border-gray-800">
           <div className="flex flex-wrap lg:flex-nowrap items-center justify-center gap-1.5 bg-[#111827]/50 p-1.5 rounded-2xl border border-gray-800/40 w-full sm:w-auto">
             <button
               onClick={() => setView('menu')}
-              className="bg-blue-900/10 text-blue-400 px-4 py-2 rounded-xl text-xs font-bold border border-blue-500/20 uppercase tracking-tight hover:bg-blue-600 hover:text-white transition-all flex-1 lg:flex-none cursor-pointer"
+              className="bg-blue-900/10 text-blue-500 px-4 py-2 rounded-xl text-xs font-bold border border-blue-500/20 uppercase tracking-tight hover:bg-blue-600 hover:text-white transition-all flex-1 lg:flex-none cursor-pointer"
             >
               HUB
             </button>
             <button
               onClick={() => { localStorage.clear(); window.location.reload(); }}
-              className="bg-red-900/20 text-red-400 px-4 py-2 rounded-xl text-xs font-bold border border-red-500/20 uppercase tracking-tight hover:bg-red-600 hover:text-white transition-all flex-1 lg:flex-none cursor-pointer"
+              className="bg-red-900/20 text-red-500 px-4 py-2 rounded-xl text-xs font-bold border border-red-500/20 uppercase tracking-tight hover:bg-red-600 hover:text-white transition-all flex-1 lg:flex-none cursor-pointer"
             >
               OUT
             </button>
           </div>
 
-          <div className="mt-3 lg:mt-2 w-full flex items-center justify-center gap-2">
-            <span className={`w-1.5 h-1.5 rounded-full ${pipelineTelemetry.isRunning ? 'bg-[#00FF88] animate-ping' : 'bg-emerald-400'}`} />
-            <p className="text-[9px] font-bold text-emerald-400 uppercase tracking-widest truncate max-w-[200px] text-center">
+          <div className="mt-4 lg:mt-2 w-full flex items-center justify-center gap-2">
+            <span className={`w-1.5 h-1.5 rounded-full ${pipelineTelemetry.isRunning ? 'bg-[#00FF88] animate-ping' : 'bg-emerald-500'}`} />
+            <p className="text-[9px] font-bold text-emerald-500 uppercase tracking-widest truncate max-w-[200px] text-center">
               USER: <span className="text-white">{username}</span> <span className="text-cyan-400">({userRole})</span>
             </p>
           </div>
         </div>
       </header>
 
-      {/* CONTENIDO PRINCIPAL */}
-      <main className="flex-1 w-full flex flex-col pt-6 md:pt-10 px-2 relative z-10">
+      {/* CUERPO PRINCIPAL */}
+      <main className="flex-1 w-full flex flex-col pt-4 md:pt-6 px-2 relative z-10">
         {view === 'menu' ? (
-          <div className="w-full flex flex-col gap-6 my-auto animate-fade-in">
-            {/* GRID DE MÓDULOS COMPACTO AJUSTADO AL ANCHO DEL DOCK DE EMOJIS */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 justify-items-center items-center w-full max-w-[700px] mx-auto px-2">
-              {modulos.map((m) => {
-                const getVal = () => {
-                  if (m.id === 'resumen') return `${Number(stats.total_llamadas || 0).toLocaleString()} gestiones`;
-                  if (m.id === 'calidad') return `Calidad ${stats.promedio_calidad || '0%'}`;
-                  if (m.id === 'riesgo') return `Riesgo ${stats.porcentaje_riesgo || '0%'}`;
-                  if (m.id === 'emocional') return `Emoción ${stats.promedio_emocion || '0%'}`;
-                  if (m.id === 'pago') return `Motivos ${stats.porcentaje_motivo || '0%'}`;
-                  if (m.id === 'ppm') return `${Number(stats.promedio_ppm || 0).toFixed(0)} PPM`;
-                  if (m.id === 'textmining') return `Top: ${(palabraKPI || 'N/A').toUpperCase()}`;
-                  if (m.id === 'pipeline') return pipelineTelemetry.isRunning ? `Proceso ${pipelineTelemetry.progress}%` : 'CORE ACTIVO';
-                  return m.kpi;
-                };
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 lg:gap-4 justify-items-center items-center px-2 lg:px-0 w-[85%] max-w-[920px] mx-auto my-auto animate-fade-in">
+            {modulos.map((m) => {
+              const getVal = () => {
+                if (m.id === 'resumen') return `${Number(stats.total_llamadas || 0).toLocaleString()} gestiones`;
+                if (m.id === 'calidad') return `Calidad ${stats.promedio_calidad || '0%'}`;
+                if (m.id === 'riesgo') return `Riesgo ${stats.porcentaje_riesgo || '0%'}`;
+                if (m.id === 'emocional') return `Emoción ${stats.promedio_emocion || '0%'}`;
+                if (m.id === 'pago') return `Motivos ${stats.porcentaje_motivo || '0%'}`;
+                if (m.id === 'ppm') return `${Number(stats.promedio_ppm || 0).toFixed(0)} PPM`;
+                if (m.id === 'textmining') return `Top: ${(palabraKPI || 'N/A').toUpperCase()}`;
+                if (m.id === 'pipeline') return pipelineTelemetry.isRunning ? `Proceso ${pipelineTelemetry.progress}%` : 'CORE ACTIVO';
+                return m.kpi;
+              };
 
-                return (
-                  <div
-                    key={m.id}
-                    onClick={() => setView(m.id)}
-                    className="relative bg-[#141d2f] backdrop-blur-md border border-white/10 rounded-2xl hover:border-blue-500/50 cursor-pointer group transition-all duration-300 flex flex-col justify-center items-center w-full aspect-square shadow-[0_12px_28px_rgba(0,0,0,0.4)] overflow-hidden p-3 hover:shadow-[0_16px_36px_rgba(24,224,250,0.16)] hover:-translate-y-1"
-                  >
-                    {/* OVERLAY DESCRIPCIÓN COMPACTO */}
-                    <div className="absolute inset-0 z-30 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-black/92 backdrop-blur-sm flex flex-col items-center justify-center rounded-2xl p-2.5 gap-1.5">
-                      <p className="text-[9.5px] leading-tight font-bold text-center text-blue-200 font-montserrat overflow-hidden">
-                        {m.desc}
-                      </p>
-                      <span
-                        className="text-[9px] font-black px-2 py-0.5 rounded-full border uppercase tracking-wider shrink-0"
-                        style={{
-                          backgroundColor: `${m.color}18`,
-                          borderColor: `${m.color}44`,
-                          color: m.color
-                        }}
-                      >
-                        {getVal()}
-                      </span>
-                    </div>
-
-                    {/* CONTENEDOR DE EMOJI Y TEXTO COMPACTO */}
-                    <div className="w-full flex-1 flex flex-col items-center justify-center relative min-h-0 px-0.5">
-                      <div className="leading-none group-hover:scale-110 transition-transform duration-300 drop-shadow-[0_0_16px_rgba(255,255,255,0.15)] flex items-center justify-center">
-                        <AppleEmoji emoji={m.icon} className="w-9 h-9 sm:w-10 sm:h-10" />
-                      </div>
-                      <span className="block w-full text-center whitespace-normal break-words leading-tight uppercase tracking-wide mt-2.5 font-bold font-montserrat text-white text-[10px] sm:text-[11px]">
-                        {m.name}
-                      </span>
-                    </div>
+              return (
+                <div
+                  key={m.id}
+                  onClick={() => setView(m.id)}
+                  className="relative bg-[#141d2f] backdrop-blur-md border border-white/10 rounded-2xl lg:rounded-3xl hover:border-blue-500/50 cursor-pointer group transition-all duration-500 flex flex-col justify-center items-center w-full aspect-square shadow-[0_15px_35px_rgba(0,0,0,0.4)] overflow-hidden p-4 sm:p-6 hover:shadow-[0_20px_45px_rgba(24,224,250,0.15)] hover:-translate-y-1"
+                >
+                  {/* OVERLAY DESCRIPCIÓN */}
+                  <div className="absolute inset-0 z-30 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center rounded-2xl lg:rounded-3xl p-3 lg:p-3.5 gap-2">
+                    <p className="text-[10px] lg:text-[11px] font-bold text-center leading-snug text-blue-200 font-montserrat overflow-hidden">
+                      {m.desc}
+                    </p>
+                    <span
+                      className="text-[9px] font-black px-2 py-0.5 rounded-full border uppercase tracking-wider shrink-0"
+                      style={{
+                        backgroundColor: `${m.color}18`,
+                        borderColor: `${m.color}44`,
+                        color: m.color
+                      }}
+                    >
+                      {getVal()}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
+
+                  {/* CONTENEDOR DE EMOJI Y TEXTO */}
+                  <div className="w-full flex-1 flex flex-col items-center justify-center relative min-h-0 px-1">
+                    <div className="leading-none group-hover:scale-110 transition-transform duration-500 drop-shadow-[0_0_15px_rgba(255,255,255,0.1)] flex items-center justify-center">
+                      <AppleEmoji emoji={m.icon} className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16" />
+                    </div>
+                    <span className="block w-full text-center whitespace-normal break-words leading-snug uppercase tracking-wider mt-2 sm:mt-3 font-bold font-montserrat text-white text-[10px] sm:text-[11px] lg:text-[12px]">
+                      {m.name}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           /* VISTAS DE MÓDULOS CON HERO BANNER ESTILO BRAIN TOK3M */
@@ -1146,7 +1140,7 @@ function App() {
       </main>
 
       {/* FOOTER INFERIOR IDENTICO A BRAIN TOK3M */}
-      <footer className="fixed bottom-0 left-0 right-0 h-14 sm:h-16 bg-[#0a0f18]/95 backdrop-blur-md border-t border-gray-800 z-50 flex items-center justify-between px-4 sm:px-8">
+      <footer className="fixed bottom-0 left-0 right-0 h-16 bg-[#0a0f18]/95 backdrop-blur-md border-t border-gray-800 z-50 flex items-center justify-between px-4 sm:px-8">
         <div className="flex items-center gap-3">
           <span className="flex h-2.5 w-2.5 relative shrink-0">
             <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${pipelineTelemetry.isRunning ? 'bg-[#00FF88]' : 'bg-cyan-400'}`}></span>
