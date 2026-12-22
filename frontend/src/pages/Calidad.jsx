@@ -3,10 +3,19 @@ import { createPortal } from 'react-dom';
 import AppleEmoji from '../components/AppleEmoji';
 import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import { exportCalidadPdf } from '../utils/calidadPdf';
+import { formatFilterList } from '../utils/pdfTheme';
 import axios from 'axios';
 import {
   BarChart,
   Bar,
+  ComposedChart,
+  Line,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
+  Legend,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -57,7 +66,17 @@ const PROTOCOL_META = {
     appliesLabel: 'Todos',
     icon: '🏢',
     color: '#3b82f6',
-    desc: 'Identificación de la agencia externa y mención del mandante/acreedor.'
+    desc: 'Mención clara del mandante o acreedor dueño de la deuda (BancoEstado, Itaú, Los Andes, etc.).'
+  },
+  ENCARGO: {
+    name: 'Empresa Externa',
+    fase: 'Fase 1: Apertura & Legal',
+    faseNum: 1,
+    appliesTo: ['CI', 'CD', 'CP'],
+    appliesLabel: 'Todos',
+    icon: '🏛️',
+    color: '#2563eb',
+    desc: 'Identificación de InverCard u otra empresa externa actuando por encargo o mandato.'
   },
   GRABADO: {
     name: 'Aviso Ley Grabación',
@@ -110,16 +129,6 @@ const PROTOCOL_META = {
     icon: '📝',
     color: '#84cc16',
     desc: 'Mensaje formal de contacto sin vulnerar secreto financiero ante terceros.'
-  },
-  ENCARGO: {
-    name: 'Compromiso de Encargo',
-    fase: 'Fase 2: Contacto & Trato',
-    faseNum: 2,
-    appliesTo: ['CI', 'CD', 'CP'],
-    appliesLabel: 'Todos',
-    icon: '🤝',
-    color: '#059669',
-    desc: 'Acuerdo con el tercero o confirmación de urgencia del llamado.'
   },
 
   // FASE 3: NEGOCIACIÓN & CAUSALIDAD (Ámbar / Naranja / Dorado / Carmín)
@@ -206,8 +215,8 @@ const isVarApplicable = (varKey, contSel = []) => {
 };
 
 const RANKING_FASES = [
-  { id: '1', label: 'Fase 1: Apertura & Legal', short: 'F1 Legal', color: '#0ea5e9', textCls: 'text-sky-400', vars: ['SALUDO', 'PRESENTACION', 'EMPEX', 'GRABADO'] },
-  { id: '2', label: 'Fase 2: Contacto & Trato', short: 'F2 Trato', color: '#10b981', textCls: 'text-emerald-400', vars: ['TITULAR', 'FAMILIAR', 'CORDIALIDAD', 'RECADO', 'ENCARGO'] },
+  { id: '1', label: 'Fase 1: Apertura & Legal', short: 'F1 Legal', color: '#0ea5e9', textCls: 'text-sky-400', vars: ['SALUDO', 'PRESENTACION', 'EMPEX', 'ENCARGO', 'GRABADO'] },
+  { id: '2', label: 'Fase 2: Contacto & Trato', short: 'F2 Trato', color: '#10b981', textCls: 'text-emerald-400', vars: ['TITULAR', 'FAMILIAR', 'CORDIALIDAD', 'RECADO'] },
   { id: '3', label: 'Fase 3: Negociación', short: 'F3 Negoc.', color: '#f59e0b', textCls: 'text-amber-400', vars: ['INFORMACION', 'MOTIVO', 'OFERTA', 'CANALES'] },
   { id: '4', label: 'Fase 4: Cierre & Acuerdos', short: 'F4 Cierre', color: '#a855f7', textCls: 'text-purple-400', vars: ['COPA', 'DUDAS', 'CIERRE'] }
 ];
@@ -221,7 +230,7 @@ const SHORT_VAR_LABEL = {
   FAMILIAR: 'Tercero',
   CORDIALIDAD: 'Trato',
   RECADO: 'Recado',
-  ENCARGO: 'Encargo',
+  ENCARGO: 'Emp. Ext.',
   INFORMACION: 'Info Deuda',
   MOTIVO: 'Motivo',
   OFERTA: 'Oferta',
@@ -390,6 +399,89 @@ const SparklineTooltip = ({ active, payload, itemColor, itemName }) => {
   return null;
 };
 
+const EXEC_COMPARE_COLORS = [
+  '#22d3ee', // cyan
+  '#a855f7', // purple
+  '#10b981', // emerald
+  '#f59e0b', // amber
+  '#f43f5e', // rose
+  '#3b82f6', // blue
+  '#ec4899', // pink
+  '#eab308'  // yellow
+];
+
+const splitNameTwoLines = (nombre) => {
+  const words = String(nombre || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 2) return [words.join(' ') || '—'];
+  const mid = Math.ceil(words.length / 2);
+  return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+};
+
+const TwoLineAxisTick = ({ x, y, payload }) => {
+  const lines = splitNameTwoLines(payload?.value || '');
+  return (
+    <g transform={`translate(${x},${y})`}>
+      {lines.map((line, i) => (
+        <text
+          key={i}
+          x={0}
+          y={0}
+          dy={11 + i * 11}
+          textAnchor="end"
+          transform="rotate(-22)"
+          fill="#cbd5e1"
+          fontSize={9.5}
+          fontWeight={700}
+        >
+          {line}
+        </text>
+      ))}
+    </g>
+  );
+};
+
+const RankingCompareTooltip = ({ active, payload, comparedExecs = [] }) => {
+  if (!active || !payload || !payload.length) return null;
+  const row = payload[0]?.payload || {};
+  const execEntries = payload
+    .filter(p => p.dataKey && p.dataKey.startsWith('__E_') && p.value !== null && p.value !== undefined)
+    .map(p => {
+      const idx = Number(p.dataKey.replace('__E_', '').replace('__', ''));
+      const fullName = comparedExecs[idx]?.nombre_ejecutivo || p.name;
+      return { ...p, fullName };
+    })
+    .sort((a, b) => Number(b.value) - Number(a.value));
+  const avgEntry = payload.find(p => p.dataKey === '__TEAM_AVG__' && p.value !== null && p.value !== undefined);
+
+  return (
+    <div className="bg-[#0B0F19]/95 border border-white/15 p-3 rounded-2xl shadow-2xl backdrop-blur-md min-w-[250px] z-50">
+      <div className="border-b border-white/10 pb-1.5 mb-2">
+        <p className="text-[9px] font-black uppercase tracking-widest text-cyan-400">
+          {row.phaseShort || 'Variable'}
+        </p>
+        <p className="text-xs font-black text-white leading-tight">{row.fullLabel || row.label}</p>
+      </div>
+      <div className="space-y-1.5">
+        {execEntries.map((item) => (
+          <div key={item.dataKey} className="flex items-start justify-between gap-3 text-[11px]">
+            <span className="flex items-start gap-1.5 text-gray-200 font-bold max-w-[225px]">
+              <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1" style={{ backgroundColor: item.color }} />
+              <span className="whitespace-normal break-words leading-snug">{item.fullName}</span>
+            </span>
+            <span className="font-mono font-black text-white shrink-0 pt-0.5">{Number(item.value).toFixed(1)}%</span>
+          </div>
+        ))}
+        {avgEntry && (
+          <div className="pt-1.5 mt-1 border-t border-white/10 flex items-center justify-between gap-3 text-[11px]">
+            <span className="text-gray-400 font-bold">Prom. Evaluación</span>
+            <span className="font-mono font-black text-slate-200">{Number(avgEntry.value).toFixed(1)}%</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const Calidad = ({
   data,
   evolucion = [],
@@ -413,6 +505,10 @@ const Calidad = ({
   const [rankingViewMode, setRankingViewMode] = useState('variables'); // 'variables' | 'fases'
   const [rankingFase, setRankingFase] = useState('todas'); // 'todas' | '1' | '2' | '3' | '4'
   const [rankingSort, setRankingSort] = useState({ key: 'FINAL', dir: 'desc' });
+  const [comparePreset, setComparePreset] = useState('auto'); // 'auto' | 'top' | 'bottom' | 'custom'
+  const [compareExecNames, setCompareExecNames] = useState([]);
+  const [compareChartType, setCompareChartType] = useState('bars'); // 'bars' | 'radar'
+  const [showTeamAvgLine, setShowTeamAvgLine] = useState(true);
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -450,6 +546,8 @@ const Calidad = ({
   const matrizRef = useRef(null);
   const cardsRef = useRef(null);
   const evolucionRef = useRef(null);
+  const rankingChartRef = useRef(null);
+  const aporteRef = useRef(null);
 
   const loadRulesConfig = useCallback(async (preferEmpresa = '') => {
     try {
@@ -822,6 +920,73 @@ const Calidad = ({
     return result;
   }, [rankingData, searchEjecutivo, filtroDesempeno, rankingSort, contSel]);
 
+  const comparedExecs = useMemo(() => {
+    if (!rankingFiltrado.length) return [];
+    if (comparePreset === 'top') {
+      return [...rankingFiltrado]
+        .sort((a, b) => Number(b.FINAL || 0) - Number(a.FINAL || 0))
+        .slice(0, 5);
+    }
+    if (comparePreset === 'bottom') {
+      return [...rankingFiltrado]
+        .sort((a, b) => Number(a.FINAL || 0) - Number(b.FINAL || 0))
+        .slice(0, 5);
+    }
+    if (comparePreset === 'custom') {
+      const picked = rankingFiltrado.filter(e => compareExecNames.includes(e.nombre_ejecutivo));
+      if (picked.length > 0) return picked.slice(0, 8);
+    }
+    const maxAuto = rankingFiltrado.length <= 6 ? rankingFiltrado.length : 5;
+    return rankingFiltrado.slice(0, maxAuto);
+  }, [rankingFiltrado, comparePreset, compareExecNames]);
+
+  const compareColorMap = useMemo(() => {
+    const map = new Map();
+    comparedExecs.forEach((exec, idx) => {
+      map.set(exec.nombre_ejecutivo, EXEC_COMPARE_COLORS[idx % EXEC_COMPARE_COLORS.length]);
+    });
+    return map;
+  }, [comparedExecs]);
+
+  const toggleCompareExec = useCallback((nombre) => {
+    setCompareExecNames(prev => {
+      const base = comparePreset === 'custom'
+        ? prev
+        : comparedExecs.map(e => e.nombre_ejecutivo);
+      if (base.includes(nombre)) {
+        return base.filter(n => n !== nombre);
+      }
+      const next = [...base, nombre];
+      return next.length > 8 ? next.slice(next.length - 8) : next;
+    });
+    setComparePreset('custom');
+  }, [comparePreset, comparedExecs]);
+
+  const rankingCompareChartData = useMemo(() => {
+    if (!rankingColumns.length || !comparedExecs.length) return [];
+    return rankingColumns.map(col => {
+      const valsAll = rankingFiltrado
+        .map(e => col.getVal(e))
+        .filter(v => v !== null && v !== undefined);
+      const teamAvg = valsAll.length
+        ? Number((valsAll.reduce((s, v) => s + v, 0) / valsAll.length).toFixed(1))
+        : null;
+      const point = {
+        key: col.key,
+        label: col.label,
+        fullLabel: col.fullLabel,
+        phaseShort: col.phaseShort,
+        color: col.color,
+        __TEAM_AVG__: teamAvg
+      };
+      comparedExecs.forEach((exec, idx) => {
+        const val = col.getVal(exec);
+        point[`__E_${idx}__`] = val !== null && val !== undefined ? Number(val.toFixed(1)) : null;
+      });
+      return point;
+    });
+  }, [rankingColumns, comparedExecs, rankingFiltrado]);
+
   // EXPORTAR A CSV (INCLUYE LAS 16 VARIABLES Y LAS 4 FASES)
   const exportarCSV = useCallback(() => {
     if (!rankingData.length) return;
@@ -901,10 +1066,6 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
     setExportingPdf(true);
     const prevTab = tab;
     try {
-      if (prevTab !== 'protocolo') {
-        setTab('protocolo');
-        await new Promise((r) => setTimeout(r, 350));
-      }
       const fmtFecha = (s) => {
         if (!s) return 'Histórico';
         const str = String(s);
@@ -915,30 +1076,65 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
       const exclTxt = excludedVars.length > 0 ? ` · Excluidas: ${excludedVars.join(', ')}` : '';
       const muestraTxt = resumenKpi?.total_casos
         ? `${Number(resumenKpi.total_casos).toLocaleString('es-CL')} casos${resumenKpi.duracion_total_seg ? ` · ${formatDurTotal(resumenKpi.duracion_total_seg)}` : ''}`
-        : `${rankingData.length} ejecutivos en ranking`;
+        : `${rankingFiltrado.length} ejecutivos`;
+      const empTxt = formatFilterList(empsSel, 'Todas las carteras', 3);
+      const execBaseTxt = ejesSel?.length
+        ? `${formatFilterList(ejesSel, 'Todos', 3)} (${muestraTxt})`
+        : muestraTxt;
+      const coachingFilters = [];
+      if (searchEjecutivo.trim()) coachingFilters.push(`Búsqueda: "${searchEjecutivo.trim()}"`);
+      if (filtroDesempeno !== 'todos') coachingFilters.push(`Nivel: ${filtroDesempeno.toUpperCase()}`);
+      if (rankingFase !== 'todas') coachingFilters.push(`Fase Coaching: F${rankingFase}`);
+      if (rankingViewMode === 'fases') coachingFilters.push('Vista: 4 Fases');
+      const execFullTxt = coachingFilters.length
+        ? `${execBaseTxt} · ${coachingFilters.join(' · ')}`
+        : execBaseTxt;
+
+      const periodoTxt = `${fmtFecha(fechaInicio)} — ${fmtFecha(fechaFin)}`;
+      const contactoTxt = contSel?.length ? contSel.join(', ') : 'Todos (CI, CD, CP)';
+      const scopeParts = [
+        periodoTxt,
+        empsSel?.length ? formatFilterList(empsSel, '', 2) : 'Todas carteras',
+        contSel?.length ? contSel.join('/') : 'CI+CD+CP',
+        ejesSel?.length ? formatFilterList(ejesSel, '', 1) : (searchEjecutivo.trim() ? `"${searchEjecutivo.trim()}"` : null),
+      ].filter(Boolean);
+
       const meta = [
-        ['Período Analizado', `${fmtFecha(fechaInicio)} — ${fmtFecha(fechaFin)}`],
-        ['Carteras / Empresas', empsSel?.length ? empsSel.join(', ') : 'Todas las carteras'],
-        ['Tipo de Contacto', contSel?.length ? contSel.join(', ') : 'Todos (CI, CD, CP)'],
-        ['Muestra / Ejecutivos', ejesSel?.length ? `${ejesSel.length} ejec. · ${muestraTxt}` : muestraTxt],
+        ['Período Analizado', periodoTxt],
+        ['Carteras / Empresas', empTxt],
+        ['Tipo de Contacto', contactoTxt],
+        ['Ejecutivos & Muestra', execFullTxt],
         ['Protocolo & Alcance', `${aplicablesTotalCount} variables activas · Vista: ${faseTxt}${exclTxt}`],
         ['Cumplimiento Global', `${totalFinal}% (${estadoTxt})`]
       ];
+
       await exportCalidadPdf({
-        refs: { kpisRef, matrizRef, cardsRef, evolucionRef },
+        refs: { kpisRef, matrizRef, cardsRef, evolucionRef, rankingChartRef, aporteRef },
         meta,
         rankingRows: rankingFiltrado,
         rankingColumns,
-        rankByExec
+        rankByExec,
+        scopeText: scopeParts.join(' · '),
+        includeAporte: prevTab === 'incumplimientos',
+        onEnterProtocoloTab: async () => {
+          if (prevTab !== 'protocolo') {
+            setTab('protocolo');
+            await new Promise((r) => setTimeout(r, 480));
+          }
+        },
+        onEnterRankingTab: async () => {
+          setTab('ranking');
+          await new Promise((r) => setTimeout(r, 480));
+        }
       });
     } catch (err) {
       console.error('Error generando informe PDF de Calidad:', err);
       alert('No se pudo generar el informe PDF. Revisa la consola para más detalle.');
     } finally {
-      if (prevTab !== 'protocolo') setTab(prevTab);
+      setTab(prevTab);
       setExportingPdf(false);
     }
-  }, [exportingPdf, tab, totalFinal, faseFiltro, fechaInicio, fechaFin, empsSel, contSel, ejesSel, rankingData.length, aplicablesTotalCount, rankingFiltrado, rankingColumns, rankByExec, excludedVars, resumenKpi]);
+  }, [exportingPdf, tab, totalFinal, faseFiltro, fechaInicio, fechaFin, empsSel, contSel, ejesSel, searchEjecutivo, filtroDesempeno, rankingFase, rankingViewMode, aplicablesTotalCount, rankingFiltrado, rankingColumns, rankByExec, excludedVars, resumenKpi]);
 
   if (!data || data.length === 0 || (data.length === 1 && data[0].promedio === 0)) {
     return (
@@ -1378,7 +1574,7 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                       dataKey="promedio"
                       radius={[8, 8, 0, 0]}
                       maxBarSize={52}
-                      isAnimationActive={true}
+                      isAnimationActive={!exportingPdf}
                       animationDuration={220}
                       animationEasing="ease-out"
                     >
@@ -1444,7 +1640,7 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
               <div className="flex flex-col gap-2.5 flex-1 justify-center">
                 <PhaseRadialGauge
                   label="Fase 1: Apertura & Legal"
-                  sublabel="Saludo, Presentación, Mandante, Grabado"
+                  sublabel="Saludo, Presentación, Mandante, Emp. Externa, Grabado"
                   value={promediosPorFase.fase1}
                   color="#0ea5e9"
                   active={faseFiltro === '1'}
@@ -1452,7 +1648,7 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                 />
                 <PhaseRadialGauge
                   label="Fase 2: Contacto & Trato"
-                  sublabel="Titular, Tercero, Cordialidad, Recado, Encargo"
+                  sublabel="Titular, Tercero, Cordialidad, Recado"
                   value={promediosPorFase.fase2}
                   color="#10b981"
                   active={faseFiltro === '2'}
@@ -1909,12 +2105,246 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
             </div>
           </div>
 
+          {/* GRÁFICO COMPARATIVO DE VARIABLES Y EJECUTIVOS EN EVALUACIÓN */}
+          {rankingFiltrado.length > 0 && rankingColumns.length > 0 && (
+            <div ref={rankingChartRef} className="bg-[#141d2f]/85 backdrop-blur-md p-5 md:p-6 rounded-3xl border border-white/10 shadow-2xl space-y-4">
+              <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3">
+                <div>
+                  <h3 className="text-base md:text-lg font-black text-white uppercase tracking-tight flex items-center gap-2">
+                    <AppleEmoji emoji="📊" className="w-5 h-5" />
+                    Comparativa de Ejecutivos por {rankingViewMode === 'fases' ? 'Fase' : 'Variable'}
+                  </h3>
+                  <p className="text-[11px] text-gray-400 font-medium mt-0.5">
+                    Comparando <span className="text-cyan-400 font-bold">{comparedExecs.length}</span> de {rankingFiltrado.length} ejecutivos en evaluación · {rankingColumns.length} {rankingViewMode === 'fases' ? 'fases' : 'variables aplicables'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* PRESETS DE SELECCIÓN */}
+                  <div className="inline-flex items-center gap-1 bg-[#0B0F19] p-1 rounded-xl border border-white/10">
+                    {[
+                      { id: 'auto', label: 'Según Tabla' },
+                      { id: 'top', label: 'Mejores 5' },
+                      { id: 'bottom', label: 'Menor Nota (5)' }
+                    ].map(p => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setComparePreset(p.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          comparePreset === p.id
+                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
+                            : 'text-gray-400 hover:text-white border border-transparent'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* TOGGLE PROMEDIO GRUPO */}
+                  <button
+                    type="button"
+                    onClick={() => setShowTeamAvgLine(v => !v)}
+                    className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                      showTeamAvgLine
+                        ? 'bg-white/15 text-white border-white/30'
+                        : 'bg-[#0B0F19] text-gray-400 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    Prom. Grupo
+                  </button>
+
+                  {/* SELECTOR DE TIPO DE GRÁFICO (BARRAS vs RADAR) */}
+                  <div className="inline-flex items-center gap-1 bg-[#0B0F19] p-1 rounded-xl border border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setCompareChartType('bars')}
+                      className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                        compareChartType === 'bars'
+                          ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40'
+                          : 'text-gray-400 hover:text-white border border-transparent'
+                      }`}
+                    >
+                      Barras
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompareChartType('radar')}
+                      disabled={rankingColumns.length < 3}
+                      title={rankingColumns.length < 3 ? 'Se requieren al menos 3 variables para vista Radar' : 'Vista Radar comparativa'}
+                      className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all ${
+                        rankingColumns.length < 3
+                          ? 'opacity-40 cursor-not-allowed text-gray-600 border border-transparent'
+                          : compareChartType === 'radar'
+                          ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40 cursor-pointer'
+                          : 'text-gray-400 hover:text-white border border-transparent cursor-pointer'
+                      }`}
+                    >
+                      Radar
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* CHIPS DE EJECUTIVOS EN COMPARACIÓN */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {comparedExecs.map((exec, idx) => {
+                  const color = EXEC_COMPARE_COLORS[idx % EXEC_COMPARE_COLORS.length];
+                  return (
+                    <button
+                      key={`chip-${exec.nombre_ejecutivo}`}
+                      type="button"
+                      onClick={() => toggleCompareExec(exec.nombre_ejecutivo)}
+                      title={`Clic para quitar a ${exec.nombre_ejecutivo} de la comparativa`}
+                      className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#0B0F19] border border-white/15 hover:border-rose-400/50 text-[11px] font-bold text-gray-200 transition-all cursor-pointer group text-left"
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
+                      <span className="whitespace-normal break-words leading-tight max-w-[180px]">
+                        {splitNameTwoLines(exec.nombre_ejecutivo).map((ln, li) => (
+                          <span key={li} className="block">{ln}</span>
+                        ))}
+                      </span>
+                      <span className="font-mono text-[10px] font-black text-gray-400 shrink-0">{Number(exec.FINAL || 0)}%</span>
+                      <span className="text-gray-500 group-hover:text-rose-400 text-[10px] shrink-0">✕</span>
+                    </button>
+                  );
+                })}
+                <span className="text-[10px] text-gray-500 font-semibold ml-1">
+                  Usa el botón <span className="text-cyan-400 font-bold">+ Comp</span> en la tabla para agregar o quitar ejecutivos (máx. 8).
+                </span>
+              </div>
+
+              {/* ÁREA DEL GRÁFICO */}
+              <div className="h-[340px] md:h-[380px] w-full pt-2">
+                {compareChartType === 'radar' && rankingColumns.length >= 3 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <RadarChart data={rankingCompareChartData} margin={{ top: 14, right: 32, bottom: 14, left: 32 }}>
+                      <PolarGrid stroke="rgba(255,255,255,0.12)" />
+                      <PolarAngleAxis
+                        dataKey="label"
+                        tick={{ fill: '#cbd5e1', fontSize: 11, fontWeight: 700 }}
+                      />
+                      <PolarRadiusAxis
+                        angle={90}
+                        domain={[0, 100]}
+                        tick={{ fill: '#64748b', fontSize: 10 }}
+                        tickFormatter={(v) => `${v}%`}
+                      />
+                      <Tooltip content={<RankingCompareTooltip comparedExecs={comparedExecs} />} />
+                      <Legend
+                        wrapperStyle={{ fontSize: '10px', paddingTop: '8px' }}
+                        formatter={(val) => (
+                          <span className="text-gray-300 font-bold inline-block align-middle whitespace-normal leading-tight max-w-[175px]">
+                            {val}
+                          </span>
+                        )}
+                      />
+                      {showTeamAvgLine && (
+                        <Radar
+                          name="Prom. Grupo"
+                          dataKey="__TEAM_AVG__"
+                          stroke="#e2e8f0"
+                          strokeWidth={2}
+                          strokeDasharray="4 4"
+                          fill="#e2e8f0"
+                          fillOpacity={0.05}
+                          isAnimationActive={false}
+                        />
+                      )}
+                      {comparedExecs.map((exec, idx) => {
+                        const color = EXEC_COMPARE_COLORS[idx % EXEC_COMPARE_COLORS.length];
+                        return (
+                          <Radar
+                            key={`radar-${exec.nombre_ejecutivo}`}
+                            name={exec.nombre_ejecutivo}
+                            dataKey={`__E_${idx}__`}
+                            stroke={color}
+                            strokeWidth={2.2}
+                            fill={color}
+                            fillOpacity={0.14}
+                            isAnimationActive={false}
+                          />
+                        );
+                      })}
+                    </RadarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart
+                      data={rankingCompareChartData}
+                      margin={{ top: 14, right: 16, left: -12, bottom: 28 }}
+                      barGap={2}
+                      barCategoryGap="18%"
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" vertical={false} />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fill: '#cbd5e1', fontSize: 10, fontWeight: 700 }}
+                        interval={0}
+                        angle={rankingColumns.length > 8 ? -28 : 0}
+                        textAnchor={rankingColumns.length > 8 ? 'end' : 'middle'}
+                        height={rankingColumns.length > 8 ? 56 : 30}
+                        stroke="rgba(255,255,255,0.15)"
+                      />
+                      <YAxis
+                        domain={[0, 100]}
+                        tick={{ fill: '#94a3b8', fontSize: 10, fontWeight: 700 }}
+                        tickFormatter={(v) => `${v}%`}
+                        stroke="rgba(255,255,255,0.15)"
+                      />
+                      <ReferenceLine y={70} stroke="#10b981" strokeDasharray="4 4" strokeOpacity={0.65} />
+                      <ReferenceLine y={50} stroke="#f43f5e" strokeDasharray="4 4" strokeOpacity={0.65} />
+                      <Tooltip content={<RankingCompareTooltip comparedExecs={comparedExecs} />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
+                      <Legend
+                        verticalAlign="top"
+                        wrapperStyle={{ fontSize: '10px', paddingBottom: '10px' }}
+                        formatter={(val) => (
+                          <span className="text-gray-300 font-bold inline-block align-middle whitespace-normal leading-tight max-w-[175px]">
+                            {val}
+                          </span>
+                        )}
+                      />
+                      {comparedExecs.map((exec, idx) => {
+                        const color = EXEC_COMPARE_COLORS[idx % EXEC_COMPARE_COLORS.length];
+                        return (
+                          <Bar
+                            key={`bar-${exec.nombre_ejecutivo}`}
+                            dataKey={`__E_${idx}__`}
+                            name={exec.nombre_ejecutivo}
+                            fill={color}
+                            radius={[4, 4, 0, 0]}
+                            maxBarSize={20}
+                            isAnimationActive={false}
+                          />
+                        );
+                      })}
+                      {showTeamAvgLine && (
+                        <Line
+                          type="monotone"
+                          dataKey="__TEAM_AVG__"
+                          name="Prom. Grupo"
+                          stroke="#e2e8f0"
+                          strokeWidth={2}
+                          strokeDasharray="5 4"
+                          dot={{ r: 3, fill: '#e2e8f0', strokeWidth: 0 }}
+                          activeDot={{ r: 5 }}
+                          isAnimationActive={false}
+                        />
+                      )}
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* TABLA PRINCIPAL DE RANKING CON TODAS LAS VARIABLES O ACORTADA A FASES */}
           <div className="bg-[#141d2f]/85 backdrop-blur-md rounded-3xl border border-white/10 shadow-2xl overflow-hidden">
             <div className="overflow-x-auto custom-scrollbar">
               <table
                 className="w-full table-fixed text-left text-xs border-collapse"
-                style={{ minWidth: `${266 + (3 + rankingColumns.length) * 88}px` }}
+                style={{ minWidth: `${392 + (2 + rankingColumns.length) * 88}px` }}
               >
                 <colgroup>
                   <col style={{ width: '56px' }} />
@@ -1924,7 +2354,7 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                   {rankingColumns.map(col => (
                     <col key={`col-${col.key}`} />
                   ))}
-                  <col />
+                  <col style={{ width: '126px' }} />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-white/10 bg-[#0B0F19] text-[10px] font-black uppercase tracking-wider text-gray-400">
@@ -2009,7 +2439,16 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
 
                           {/* NOMBRE COMPLETO DEL EJECUTIVO CON SALTO DE LÍNEA */}
                           <td className="py-3 px-3 font-bold text-white group-hover:text-cyan-400 transition-colors sticky left-[56px] z-10 bg-[#11192b] group-hover:bg-[#192338] border-r border-white/10 whitespace-normal break-words leading-snug">
-                            {exec.nombre_ejecutivo}
+                            <div className="flex items-start gap-2">
+                              {compareColorMap.has(exec.nombre_ejecutivo) && (
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0 mt-1 shadow-sm"
+                                  style={{ backgroundColor: compareColorMap.get(exec.nombre_ejecutivo) }}
+                                  title="Incluido en gráfico comparativo"
+                                />
+                              )}
+                              <span>{exec.nombre_ejecutivo}</span>
+                            </div>
                           </td>
 
                           {/* GESTIONES EVALUADAS */}
@@ -2059,15 +2498,29 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                             );
                           })}
 
-                          {/* BOTÓN FICHA COACHING */}
+                          {/* BOTÓN COMPARAR + FICHA COACHING */}
                           <td className="py-3 px-2 text-center border-l border-white/10 whitespace-nowrap">
-                            <button
-                              onClick={() => setSelectedExecutive(exec)}
-                              className="px-2.5 py-1.5 rounded-xl bg-[#0B0F19] text-cyan-400 hover:text-white hover:bg-cyan-600 border border-cyan-500/30 transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1"
-                            >
-                              <AppleEmoji emoji="🎯" className="w-3.5 h-3.5" />
-                              <span>Ficha</span>
-                            </button>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleCompareExec(exec.nombre_ejecutivo)}
+                                title={compareColorMap.has(exec.nombre_ejecutivo) ? 'Quitar del gráfico comparativo' : 'Agregar al gráfico comparativo'}
+                                className={`px-2 py-1.5 rounded-xl border transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer ${
+                                  compareColorMap.has(exec.nombre_ejecutivo)
+                                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-400/50'
+                                    : 'bg-[#0B0F19] text-gray-400 hover:text-cyan-300 border-white/10 hover:border-cyan-500/35'
+                                }`}
+                              >
+                                {compareColorMap.has(exec.nombre_ejecutivo) ? '✓' : '+ Comp'}
+                              </button>
+                              <button
+                                onClick={() => setSelectedExecutive(exec)}
+                                className="px-2 py-1.5 rounded-xl bg-[#0B0F19] text-cyan-400 hover:text-white hover:bg-cyan-600 border border-cyan-500/30 transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <AppleEmoji emoji="🎯" className="w-3.5 h-3.5" />
+                                <span>Ficha</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -2200,7 +2653,7 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
       {/* TAB 4: RANKING DE APORTE AL INCUMPLIMIENTO (PARETO POR FASE) */}
       {/* ========================================================================= */}
       {tab === 'incumplimientos' && (
-        <div className="space-y-6 animate-in fade-in duration-300">
+        <div ref={aporteRef} className="space-y-6 animate-in fade-in duration-300">
           {/* Controles de Agrupación y Fase */}
           <div className="bg-[#141d2f]/85 backdrop-blur-md p-5 sm:p-6 rounded-3xl border border-rose-500/25 shadow-2xl space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -2335,14 +2788,14 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                     </span>
                   </div>
 
-                  <div className="h-[290px] w-full">
+                  <div className="h-[320px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
-                        data={aporteRanking.slice(0, 10).map((r) => ({ ...r, shortName: r.entidad.length > 20 ? `${r.entidad.slice(0, 19)}…` : r.entidad }))}
-                        margin={{ top: 20, right: 16, left: -10, bottom: 55 }}
+                        data={aporteRanking.slice(0, 10)}
+                        margin={{ top: 20, right: 20, left: -10, bottom: 72 }}
                       >
                         <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                        <XAxis dataKey="shortName" tick={{ fill: '#cbd5e1', fontSize: 10, fontWeight: 700 }} angle={-28} textAnchor="end" interval={0} />
+                        <XAxis dataKey="entidad" tick={<TwoLineAxisTick />} interval={0} height={68} />
                         <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} unit="%" />
                         <Tooltip
                           contentStyle={{ backgroundColor: '#0B0F19', border: '1px solid #334155', borderRadius: 12, fontSize: 12 }}

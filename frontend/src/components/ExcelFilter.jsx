@@ -156,7 +156,7 @@ const ExcelFilter = ({ label, options = [], selected = [], onChange, onToggle, o
                     }`}>
                       {isChecked && <span className="text-[10px] text-white font-black leading-none">✓</span>}
                     </div>
-                    <span className={`text-[11px] font-bold truncate ${
+                    <span className={`text-[11px] font-bold whitespace-normal break-words leading-snug ${
                       isChecked ? 'text-white' : 'text-gray-300 group-hover:text-white'
                     }`}>
                       {opt}

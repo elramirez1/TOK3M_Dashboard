@@ -11,6 +11,7 @@
 const path = require('path');
 const { Pool } = require(path.join(__dirname, '..', 'server', 'node_modules', 'pg'));
 const sqlite3 = require(path.join(__dirname, '..', 'server', 'node_modules', 'sqlite3'));
+const { syncTextMiningSnapshots } = require(path.join(__dirname, '..', 'server', 'utils', 'textminingSnapshots'));
 
 const SQLITE_PATH = process.env.SQLITE_DB_PATH || 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
 const PG_URL = process.env.RAILWAY_DATABASE_URL ||
@@ -40,6 +41,7 @@ const sqliteGet = (db, sql, params = []) => new Promise((resolve, reject) => {
 
 async function main() {
     const fullSync = process.argv.includes('--full');
+    const syncTmOnly = process.argv.includes('--textmining');
     const t0 = Date.now();
     const pool = new Pool({
         connectionString: PG_URL,
@@ -69,6 +71,7 @@ async function main() {
 
         if (targetYmds.length === 0) {
             console.log('Railway resumen_maestro ya esta 100% sincronizado con SQLite.');
+            await syncTextMiningSnapshots({ db, pool, force: fullSync || syncTmOnly });
             return;
         }
 
@@ -178,6 +181,7 @@ async function main() {
         );
         console.log('Verificacion final Railway:', rwVerify.rows[0]);
         console.log('Verificacion final SQLite :', sqVerify);
+        await syncTextMiningSnapshots({ db, pool, force: true });
     } finally {
         await pool.end();
         db.close();

@@ -2,6 +2,7 @@ import React, { useState, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import AppleEmoji from '../components/AppleEmoji';
 import { exportPpmPdf } from '../utils/ppmPdf';
+import { formatFilterList } from '../utils/pdfTheme';
 import {
   BarChart,
   Bar,
@@ -428,9 +429,9 @@ const Ppm = ({ data = {}, evolucion: propEvolucion, isFetching = false, minDur =
       const meta = [
         ['Período Analizado', `${fmtFecha(fechaInicio)} — ${fmtFecha(fechaFin)}`],
         ['Alcance Duración', minDur >= 30 ? 'Solo conversaciones sustantivas (≥ 30s)' : 'Todas las llamadas (incluye cortes < 30s)'],
-        ['Carteras / Empresas', empsSel?.length ? empsSel.join(', ') : 'Todas las carteras'],
+        ['Carteras / Empresas', formatFilterList(empsSel, 'Todas las carteras', 3)],
         ['Tipo de Contacto', contSel?.length ? contSel.join(', ') : 'Todos (CP, CD, CI)'],
-        ['Muestra Auditada', ejesSel?.length ? `${ejesSel.length} ejec. · ${muestraTxt}` : muestraTxt],
+        ['Muestra / Ejecutivos', ejesSel?.length ? `${formatFilterList(ejesSel, 'Todos', 3)} (${muestraTxt})` : muestraTxt],
         ['Ritmo Promedio', `${Number(stats.ppm_avg || 0).toFixed(1)} PPM · ${Number(stats.pct_optimo || 0).toFixed(1)}% en Zona Óptima (130–165) · Cal ${Number(stats.optimo_calidad_pct || 0).toFixed(1)}% / COPA ${Number(stats.optimo_copa_pct || 0).toFixed(1)}%`]
       ];
       await exportPpmPdf({

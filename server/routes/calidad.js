@@ -20,8 +20,8 @@ const getFilters = (req) => {
 
 // Orden lógico secuencial por las 4 Fases del protocolo QA
 const CAL_COLS = [
-    "SALUDO", "PRESENTACION", "EMPEX", "GRABADO",
-    "TITULAR", "FAMILIAR", "CORDIALIDAD", "RECADO", "ENCARGO",
+    "SALUDO", "PRESENTACION", "EMPEX", "ENCARGO", "GRABADO",
+    "TITULAR", "FAMILIAR", "CORDIALIDAD", "RECADO",
     "INFORMACION", "MOTIVO", "OFERTA", "CANALES",
     "COPA", "DUDAS", "CIERRE"
 ];
@@ -484,13 +484,13 @@ router.get('/embudo-corte', async (req, res) => {
 const CAL_FLAG_META = {
     SALUDO: { phase: 'FASE_1', label: 'Sin Saludo Protocolar', rule: 'No se detectó saludo formal en el tramo inicial (0–35%)' },
     PRESENTACION: { phase: 'FASE_1', label: 'Sin Presentación Ejecutivo', rule: 'El ejecutivo no indicó su nombre o presentación inicial' },
-    EMPEX: { phase: 'FASE_1', label: 'Sin Mención Empresa / Mandante', rule: 'No se identificó empresa de cobranza ni institución mandante' },
+    EMPEX: { phase: 'FASE_1', label: 'Sin Mención Empresa / Mandante', rule: 'No se identificó institución mandante o acreedor' },
+    ENCARGO: { phase: 'FASE_1', label: 'Sin Mención Empresa Externa', rule: 'No se identificó a InverCard ni la gestión por encargo o mandato' },
     GRABADO: { phase: 'FASE_1', label: 'Sin Aviso de Grabación', rule: 'No se informó que la conversación es grabada (CD/CP)' },
     TITULAR: { phase: 'FASE_2', label: 'Sin Validación de Titular', rule: 'No se confirmó identidad ni vínculo del interlocutor' },
     FAMILIAR: { phase: 'FASE_2', label: 'Sin Indagación Familiar (CI)', rule: 'No se consultó parentesco o relación con el titular en CI' },
     CORDIALIDAD: { phase: 'FASE_2', label: 'Sin Trato Cordial', rule: 'Ausencia de marcadores de cortesía y respeto en el diálogo' },
     RECADO: { phase: 'FASE_2', label: 'Sin Recado Estructurado (CI)', rule: 'No se dejó solicitud formal de contacto en llamada a tercero' },
-    ENCARGO: { phase: 'FASE_2', label: 'Sin Indicación de Encargo', rule: 'No se precisó el motivo o encargo del llamado' },
     INFORMACION: { phase: 'FASE_3', label: 'Sin Información de Deuda', rule: 'No se comunicó deuda, mora o detalle de la obligación (CD/CP)' },
     MOTIVO: { phase: 'FASE_3', label: 'Sin Indagación de Motivo', rule: 'No se exploró la razón de atraso o no pago (CD/CP)' },
     OFERTA: { phase: 'FASE_3', label: 'Sin Oferta de Solución', rule: 'No se ofreció alternativa de pago, cuota o regularización (CD/CP)' },
@@ -561,8 +561,8 @@ router.get('/evidencia', async (req, res) => {
 });
 
 const PHASE_VARS_MAP = {
-    1: ['SALUDO', 'PRESENTACION', 'EMPEX', 'GRABADO'],
-    2: ['TITULAR', 'FAMILIAR', 'CORDIALIDAD', 'RECADO', 'ENCARGO'],
+    1: ['SALUDO', 'PRESENTACION', 'EMPEX', 'ENCARGO', 'GRABADO'],
+    2: ['TITULAR', 'FAMILIAR', 'CORDIALIDAD', 'RECADO'],
     3: ['INFORMACION', 'MOTIVO', 'OFERTA', 'CANALES'],
     4: ['COPA', 'DUDAS', 'CIERRE'],
 };

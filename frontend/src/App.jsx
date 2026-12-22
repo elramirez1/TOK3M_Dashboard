@@ -300,7 +300,7 @@ function App() {
       .then(res => setHeatmapData(res.data))
       .catch(e => console.error('Error Heatmap:', e));
 
-    api.get('/textmining/data?exclude_script=1', config)
+    api.get('/textmining/data?exclude_script=1&summary_only=1', config)
       .then(res => {
         const list = Array.isArray(res.data) ? res.data : (res.data?.words || []);
         if (list.length > 0) {

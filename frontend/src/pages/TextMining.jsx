@@ -530,7 +530,7 @@ const TextMining = ({
 
       {/* BARRA DE CONTROLES LÉXICOS (GUION + DURACIÓN SUSTANTIVA) */}
       <div className="bg-[#141d2f]/75 backdrop-blur-md border border-white/10 rounded-2xl px-4 py-2.5 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <AppleEmoji emoji="🎛️" className="w-4 h-4 shrink-0" />
           <span className="text-[11px] font-bold text-gray-300">
             {excludeScript
@@ -538,6 +538,14 @@ const TextMining = ({
               : 'Vocabulario completo activo.'}
             {minDur >= 30 ? ' · Filtrando solo conversaciones sustantivas (≥ 30s).' : ''}
           </span>
+          {stats.from_snapshot && (
+            <span
+              title={stats.snapshot_scope || 'Snapshot precalculado'}
+              className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/35"
+            >
+              ⚡ {stats.snapshot_note ? stats.snapshot_note : 'Snapshot Precalculado (0 CPU)'}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

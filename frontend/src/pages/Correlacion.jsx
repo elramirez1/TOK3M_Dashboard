@@ -1315,7 +1315,7 @@ export default function Correlacion({
                           onClick={() => setSelectedEntity(item)}
                           className="w-full flex items-center justify-between text-left px-2.5 py-1.5 rounded-lg bg-[#0B0F19]/75 hover:bg-[#0B0F19] text-[11px] transition-all"
                         >
-                          <span className="text-slate-200 font-semibold truncate pr-2">{item.label}</span>
+                          <span className="text-slate-200 font-semibold whitespace-normal break-words leading-snug pr-2">{item.label}</span>
                           <span className="font-mono text-slate-300 shrink-0">
                             {fmtValue(item.x, varXMeta.unit)} · {fmtValue(item.y, varYMeta.unit)}
                           </span>

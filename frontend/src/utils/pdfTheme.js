@@ -89,13 +89,19 @@ export function drawDarkBackground(doc, wmRight, wmLeft) {
   }
 }
 
+export function formatFilterList(items, allLabel = 'Todas', maxNames = 3) {
+  if (!Array.isArray(items) || items.length === 0) return allLabel;
+  if (items.length <= maxNames) return items.join(', ');
+  return `${items.slice(0, maxNames).join(', ')} (+${items.length - maxNames} más)`;
+}
+
 export function drawHeaderFooter(
   doc,
   pageNum,
   totalPages,
   titleText,
   stamp,
-  { accent = COLORS.cyan, footerText = 'Informe Ejecutivo Confidencial — TOK3M' } = {}
+  { accent = COLORS.cyan, footerText = 'Informe Ejecutivo Confidencial — TOK3M', scopeText = '' } = {}
 ) {
   doc.setFillColor(...COLORS.bgTopbar);
   doc.rect(0, 0, PAGE_W, TOP_BAR_H, 'F');
@@ -107,6 +113,14 @@ export function drawHeaderFooter(
   doc.setFontSize(8.5);
   doc.setTextColor(...accent);
   doc.text(`TOK3M QA  |  ${titleText}`, MARGIN_X, 7.6);
+
+  if (scopeText) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.6);
+    doc.setTextColor(...COLORS.textMuted);
+    const scopeLine = doc.splitTextToSize(String(scopeText), 125)[0] || '';
+    doc.text(scopeLine, PAGE_W - MARGIN_X - 42, 7.6, { align: 'right' });
+  }
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
@@ -171,10 +185,10 @@ export function drawCoverPage(
   doc.rect((PAGE_W - 90) / 2, y, 90, 1.2, 'F');
   y += 11;
 
-  const cardW = 220;
+  const cardW = 252;
   const cardX = (PAGE_W - cardW) / 2;
   const colW = cardW / 2;
-  const rowH = 16;
+  const rowH = 18.5;
   const numRows = Math.ceil(metaItems.length / 2);
   const cardH = numRows * rowH;
 
@@ -196,19 +210,31 @@ export function drawCoverPage(
     const col = i % 2;
     const row = Math.floor(i / 2);
     const cx = cardX + col * colW + 5;
-    const cy = y + row * rowH + 6;
+    const cy = y + row * rowH + 5.6;
     const [lbl, val] = metaItems[i];
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.2);
     doc.setTextColor(...accent);
     doc.text(String(lbl).toUpperCase(), cx, cy);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
     doc.setTextColor(...COLORS.textLight);
-    const valStr = doc.splitTextToSize(String(val || '—'), colW - 10)[0];
-    doc.text(valStr, cx, cy + 5.5);
+    doc.setFontSize(8.8);
+    const rawLines = doc.splitTextToSize(String(val || '—'), colW - 10);
+    if (rawLines.length <= 1) {
+      doc.text(rawLines[0] || '—', cx, cy + 5.8);
+    } else {
+      doc.setFontSize(7.7);
+      const twoLines = doc.splitTextToSize(String(val || '—'), colW - 10);
+      const l1 = twoLines[0] || '';
+      let l2 = twoLines[1] || '';
+      if (twoLines.length > 2 && l2.length > 3) {
+        l2 = `${l2.slice(0, -1)}…`;
+      }
+      doc.text(l1, cx, cy + 4.8);
+      doc.text(l2, cx, cy + 9.0);
+    }
   }
 
   doc.setFont('helvetica', 'normal');

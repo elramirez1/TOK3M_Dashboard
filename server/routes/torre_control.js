@@ -9,8 +9,8 @@ const BOT_DB_PATH = process.env.BOT_QA_DB_PATH || 'C:/Users/akros/Documents/Tok3
 const OP_DATA_PATH = path.join(__dirname, '..', 'operacion_data.json');
 
 const CAL_COLS = [
-    'SALUDO', 'PRESENTACION', 'EMPEX', 'GRABADO',
-    'TITULAR', 'FAMILIAR', 'CORDIALIDAD', 'RECADO', 'ENCARGO',
+    'SALUDO', 'PRESENTACION', 'EMPEX', 'ENCARGO', 'GRABADO',
+    'TITULAR', 'FAMILIAR', 'CORDIALIDAD', 'RECADO',
     'INFORMACION', 'MOTIVO', 'OFERTA', 'CANALES',
     'COPA', 'DUDAS', 'CIERRE',
 ];
@@ -35,8 +35,8 @@ const CONTACT_RULES = {
 };
 
 const FASES_DEF = [
-    { id: '1', name: 'Fase 1: Apertura & Legal', vars: ['SALUDO', 'PRESENTACION', 'EMPEX', 'GRABADO'] },
-    { id: '2', name: 'Fase 2: Contacto & Trato', vars: ['TITULAR', 'FAMILIAR', 'CORDIALIDAD', 'RECADO', 'ENCARGO'] },
+    { id: '1', name: 'Fase 1: Apertura & Legal', vars: ['SALUDO', 'PRESENTACION', 'EMPEX', 'ENCARGO', 'GRABADO'] },
+    { id: '2', name: 'Fase 2: Contacto & Trato', vars: ['TITULAR', 'FAMILIAR', 'CORDIALIDAD', 'RECADO'] },
     { id: '3', name: 'Fase 3: Negociación', vars: ['INFORMACION', 'MOTIVO', 'OFERTA', 'CANALES'] },
     { id: '4', name: 'Fase 4: Cierre & Acuerdos', vars: ['COPA', 'DUDAS', 'CIERRE'] },
 ];

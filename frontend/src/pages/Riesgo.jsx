@@ -4,6 +4,7 @@ import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
 import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import { exportRiesgoPdf } from '../utils/riesgoPdf';
+import { formatFilterList } from '../utils/pdfTheme';
 import {
   BarChart,
   Bar,
@@ -616,9 +617,9 @@ const Riesgo = ({ data, evolucion = [], datosCubo = [], fechaInicio, fechaFin, e
         : `${rankingEjecutivos.length} ejecutivos en ranking`;
       const meta = [
         ['Período Analizado', `${fmtFecha(fechaInicio)} — ${fmtFecha(fechaFin)}`],
-        ['Carteras / Empresas', empsSel?.length ? empsSel.join(', ') : 'Todas las carteras'],
+        ['Carteras / Empresas', formatFilterList(empsSel, 'Todas las carteras', 3)],
         ['Tipo de Contacto', contSel?.length ? contSel.join(', ') : 'Todos (CI, CD, CP)'],
-        ['Muestra / Alertas', ejesSel?.length ? `${ejesSel.length} ejec. · ${muestraTxt}` : muestraTxt],
+        ['Muestra / Ejecutivos', ejesSel?.length ? `${formatFilterList(ejesSel, 'Todos', 3)} (${muestraTxt})` : muestraTxt],
         ['Ejes Monitoreados', `5 tipologías críticas · Vista: ${catTxt}`],
         ['Índice Exposición Global', `${totalRiesgoGlobal}% (${estadoTxt})`]
       ];

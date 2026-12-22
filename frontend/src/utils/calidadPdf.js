@@ -19,15 +19,15 @@ import {
 function drawRankingTablePages(doc, wmRight, wmLeft, rankingRows, columns, rankByExec) {
   if (!rankingRows || rankingRows.length === 0) return;
 
-  const fixedRankW = 11;
-  const fixedExecW = 46;
-  const fixedGestW = 14;
-  const fixedNotaW = 14;
+  const fixedRankW = 10;
+  const fixedExecW = 50;
+  const fixedGestW = 13;
+  const fixedNotaW = 13;
   const colsToShow = columns.slice(0, 16);
   const varAreaW = USABLE_W - fixedRankW - fixedExecW - fixedGestW - fixedNotaW;
   const varW = colsToShow.length > 0 ? varAreaW / colsToShow.length : 14;
 
-  const rowH = 6.4;
+  const rowH = 7.6;
   const headerH = 9;
   const rowsPerPage = Math.floor((USABLE_H - 12 - headerH) / rowH);
 
@@ -83,34 +83,40 @@ function drawRankingTablePages(doc, wmRight, wmLeft, rankingRows, columns, rankB
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6.5);
       doc.setTextColor(...(trueRank <= 3 ? COLORS.amber : COLORS.textMuted));
-      doc.text(`${trueRank}°`, rx + fixedRankW / 2, y + 4.3, { align: 'center' });
+      doc.text(`${trueRank}°`, rx + fixedRankW / 2, y + 4.7, { align: 'center' });
       rx += fixedRankW;
 
       doc.setTextColor(...COLORS.textLight);
-      doc.setFontSize(6.2);
-      const execName = doc.splitTextToSize(String(exec.nombre_ejecutivo || ''), fixedExecW - 3)[0];
-      doc.text(execName, rx + 1.5, y + 4.3);
+      doc.setFontSize(6.0);
+      const execLines = doc.splitTextToSize(String(exec.nombre_ejecutivo || ''), fixedExecW - 3).slice(0, 2);
+      if (execLines.length > 1) {
+        doc.text(execLines[0], rx + 1.5, y + 3.1);
+        doc.text(execLines[1], rx + 1.5, y + 5.9);
+      } else {
+        doc.text(execLines[0] || '', rx + 1.5, y + 4.7);
+      }
       rx += fixedExecW;
 
       doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.2);
       doc.setTextColor(...COLORS.textMuted);
-      doc.text(Number(exec.total_gestiones || 0).toLocaleString('es-CL'), rx + fixedGestW / 2, y + 4.3, { align: 'center' });
+      doc.text(Number(exec.total_gestiones || 0).toLocaleString('es-CL'), rx + fixedGestW / 2, y + 4.7, { align: 'center' });
       rx += fixedGestW;
 
       const finalScore = Number(exec.FINAL || 0);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(...(finalScore >= 70 ? COLORS.emerald : finalScore >= 50 ? COLORS.amber : COLORS.rose));
-      doc.text(`${finalScore}%`, rx + fixedNotaW / 2, y + 4.3, { align: 'center' });
+      doc.text(`${finalScore}%`, rx + fixedNotaW / 2, y + 4.7, { align: 'center' });
       rx += fixedNotaW;
 
       for (const c of colsToShow) {
         const val = c.getVal(exec);
         if (val === null || val === undefined) {
           doc.setTextColor(...COLORS.textMuted);
-          doc.text('—', rx + varW / 2, y + 4.3, { align: 'center' });
+          doc.text('—', rx + varW / 2, y + 4.7, { align: 'center' });
         } else {
           doc.setTextColor(...(val >= 70 ? COLORS.emerald : val >= 50 ? COLORS.amber : COLORS.rose));
-          doc.text(`${Number(val).toFixed(0)}%`, rx + varW / 2, y + 4.3, { align: 'center' });
+          doc.text(`${Number(val).toFixed(0)}%`, rx + varW / 2, y + 4.7, { align: 'center' });
         }
         rx += varW;
       }
@@ -126,9 +132,20 @@ export async function exportCalidadPdf({
   rankingRows = [],
   rankingColumns = [],
   rankByExec = new Map(),
+  onEnterProtocoloTab,
+  onEnterRankingTab,
+  scopeText = '',
+  includeAporte = false,
 }) {
   const now = new Date();
   const stamp = `${now.toLocaleDateString('es-CL')} ${now.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}`;
+
+  let capAporte = null;
+  if (includeAporte && refs?.aporteRef?.current) {
+    capAporte = await captureElementPng(refs.aporteRef.current);
+  }
+
+  if (onEnterProtocoloTab) await onEnterProtocoloTab();
 
   const [wmRight, wmLeft, logoInfo, capKpis, capMatriz, capCards, capEvolucion] = await Promise.all([
     createRotatedWatermark('/icons/tokem_logo_agua.png', 0.08, -6),
@@ -139,6 +156,12 @@ export async function exportCalidadPdf({
     captureElementPng(refs?.cardsRef?.current),
     captureElementPng(refs?.evolucionRef?.current),
   ]);
+
+  let capRankingChart = null;
+  if (rankingRows.length > 0 && rankingColumns.length > 0) {
+    if (onEnterRankingTab) await onEnterRankingTab();
+    capRankingChart = await captureElementPng(refs?.rankingChartRef?.current);
+  }
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -192,7 +215,31 @@ export async function exportCalidadPdf({
     drawFittedImage(doc, capEvolucion, MARGIN_X, y, USABLE_W, CONTENT_BOTTOM - y);
   }
 
+  if (capRankingChart) {
+    doc.addPage();
+    drawDarkBackground(doc, wmRight, wmLeft);
+    const y = drawCapturedSectionHeader(
+      doc,
+      CONTENT_TOP + 3,
+      'COMPARATIVA VISUAL DE EJECUTIVOS EN EVALUACIÓN',
+      'Perfil comparado de cumplimiento por variable/fase frente al promedio del grupo evaluado'
+    );
+    drawFittedImage(doc, capRankingChart, MARGIN_X, y, USABLE_W, CONTENT_BOTTOM - y);
+  }
+
   drawRankingTablePages(doc, wmRight, wmLeft, rankingRows, rankingColumns, rankByExec);
+
+  if (capAporte) {
+    doc.addPage();
+    drawDarkBackground(doc, wmRight, wmLeft);
+    const y = drawCapturedSectionHeader(
+      doc,
+      CONTENT_TOP + 3,
+      'RANKING DE APORTE AL INCUMPLIMIENTO (PARETO)',
+      'Participación sobre el total de fallos según el filtro y fase seleccionados'
+    );
+    drawFittedImage(doc, capAporte, MARGIN_X, y, USABLE_W, CONTENT_BOTTOM - y);
+  }
 
   const totalPages = doc.getNumberOfPages();
   for (let p = 2; p <= totalPages; p++) {
@@ -200,6 +247,7 @@ export async function exportCalidadPdf({
     drawHeaderFooter(doc, p, totalPages, 'Control de Calidad & Speech Analytics', stamp, {
       accent: COLORS.cyan,
       footerText: 'Informe Ejecutivo Confidencial — Auditoría de Calidad y Protocolo QA TOK3M',
+      scopeText,
     });
   }
 

@@ -4,6 +4,7 @@ import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
 import Heatmap from '../components/Heatmap';
 import { exportResumenPdf } from '../utils/resumenPdf';
+import { formatFilterList } from '../utils/pdfTheme';
 import {
   AreaChart,
   Area,
@@ -325,9 +326,9 @@ const Resumen = ({
       const muestraTxt = `${kpis.total_gestiones.toLocaleString('es-CL')} gestiones${resumenKpi?.duracion_total_seg ? ` · ${formatDurTotal(resumenKpi.duracion_total_seg)}` : ''}`;
       const meta = [
         ['Período Analizado', `${fmtFecha(fechaInicio)} — ${fmtFecha(fechaFin)}`],
-        ['Carteras / Empresas', empsSel?.length ? empsSel.join(', ') : 'Todas las carteras'],
+        ['Carteras / Empresas', formatFilterList(empsSel, 'Todas las carteras', 3)],
         ['Tipo de Contacto', contSel?.length ? contSel.join(', ') : 'Todos (CP, CD, CI)'],
-        ['Muestra Auditada', ejesSel?.length ? `${ejesSel.length} ejec. · ${muestraTxt}` : muestraTxt],
+        ['Muestra / Ejecutivos', ejesSel?.length ? `${formatFilterList(ejesSel, 'Todos', 3)} (${muestraTxt})` : muestraTxt],
         ['Calidad & Compromiso', `Calidad ${kpis.calidad_avg.toFixed(1)}% · COPA ${kpis.copa_avg.toFixed(1)}% · CP ${kpis.tasa_cp}`],
         ['Riesgo, Motivos & Ritmo', `Riesgo ${kpis.riesgo_pct.toFixed(2)}% · Motivos ${kpis.motivo_pct.toFixed(1)}% · ${kpis.ppm_avg.toFixed(1)} PPM`]
       ];

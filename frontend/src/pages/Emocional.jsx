@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
 import { exportEmocionPdf } from '../utils/emocionPdf';
+import { formatFilterList } from '../utils/pdfTheme';
 import {
   BarChart,
   Bar,
@@ -638,9 +639,9 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
       const balTxt = `${balanceScore >= 0 ? '+' : ''}${balanceScore.toFixed(2)} pts`;
       const meta = [
         ['Período Analizado', `${fmtFecha(fechaInicio)} — ${fmtFecha(fechaFin)}`],
-        ['Carteras / Empresas', empsSel?.length ? empsSel.join(', ') : 'Todas las carteras'],
+        ['Carteras / Empresas', formatFilterList(empsSel, 'Todas las carteras', 3)],
         ['Tipo de Contacto', contactoPdfTxt],
-        ['Muestra Auditada', ejesSel?.length ? `${ejesSel.length} ejec. · ${muestraTxt}` : muestraTxt],
+        ['Muestra / Ejecutivos', ejesSel?.length ? `${formatFilterList(ejesSel, 'Todos', 3)} (${muestraTxt})` : muestraTxt],
         ['Balance & Contención', `${balTxt} (Positiva ${positivoScore}% vs Tensión ${tensionScore}%) · Empatía ${empatiaScore}% (Contención ${tasaContencion}%)`],
         ['Cobertura Posturas', `Vista: ${clusterTxt} · Señales activas: ${totalFinal}%`]
       ];

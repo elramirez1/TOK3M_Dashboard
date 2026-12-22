@@ -4,6 +4,7 @@ import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
 import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import { exportMotivosPdf } from '../utils/motivosPdf';
+import { formatFilterList } from '../utils/pdfTheme';
 import {
   BarChart,
   Bar,
@@ -551,9 +552,9 @@ const Motivos = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], ej
       const contactoPdfTxt = nonCiSel.length > 0 ? `${nonCiSel.join(', ')} (CI excluido)` : 'CD y CP (Excluye CI)';
       const meta = [
         ['Período Analizado', `${fmtFecha(fechaInicio)} — ${fmtFecha(fechaFin)}`],
-        ['Carteras / Empresas', empsSel?.length ? empsSel.join(', ') : 'Todas las carteras'],
+        ['Carteras / Empresas', formatFilterList(empsSel, 'Todas las carteras', 3)],
         ['Tipo de Contacto', contactoPdfTxt],
-        ['Muestra Auditada', ejesSel?.length ? `${ejesSel.length} ejec. · ${muestraTxt}` : muestraTxt],
+        ['Muestra / Ejecutivos', ejesSel?.length ? `${formatFilterList(ejesSel, 'Todos', 3)} (${muestraTxt})` : muestraTxt],
         ['Cobertura Objeciones', `11 causales · Vista: ${clusterTxt}`],
         ['Incidencia Global Motivos', `${totalFinal}%${motivoDominante ? ` · Top: ${MOTIVOS_META[motivoDominante.item]?.shortName}` : ''}`]
       ];

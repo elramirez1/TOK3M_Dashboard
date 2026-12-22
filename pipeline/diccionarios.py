@@ -87,7 +87,7 @@ k_saludo = [
 # Fase 2a: Validación de Titular (se evalúa en ventana de apertura 0-45%)
 k_titular = [
     "hablo con", "con la senora", "con el senor", "con la senorita", "con don", "con dona",
-    "me comunico con", "usted es", "usted seria", "es usted", "hablar con",
+    "me comunico con", "me puedo comunicar", "usted es", "usted seria", "es usted", "hablar con",
     "me puede comunicar con", "en este numero encuentro", "se encuentra en este numero",
     "se encuentra el senor", "se encuentra la senora", "se encuentra don", "se encuentra dona",
     "se encuentra disponible", "se encontrara", "me comunica con", "me comunicaria",
@@ -129,10 +129,11 @@ k_recado = [
 
 # Fase 1c: Empresa / Mandante (calibrado a variantes fonéticas reales de Whisper por cartera)
 k_empresa = [
+    "banco",
     "caja los andes", "los andes", "caja andes", "cajalosandes", "cajalosano", "cajalujandes",
     "cajalos", "cajalofanes", "cajalus andres", "cajaro", "la caja",
     "banco estado", "bco estado", "bancoestado",
-    "banco itau", "itau", "itabu", "intau", "tabu", "cae", "condell",
+    "banco itau", "itau", "itabu", "intau", "itaud", "itaudo", "intaud", "tabu", "cae", "condell",
     "privilege", "primiles", "priviles", "privilegio", "tribunes", "tribulus", "tribiles", "privilage",
     "corona",
     "sendero", "parque del sendero", "parque sendero", "parque san nero", "san nero",
