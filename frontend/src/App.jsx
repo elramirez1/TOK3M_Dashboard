@@ -650,54 +650,56 @@ function App() {
       <header className="max-w-7xl mx-auto flex flex-col lg:flex-row justify-between items-center border-b border-gray-800 h-auto lg:h-24 py-6 lg:py-0 relative z-50 gap-4 lg:gap-0 w-full">
 
         {/* LOGO FLOTANTE EXTREMO IZQUIERDO */}
-        <div className="relative flex items-center justify-center lg:justify-start w-full lg:w-[180px] h-[80px] lg:h-full shrink-0">
+        <div className="relative flex items-center justify-center lg:justify-start w-full lg:w-[165px] h-[76px] lg:h-full shrink-0">
           <img
-            src="/Logo_agente.png"
-            alt="TOK3M Logo"
-            className="lg:absolute lg:top-1/2 lg:left-0 lg:-translate-y-[60%] h-[100px] lg:h-[150px] w-auto object-contain z-[60] transform transition-all duration-300 cursor-pointer hover:brightness-110"
+            src="/Logo_QA.png"
+            alt="TOK3M QA Logo"
+            className="lg:absolute lg:top-1/2 lg:left-0 lg:-translate-y-[54%] h-[84px] lg:h-[126px] w-auto object-contain z-[60] transform transition-all duration-300 cursor-pointer hover:brightness-110"
             onClick={() => setView('menu')}
             onError={(e) => {
-              e.currentTarget.src = '/LogoTok3m.png';
+              e.currentTarget.src = '/Logo_agente.png';
               e.currentTarget.onerror = () => { e.currentTarget.src = logo; };
             }}
           />
         </div>
 
-        {/* DOCK DE NAVEGACIÓN EN CABECERA: LIMPIO CON TOOLTIP INFERIOR */}
-        <nav className="flex-1 flex flex-wrap justify-center lg:flex-nowrap items-center gap-2 xl:gap-3 lg:px-4 w-full">
-          {modulos.map((m) => {
-            const isActive = view === m.id;
-            return (
-              <button
-                key={m.id}
-                onClick={() => setView(m.id)}
-                aria-label={m.name}
-                className={`relative flex items-center justify-center w-11 h-11 xl:w-12 xl:h-12 rounded-2xl transition-all duration-300 group/nav cursor-pointer shrink-0 ${
-                  isActive
-                    ? 'bg-white/10 ring-1 ring-white/25 scale-105'
-                    : 'hover:bg-white/5 opacity-65 grayscale hover:opacity-100 hover:grayscale-0 hover:scale-105'
-                }`}
-                style={isActive ? { boxShadow: `0 0 18px ${m.color}33` } : {}}
-              >
-                {/* TOOLTIP FLOTANTE INFERIOR */}
-                <div
-                  className="absolute top-full mt-2 left-1/2 -translate-x-1/2 bg-[#0b0f19] border border-gray-700 px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-white opacity-0 group-hover/nav:opacity-100 transition-opacity duration-200 pointer-events-none whitespace-nowrap shadow-2xl z-[80]"
-                  style={{ borderColor: `${m.color}66` }}
+        {/* DOCK DE NAVEGACIÓN EN CABECERA: COMPACTO Y ALINEADO AL ANCHO DEL HUB */}
+        <div className="flex-1 flex justify-center w-full lg:px-2">
+          <nav className="w-full max-w-[700px] flex flex-wrap justify-center lg:flex-nowrap items-center gap-1">
+            {modulos.map((m) => {
+              const isActive = view === m.id;
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => setView(m.id)}
+                  aria-label={m.name}
+                  className={`relative flex items-center justify-center w-8 h-8 xl:w-9 xl:h-9 rounded-xl transition-all duration-300 group/nav cursor-pointer shrink-0 ${
+                    isActive
+                      ? 'bg-white/10 ring-1 ring-white/25 scale-105'
+                      : 'hover:bg-white/5 opacity-65 grayscale hover:opacity-100 hover:grayscale-0 hover:scale-105'
+                  }`}
+                  style={isActive ? { boxShadow: `0 0 18px ${m.color}33` } : {}}
                 >
-                  {m.name}
-                </div>
+                  {/* TOOLTIP FLOTANTE INFERIOR */}
+                  <div
+                    className="absolute top-full mt-2 left-1/2 -translate-x-1/2 bg-[#0b0f19] border border-gray-700 px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-white opacity-0 group-hover/nav:opacity-100 transition-opacity duration-200 pointer-events-none whitespace-nowrap shadow-2xl z-[80]"
+                    style={{ borderColor: `${m.color}66` }}
+                  >
+                    {m.name}
+                  </div>
 
-                <AppleEmoji emoji={m.icon} className="w-6 h-6 xl:w-7 xl:h-7" />
-                {isActive && (
-                  <span
-                    className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-5 h-1 rounded-full"
-                    style={{ backgroundColor: m.color }}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </nav>
+                  <AppleEmoji emoji={m.icon} className="w-5 h-5 xl:w-[22px] xl:h-[22px]" />
+                  {isActive && (
+                    <span
+                      className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-4 h-0.5 rounded-full"
+                      style={{ backgroundColor: m.color }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
 
         {/* ACCIONES DERECHA: HUB / OUT + USUARIO */}
         <div className="relative flex flex-col items-center w-full lg:w-auto shrink-0 lg:pl-4 lg:border-l border-gray-800">
@@ -728,9 +730,9 @@ function App() {
       {/* CONTENIDO PRINCIPAL */}
       <main className="flex-1 w-full flex flex-col pt-6 md:pt-10 px-2 relative z-10">
         {view === 'menu' ? (
-          <div className="w-full flex flex-col gap-10 my-auto animate-fade-in">
-            {/* GRID DE MÓDULOS ASPECT-SQUARE IDÉNTICO A BRAIN TOK3M */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 lg:gap-5 justify-items-center items-center px-4 w-[96%] max-w-7xl mx-auto">
+          <div className="w-full flex flex-col gap-6 my-auto animate-fade-in">
+            {/* GRID DE MÓDULOS COMPACTO AJUSTADO AL ANCHO DEL DOCK DE EMOJIS */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 justify-items-center items-center w-full max-w-[700px] mx-auto px-2">
               {modulos.map((m) => {
                 const getVal = () => {
                   if (m.id === 'resumen') return `${Number(stats.total_llamadas || 0).toLocaleString()} gestiones`;
@@ -748,15 +750,15 @@ function App() {
                   <div
                     key={m.id}
                     onClick={() => setView(m.id)}
-                    className="relative bg-[#141d2f] backdrop-blur-md border border-white/10 rounded-3xl hover:border-blue-500/50 cursor-pointer group transition-all duration-500 flex flex-col justify-center items-center w-full aspect-square shadow-[0_15px_35px_rgba(0,0,0,0.4)] overflow-hidden p-5 hover:shadow-[0_20px_45px_rgba(24,224,250,0.15)] hover:-translate-y-1.5"
+                    className="relative bg-[#141d2f] backdrop-blur-md border border-white/10 rounded-2xl hover:border-blue-500/50 cursor-pointer group transition-all duration-300 flex flex-col justify-center items-center w-full aspect-square shadow-[0_12px_28px_rgba(0,0,0,0.4)] overflow-hidden p-3 hover:shadow-[0_16px_36px_rgba(24,224,250,0.16)] hover:-translate-y-1"
                   >
-                    {/* OVERLAY DESCRIPCIÓN IDÉNTICO A BRAIN TOK3M */}
-                    <div className="absolute inset-0 z-30 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center rounded-3xl p-5 sm:p-6 gap-2.5">
-                      <p className="text-xs sm:text-sm font-bold text-center leading-relaxed text-blue-200 font-montserrat">
+                    {/* OVERLAY DESCRIPCIÓN COMPACTO */}
+                    <div className="absolute inset-0 z-30 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-black/92 backdrop-blur-sm flex flex-col items-center justify-center rounded-2xl p-2.5 gap-1.5">
+                      <p className="text-[9.5px] leading-tight font-bold text-center text-blue-200 font-montserrat overflow-hidden">
                         {m.desc}
                       </p>
                       <span
-                        className="text-[10px] font-black px-2.5 py-0.5 rounded-full border uppercase tracking-widest"
+                        className="text-[9px] font-black px-2 py-0.5 rounded-full border uppercase tracking-wider shrink-0"
                         style={{
                           backgroundColor: `${m.color}18`,
                           borderColor: `${m.color}44`,
@@ -767,12 +769,12 @@ function App() {
                       </span>
                     </div>
 
-                    {/* CONTENEDOR DE EMOJI Y TEXTO IDÉNTICO A BRAIN TOK3M */}
-                    <div className="w-full flex-1 flex flex-col items-center justify-center relative min-h-0 px-1">
-                      <div className="leading-none group-hover:scale-110 transition-transform duration-500 drop-shadow-[0_0_20px_rgba(255,255,255,0.15)] flex items-center justify-center">
-                        <AppleEmoji emoji={m.icon} className="w-12 h-12 sm:w-[60px] sm:h-[60px] xl:w-[72px] xl:h-[72px]" />
+                    {/* CONTENEDOR DE EMOJI Y TEXTO COMPACTO */}
+                    <div className="w-full flex-1 flex flex-col items-center justify-center relative min-h-0 px-0.5">
+                      <div className="leading-none group-hover:scale-110 transition-transform duration-300 drop-shadow-[0_0_16px_rgba(255,255,255,0.15)] flex items-center justify-center">
+                        <AppleEmoji emoji={m.icon} className="w-9 h-9 sm:w-10 sm:h-10" />
                       </div>
-                      <span className="block w-full text-center whitespace-normal break-words leading-snug uppercase tracking-wider mt-4 sm:mt-5 font-bold font-montserrat text-white text-xs sm:text-sm lg:text-[13px] xl:text-sm">
+                      <span className="block w-full text-center whitespace-normal break-words leading-tight uppercase tracking-wide mt-2.5 font-bold font-montserrat text-white text-[10px] sm:text-[11px]">
                         {m.name}
                       </span>
                     </div>

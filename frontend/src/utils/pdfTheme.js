@@ -63,7 +63,7 @@ export async function createRotatedWatermark(src, alpha, deg) {
 }
 
 export async function loadLogoDataUrl() {
-  const img = (await loadImage('/LogoTok3m.png')) || (await loadImage('/Logo_agente.png'));
+  const img = (await loadImage('/Logo_QA.png')) || (await loadImage('/LogoTok3m.png')) || (await loadImage('/Logo_agente.png'));
   if (!img) return null;
   const canvas = document.createElement('canvas');
   canvas.width = img.width;

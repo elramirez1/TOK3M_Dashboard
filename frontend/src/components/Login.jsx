@@ -49,10 +49,10 @@ const Login = ({ onLogin }) => {
       <div className="relative z-10 w-full max-w-md bg-[#141d2f]/90 backdrop-blur-md p-8 sm:p-10 rounded-3xl border border-white/10 shadow-[0_25px_60px_rgba(0,0,0,0.55)]">
         <div className="flex flex-col items-center mb-8">
           <img
-            src="/Logo_agente.png"
-            alt="TOK3M"
+            src="/Logo_QA.png"
+            alt="TOK3M QA"
             className="h-24 w-auto object-contain mb-3 drop-shadow-[0_0_25px_rgba(34,211,238,0.2)]"
-            onError={(e) => { e.currentTarget.src = '/LogoTok3m.png'; }}
+            onError={(e) => { e.currentTarget.src = '/Logo_agente.png'; }}
           />
           <span className="text-[10px] font-bold px-3 py-1 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 uppercase tracking-widest mb-2">
             TOK3M SUITE · QA INTELLIGENCE
