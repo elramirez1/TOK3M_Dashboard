@@ -1,7 +1,7 @@
 module.exports = {
   apps: [
     {
-      name: 'tokem_qa_backend',
+      name: 'backend_tokem_qa',
       cwd: './server',
       script: 'index.js',
       env: {
@@ -10,7 +10,7 @@ module.exports = {
       }
     },
     {
-      name: 'tokem_qa_frontend',
+      name: 'frontend_tokem_qa',
       cwd: './frontend',
       script: 'node_modules/vite/bin/vite.js',
       args: '--host --port 5190',
@@ -22,3 +22,4 @@ module.exports = {
     }
   ]
 };
+
