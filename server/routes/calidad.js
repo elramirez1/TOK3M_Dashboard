@@ -586,8 +586,8 @@ router.get('/aporte-incumplimiento', async (req, res) => {
             const cond = excludedEmps.length > 0
                 ? `codigo_contacto IN (${allowed}) AND COALESCE(empresa, '') NOT IN (${excludedEmps.join(',')})`
                 : `codigo_contacto IN (${allowed})`;
-            appExprs.push(`SUM(CASE WHEN ${cond} THEN total_gestiones ELSE 0 END) as app_${col}`);
-            failExprs.push(`SUM(CASE WHEN ${cond} THEN total_gestiones * (1.0 - COALESCE(${col}, 0) / 100.0) ELSE 0 END) as fail_${col}`);
+            appExprs.push(`SUM(CASE WHEN ${cond} THEN total_gestiones ELSE 0 END) as "app_${col}"`);
+            failExprs.push(`SUM(CASE WHEN ${cond} THEN total_gestiones * (1.0 - COALESCE("${col}", 0) / 100.0) ELSE 0 END) as "fail_${col}"`);
         }
 
         if (appExprs.length === 0) {

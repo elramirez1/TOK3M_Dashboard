@@ -51,50 +51,35 @@ const EMO_COLS = [
     'COLABORACION', 'SATURACION', 'EVASION', 'EMPATIA_EJEC',
 ];
 
+const esc = (v) => String(v || '').replace(/'/g, "''");
+
 const queryAll = (db, sql, params = []) =>
     new Promise((resolve, reject) => db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows || []))));
 
 const queryGet = (db, sql, params = []) =>
     new Promise((resolve, reject) => db.get(sql, params, (err, row) => (err ? reject(err) : resolve(row || {}))));
 
-function buildRmWhere(query) {
+function buildRmPoolWhere(query) {
     const { inicio, fin, empresas, ejecutivos, contactos } = query;
     const parts = [];
-    const params = [];
 
     if (inicio && fin) {
         const i = parseInt(String(inicio).replace(/-/g, ''), 10);
         const f = parseInt(String(fin).replace(/-/g, ''), 10);
         if (!Number.isNaN(i) && !Number.isNaN(f)) {
-            parts.push('ymd BETWEEN ? AND ?');
-            params.push(i, f);
+            parts.push(`ymd BETWEEN ${i} AND ${f}`);
         }
     }
     if (empresas && empresas !== 'null' && empresas !== '') {
-        const arr = String(empresas).split(',').map((s) => s.trim()).filter(Boolean);
-        if (arr.length) {
-            parts.push(`empresa IN (${arr.map(() => '?').join(',')})`);
-            params.push(...arr);
-        }
+        parts.push(`empresa = ANY(string_to_array('${esc(empresas)}', ','))`);
     }
     if (ejecutivos && ejecutivos !== 'null' && ejecutivos !== '') {
-        const arr = String(ejecutivos).split(',').map((s) => s.trim()).filter(Boolean);
-        if (arr.length) {
-            parts.push(`nombre_ejecutivo IN (${arr.map(() => '?').join(',')})`);
-            params.push(...arr);
-        }
+        parts.push(`nombre_ejecutivo = ANY(string_to_array('${esc(ejecutivos)}', ','))`);
     }
     if (contactos && contactos !== 'null' && contactos !== '') {
-        const arr = String(contactos).split(',').map((s) => s.trim()).filter(Boolean);
-        if (arr.length) {
-            parts.push(`codigo_contacto IN (${arr.map(() => '?').join(',')})`);
-            params.push(...arr);
-        }
+        parts.push(`codigo_contacto = ANY(string_to_array('${esc(contactos)}', ','))`);
     }
-    return {
-        whereSql: parts.length ? `WHERE ${parts.join(' AND ')}` : '',
-        params,
-    };
+    return parts.length ? `WHERE ${parts.join(' AND ')}` : '';
 }
 
 function buildTpWhere(query) {
@@ -224,27 +209,23 @@ function readBotSummary(inicio, fin) {
 }
 
 router.get('/', async (req, res) => {
-    if (!fs.existsSync(DB_PATH)) {
-        return res.status(503).json({ error: 'SQLite local no disponible' });
-    }
-    const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY);
+    const pool = req.app.get('pool');
+    const hasLocalSqlite = fs.existsSync(DB_PATH);
+    const db = hasLocalSqlite ? new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY) : null;
+
     try {
-        const rmWhere = buildRmWhere(req.query);
-        const tpWhere = buildTpWhere(req.query);
+        const rmWhereSql = buildRmPoolWhere(req.query);
         const { inicio, fin } = req.query;
 
         const calExprs = CAL_COLS.map((c) => {
             const allowed = CONTACT_RULES[c].map((x) => `'${x}'`).join(',');
-            return `COALESCE(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN COALESCE(${c}, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`;
+            return `COALESCE(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`;
         });
-
-        const motExprs = MOT_COLS.map((c) => {
-            const col = c.includes(' ') ? `[${c}]` : c;
-            return `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(${col}, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`;
-        });
-
+        const motExprs = MOT_COLS.map((c) =>
+            `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`
+        );
         const emoExprs = EMO_COLS.map((c) =>
-            `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(${c}, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`
+            `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`
         );
 
         const rmSelect = `
@@ -254,143 +235,164 @@ router.get('/', async (req, res) => {
             COALESCE(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0) as cp_cnt,
             COUNT(DISTINCT nombre_ejecutivo) as ejecutivos_activos,
             COUNT(DISTINCT empresa) as carteras_activas,
-            COALESCE(SUM(COALESCE(FINAL, 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0), 0) as final_pct,
-            COALESCE(SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE(COPA, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0), 0) as copa_pct,
+            COALESCE(SUM(COALESCE("FINAL", 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0), 0) as final_pct,
+            COALESCE(SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE("COPA", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0), 0) as copa_pct,
             COALESCE(SUM(COALESCE(tiene_riesgo, 0)) * 100.0 / NULLIF(SUM(total_gestiones), 0), 0) as riesgo_pct,
             COALESCE(SUM(COALESCE(tiene_riesgo, 0)), 0) as casos_riesgo,
+            ROUND(COALESCE(SUM(COALESCE("INCUMPLIMIENTO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_incumplimiento,
+            ROUND(COALESCE(SUM(COALESCE("RECLAMO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_reclamo,
+            ROUND(COALESCE(SUM(COALESCE("INSULTO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_insulto,
+            ROUND(COALESCE(SUM(COALESCE("EQUIVOCADO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_equivocado,
+            ROUND(COALESCE(SUM(COALESCE("YA PAGO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_yapago,
+            COALESCE(SUM(CASE WHEN COALESCE("PROMEDIO_SEGUNDOS", 0) > 0 THEN COALESCE("PROMEDIO_SEGUNDOS", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN COALESCE("PROMEDIO_SEGUNDOS", 0) > 0 THEN total_gestiones ELSE 0 END), 0), 0) as prom_seg,
             COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(tiene_motivo, 0) ELSE 0 END) * 100.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as motivos_pct,
-            COALESCE(SUM(CASE WHEN PPM_PROMEDIO > 0 THEN PPM_PROMEDIO * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN PPM_PROMEDIO > 0 THEN total_gestiones ELSE 0 END), 0), 0) as ppm_prom,
-            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(CASOS_TENSION, 0) ELSE 0 END), 0) as casos_tension,
-            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(CASOS_CONTENIDOS, 0) ELSE 0 END), 0) as casos_contenidos,
-            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(POSTURA_TENSA, 0) ELSE 0 END), 0) as postura_tensa,
-            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(POSTURA_COLAB, 0) ELSE 0 END), 0) as postura_colab,
-            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(POSTURA_EVASIVA, 0) ELSE 0 END), 0) as postura_evasiva,
-            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(POSTURA_NEUTRA, 0) ELSE 0 END), 0) as postura_neutra,
+            COALESCE(SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN "PPM_PROMEDIO" * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN total_gestiones ELSE 0 END), 0), 0) as ppm_prom,
+            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("CASOS_TENSION", 0) ELSE 0 END), 0) as casos_tension,
+            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("CASOS_CONTENIDOS", 0) ELSE 0 END), 0) as casos_contenidos,
+            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("POSTURA_TENSA", 0) ELSE 0 END), 0) as postura_tensa,
+            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("POSTURA_COLAB", 0) ELSE 0 END), 0) as postura_colab,
+            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("POSTURA_EVASIVA", 0) ELSE 0 END), 0) as postura_evasiva,
+            COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("POSTURA_NEUTRA", 0) ELSE 0 END), 0) as postura_neutra,
             ${calExprs.join(',\n')},
             ${motExprs.join(',\n')},
             ${emoExprs.join(',\n')}
         `;
 
-        const iaParts = [];
-        const iaParams = [];
-        if (inicio && fin) {
-            const i = parseInt(String(inicio).replace(/-/g, ''), 10);
-            const f = parseInt(String(fin).replace(/-/g, ''), 10);
-            if (!Number.isNaN(i) && !Number.isNaN(f)) {
-                iaParts.push('fecha_gestion BETWEEN ? AND ?');
-                iaParams.push(i, f);
-            }
-        }
-        if (req.query.empresas && req.query.empresas !== 'null' && req.query.empresas !== '') {
-            const arr = String(req.query.empresas).split(',').map((s) => s.trim()).filter(Boolean);
-            if (arr.length) {
-                iaParts.push(`empresa IN (${arr.map(() => '?').join(',')})`);
-                iaParams.push(...arr);
-            }
-        }
-        if (req.query.ejecutivos && req.query.ejecutivos !== 'null' && req.query.ejecutivos !== '') {
-            const arr = String(req.query.ejecutivos).split(',').map((s) => s.trim()).filter(Boolean);
-            if (arr.length) {
-                iaParts.push(`nombre_ejecutivo IN (${arr.map(() => '?').join(',')})`);
-                iaParams.push(...arr);
-            }
-        }
-        const iaWhere = iaParts.length ? `WHERE ${iaParts.join(' AND ')}` : '';
-
-        const [
-            rmAgg,
-            tpCounts,
-            topIncumpFocus,
-            topReclamoFocus,
-            topInsultoFocus,
-            carterasAll,
-            ejecutivosAll,
-            iaStats,
-            botStats,
-        ] = await Promise.all([
-            queryGet(db, `SELECT ${rmSelect} FROM resumen_maestro ${rmWhere.whereSql}`, rmWhere.params),
-            queryGet(
-                db,
-                `SELECT COUNT(*) as total_tp,
-                        SUM(CASE WHEN COALESCE(INCUMPLIMIENTO, 0) > 0 THEN 1 ELSE 0 END) as cnt_incumplimiento,
-                        SUM(CASE WHEN COALESCE(RECLAMO, 0) > 0 THEN 1 ELSE 0 END) as cnt_reclamo,
-                        SUM(CASE WHEN COALESCE(INSULTO, 0) > 0 THEN 1 ELSE 0 END) as cnt_insulto,
-                        SUM(CASE WHEN COALESCE(EQUIVOCADO, 0) > 0 THEN 1 ELSE 0 END) as cnt_equivocado,
-                        SUM(CASE WHEN COALESCE(YA_PAGO, 0) > 0 THEN 1 ELSE 0 END) as cnt_yapago,
-                        ROUND(AVG(COALESCE(DUR, 0)), 1) as dur_prom,
-                        SUM(CASE WHEN COALESCE(DUR, 0) >= 30 THEN 1 ELSE 0 END) as sustantivas_cnt,
-                        ROUND(AVG(COALESCE(EVALUACION_HASTA_CORTE, EVALUACION)) * 100.0, 1) as nota_justa_pct,
-                        SUM(CASE WHEN COALESCE(ES_CORTE_ABRUPTO, 0) = 1 THEN 1 ELSE 0 END) as cortes_abruptos,
-                        SUM(CASE WHEN PPM > 0 AND (PPM < 110 OR PPM > 190) THEN 1 ELSE 0 END) as ppm_fuera_banda,
-                        SUM(CASE WHEN PPM > 0 THEN 1 ELSE 0 END) as ppm_con_dato
-                 FROM TRANSCRIPCION_PROCESADA ${tpWhere.whereSql}`,
-                tpWhere.params
-            ),
-            queryGet(
-                db,
-                `SELECT EMPRESA as empresa, [NOMBRE EJECUTIVO] as ejecutivo, COUNT(*) as c
-                 FROM TRANSCRIPCION_PROCESADA ${tpWhere.whereSql ? `${tpWhere.whereSql} AND` : 'WHERE'} COALESCE(INCUMPLIMIENTO, 0) > 0
-                 GROUP BY EMPRESA, [NOMBRE EJECUTIVO] ORDER BY c DESC LIMIT 1`,
-                tpWhere.params
-            ),
-            queryGet(
-                db,
-                `SELECT EMPRESA as empresa, [NOMBRE EJECUTIVO] as ejecutivo, COUNT(*) as c
-                 FROM TRANSCRIPCION_PROCESADA ${tpWhere.whereSql ? `${tpWhere.whereSql} AND` : 'WHERE'} COALESCE(RECLAMO, 0) > 0
-                 GROUP BY EMPRESA, [NOMBRE EJECUTIVO] ORDER BY c DESC LIMIT 1`,
-                tpWhere.params
-            ),
-            queryGet(
-                db,
-                `SELECT EMPRESA as empresa, [NOMBRE EJECUTIVO] as ejecutivo, COUNT(*) as c
-                 FROM TRANSCRIPCION_PROCESADA ${tpWhere.whereSql ? `${tpWhere.whereSql} AND` : 'WHERE'} COALESCE(INSULTO, 0) > 0
-                 GROUP BY EMPRESA, [NOMBRE EJECUTIVO] ORDER BY c DESC LIMIT 1`,
-                tpWhere.params
-            ),
-            queryAll(
-                db,
-                `SELECT empresa,
-                        SUM(total_gestiones) as gestiones,
-                        ROUND(SUM(COALESCE(FINAL, 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0), 1) as calidad,
-                        ROUND(SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE(COPA, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0), 1) as copa,
-                        ROUND(SUM(COALESCE(tiene_riesgo, 0)) * 100.0 / NULLIF(SUM(total_gestiones), 0), 2) as riesgo,
-                        SUM(COALESCE(tiene_riesgo, 0)) as casos_riesgo
-                 FROM resumen_maestro ${rmWhere.whereSql}
-                 GROUP BY empresa
-                 HAVING empresa IS NOT NULL AND TRIM(empresa) != ''
-                 ORDER BY riesgo DESC, calidad ASC`,
-                rmWhere.params
-            ),
-            queryAll(
-                db,
-                `SELECT nombre_ejecutivo as ejecutivo,
-                        SUM(total_gestiones) as gestiones,
-                        ROUND(SUM(COALESCE(FINAL, 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0), 1) as calidad,
-                        ROUND(SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE(COPA, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0), 1) as copa,
-                        ROUND(SUM(COALESCE(tiene_riesgo, 0)) * 100.0 / NULLIF(SUM(total_gestiones), 0), 2) as riesgo,
-                        SUM(COALESCE(tiene_riesgo, 0)) as casos_riesgo
-                 FROM resumen_maestro ${rmWhere.whereSql}
-                 GROUP BY nombre_ejecutivo
-                 HAVING nombre_ejecutivo IS NOT NULL AND TRIM(nombre_ejecutivo) != ''
-                 ORDER BY calidad ASC, gestiones DESC`,
-                rmWhere.params
-            ),
-            queryGet(
-                db,
-                `SELECT COUNT(*) as auditadas,
-                        ROUND(AVG(CASE WHEN COALESCE(nota_calidad_ia, 0) > 0 THEN nota_calidad_ia END), 1) as nota_ia_prom,
-                        SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND LOWER(TRIM(tipo_riesgo)) NOT IN ('', 'ninguno', 'no aplica', 'sin riesgo', 'n/a') AND tipo_riesgo NOT LIKE '%|%') THEN 1 ELSE 0 END) as alertas_ia,
-                        SUM(CASE WHEN modelo_ia = 'qwen2.5:7b' THEN 1 ELSE 0 END) as count_7b
-                 FROM TRANSCRIPCION_IA ${iaWhere}
-                   ${iaWhere ? 'AND' : 'WHERE'} COALESCE(items_fallados, '') != 'Audio breve / Sin contacto efectivo'`,
-                iaParams
-            ).catch(() => ({ auditadas: 0, nota_ia_prom: 0, alertas_ia: 0, count_7b: 0 })),
+        const [rmAggRes, carterasRes, ejecutivosRes, botStats] = await Promise.all([
+            pool.query(`SELECT ${rmSelect} FROM resumen_maestro ${rmWhereSql}`),
+            pool.query(`
+                SELECT empresa,
+                       SUM(total_gestiones) as gestiones,
+                       ROUND((SUM(COALESCE("FINAL", 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0))::numeric, 1) as calidad,
+                       ROUND((SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE("COPA", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0))::numeric, 1) as copa,
+                       ROUND((SUM(COALESCE(tiene_riesgo, 0)) * 100.0 / NULLIF(SUM(total_gestiones), 0))::numeric, 2) as riesgo,
+                       SUM(COALESCE(tiene_riesgo, 0)) as casos_riesgo
+                FROM resumen_maestro ${rmWhereSql}
+                GROUP BY empresa
+                HAVING empresa IS NOT NULL AND TRIM(empresa) != ''
+                ORDER BY riesgo DESC NULLS LAST, calidad ASC NULLS LAST
+            `),
+            pool.query(`
+                SELECT nombre_ejecutivo as ejecutivo,
+                       SUM(total_gestiones) as gestiones,
+                       ROUND((SUM(COALESCE("FINAL", 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0))::numeric, 1) as calidad,
+                       ROUND((SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE("COPA", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0))::numeric, 1) as copa,
+                       ROUND((SUM(COALESCE(tiene_riesgo, 0)) * 100.0 / NULLIF(SUM(total_gestiones), 0))::numeric, 2) as riesgo,
+                       SUM(COALESCE(tiene_riesgo, 0)) as casos_riesgo
+                FROM resumen_maestro ${rmWhereSql}
+                GROUP BY nombre_ejecutivo
+                HAVING nombre_ejecutivo IS NOT NULL AND TRIM(nombre_ejecutivo) != ''
+                ORDER BY calidad ASC NULLS LAST, gestiones DESC
+            `),
             readBotSummary(inicio, fin),
         ]);
 
+        let tpCounts = {};
+        let topIncumpFocus = {};
+        let topReclamoFocus = {};
+        let topInsultoFocus = {};
+        let iaStats = { auditadas: 0, nota_ia_prom: 0, alertas_ia: 0, count_7b: 0 };
+
+        if (db) {
+            const tpWhere = buildTpWhere(req.query);
+            const iaParts = [];
+            const iaParams = [];
+            if (inicio && fin) {
+                const i = parseInt(String(inicio).replace(/-/g, ''), 10);
+                const f = parseInt(String(fin).replace(/-/g, ''), 10);
+                if (!Number.isNaN(i) && !Number.isNaN(f)) {
+                    iaParts.push('fecha_gestion BETWEEN ? AND ?');
+                    iaParams.push(i, f);
+                }
+            }
+            if (req.query.empresas && req.query.empresas !== 'null' && req.query.empresas !== '') {
+                const arr = String(req.query.empresas).split(',').map((s) => s.trim()).filter(Boolean);
+                if (arr.length) {
+                    iaParts.push(`empresa IN (${arr.map(() => '?').join(',')})`);
+                    iaParams.push(...arr);
+                }
+            }
+            if (req.query.ejecutivos && req.query.ejecutivos !== 'null' && req.query.ejecutivos !== '') {
+                const arr = String(req.query.ejecutivos).split(',').map((s) => s.trim()).filter(Boolean);
+                if (arr.length) {
+                    iaParts.push(`nombre_ejecutivo IN (${arr.map(() => '?').join(',')})`);
+                    iaParams.push(...arr);
+                }
+            }
+            const iaWhere = iaParts.length ? `WHERE ${iaParts.join(' AND ')}` : '';
+
+            [tpCounts, topIncumpFocus, topReclamoFocus, topInsultoFocus, iaStats] = await Promise.all([
+                queryGet(
+                    db,
+                    `SELECT COUNT(*) as total_tp,
+                            SUM(CASE WHEN COALESCE(INCUMPLIMIENTO, 0) > 0 THEN 1 ELSE 0 END) as cnt_incumplimiento,
+                            SUM(CASE WHEN COALESCE(RECLAMO, 0) > 0 THEN 1 ELSE 0 END) as cnt_reclamo,
+                            SUM(CASE WHEN COALESCE(INSULTO, 0) > 0 THEN 1 ELSE 0 END) as cnt_insulto,
+                            SUM(CASE WHEN COALESCE(EQUIVOCADO, 0) > 0 THEN 1 ELSE 0 END) as cnt_equivocado,
+                            SUM(CASE WHEN COALESCE(YA_PAGO, 0) > 0 THEN 1 ELSE 0 END) as cnt_yapago,
+                            ROUND(AVG(COALESCE(DUR, 0)), 1) as dur_prom,
+                            SUM(CASE WHEN COALESCE(DUR, 0) >= 30 THEN 1 ELSE 0 END) as sustantivas_cnt,
+                            ROUND(AVG(COALESCE(EVALUACION_HASTA_CORTE, EVALUACION)) * 100.0, 1) as nota_justa_pct,
+                            SUM(CASE WHEN COALESCE(ES_CORTE_ABRUPTO, 0) = 1 THEN 1 ELSE 0 END) as cortes_abruptos,
+                            SUM(CASE WHEN PPM > 0 AND (PPM < 110 OR PPM > 190) THEN 1 ELSE 0 END) as ppm_fuera_banda,
+                            SUM(CASE WHEN PPM > 0 THEN 1 ELSE 0 END) as ppm_con_dato
+                     FROM TRANSCRIPCION_PROCESADA ${tpWhere.whereSql}`,
+                    tpWhere.params
+                ),
+                queryGet(
+                    db,
+                    `SELECT EMPRESA as empresa, [NOMBRE EJECUTIVO] as ejecutivo, COUNT(*) as c
+                     FROM TRANSCRIPCION_PROCESADA ${tpWhere.whereSql ? `${tpWhere.whereSql} AND` : 'WHERE'} COALESCE(INCUMPLIMIENTO, 0) > 0
+                     GROUP BY EMPRESA, [NOMBRE EJECUTIVO] ORDER BY c DESC LIMIT 1`,
+                    tpWhere.params
+                ),
+                queryGet(
+                    db,
+                    `SELECT EMPRESA as empresa, [NOMBRE EJECUTIVO] as ejecutivo, COUNT(*) as c
+                     FROM TRANSCRIPCION_PROCESADA ${tpWhere.whereSql ? `${tpWhere.whereSql} AND` : 'WHERE'} COALESCE(RECLAMO, 0) > 0
+                     GROUP BY EMPRESA, [NOMBRE EJECUTIVO] ORDER BY c DESC LIMIT 1`,
+                    tpWhere.params
+                ),
+                queryGet(
+                    db,
+                    `SELECT EMPRESA as empresa, [NOMBRE EJECUTIVO] as ejecutivo, COUNT(*) as c
+                     FROM TRANSCRIPCION_PROCESADA ${tpWhere.whereSql ? `${tpWhere.whereSql} AND` : 'WHERE'} COALESCE(INSULTO, 0) > 0
+                     GROUP BY EMPRESA, [NOMBRE EJECUTIVO] ORDER BY c DESC LIMIT 1`,
+                    tpWhere.params
+                ),
+                queryGet(
+                    db,
+                    `SELECT COUNT(*) as auditadas,
+                            ROUND(AVG(CASE WHEN COALESCE(nota_calidad_ia, 0) > 0 THEN nota_calidad_ia END), 1) as nota_ia_prom,
+                            SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND LOWER(TRIM(tipo_riesgo)) NOT IN ('', 'ninguno', 'no aplica', 'sin riesgo', 'n/a') AND tipo_riesgo NOT LIKE '%|%') THEN 1 ELSE 0 END) as alertas_ia,
+                            SUM(CASE WHEN modelo_ia = 'qwen2.5:7b' THEN 1 ELSE 0 END) as count_7b
+                     FROM TRANSCRIPCION_IA ${iaWhere}
+                       ${iaWhere ? 'AND' : 'WHERE'} COALESCE(items_fallados, '') != 'Audio breve / Sin contacto efectivo'`,
+                    iaParams
+                ).catch(() => ({ auditadas: 0, nota_ia_prom: 0, alertas_ia: 0, count_7b: 0 })),
+            ]);
+        }
+
+        const rmAgg = rmAggRes.rows?.[0] || {};
+        const carterasAll = (carterasRes.rows || []).map((c) => ({
+            empresa: c.empresa,
+            gestiones: Number(c.gestiones || 0),
+            calidad: Number(c.calidad || 0),
+            copa: Number(c.copa || 0),
+            riesgo: Number(c.riesgo || 0),
+            casos_riesgo: Number(c.casos_riesgo || 0),
+        }));
+        const ejecutivosAll = (ejecutivosRes.rows || []).map((e) => ({
+            ejecutivo: e.ejecutivo,
+            gestiones: Number(e.gestiones || 0),
+            calidad: Number(e.calidad || 0),
+            copa: Number(e.copa || 0),
+            riesgo: Number(e.riesgo || 0),
+            casos_riesgo: Number(e.casos_riesgo || 0),
+        }));
+
         const opStats = readOperacionSummary(inicio, fin);
 
-        // Protocolos y Fases
         const protocolos = CAL_COLS.map((k) => ({
             key: k,
             promedio: Number(Number(rmAgg[k] || 0).toFixed(1)),
@@ -406,103 +408,106 @@ router.get('/', async (req, res) => {
         const worstProtocolo = protocolos[0] || null;
         const criticalProtocolsCount = protocolos.filter((p) => p.promedio < 65).length;
 
-        // Motivos top
         const motivosSorted = MOT_COLS.map((k) => ({
             key: k,
             promedio: Number(Number(rmAgg[k] || 0).toFixed(1)),
         })).sort((a, b) => b.promedio - a.promedio);
 
-        // Emocional
-        const contencionPct = rmAgg.casos_tension > 0
-            ? Number(((rmAgg.casos_contenidos * 100.0) / rmAgg.casos_tension).toFixed(1))
-            : null;
+        const cTension = Number(rmAgg.casos_tension || 0);
+        const cContenidos = Number(rmAgg.casos_contenidos || 0);
+        const contencionPct = cTension > 0 ? Number(((cContenidos * 100.0) / cTension).toFixed(1)) : null;
         const postTotal = Number(rmAgg.postura_tensa || 0) + Number(rmAgg.postura_colab || 0) + Number(rmAgg.postura_evasiva || 0) + Number(rmAgg.postura_neutra || 0);
-        const posturaTensaPct = postTotal > 0 ? Number(((rmAgg.postura_tensa * 100.0) / postTotal).toFixed(1)) : 0;
+        const posturaTensaPct = postTotal > 0 ? Number(((Number(rmAgg.postura_tensa || 0) * 100.0) / postTotal).toFixed(1)) : 0;
         const balanceNeto = Number((
             Number(rmAgg.ALIVIO || 0) + Number(rmAgg.COLABORACION || 0) -
             (Number(rmAgg.PREOCUPACION || 0) + Number(rmAgg.SATURACION || 0) + Number(rmAgg.ENOJO || 0) + Number(rmAgg.TRISTEZA || 0) + Number(rmAgg.MIEDO || 0))
         ).toFixed(1));
 
-        // PPM & Cortes
         const totalTp = Number(tpCounts.total_tp || 0);
-        const corteAbruptoPct = totalTp > 0 ? Number(((Number(tpCounts.cortes_abruptos || 0) * 100.0) / totalTp).toFixed(1)) : 0;
-        const sustantivasPct = totalTp > 0 ? Number(((Number(tpCounts.sustantivas_cnt || 0) * 100.0) / totalTp).toFixed(1)) : 0;
+        const corteAbruptoPct = totalTp > 0 ? Number(((Number(tpCounts.cortes_abruptos || 0) * 100.0) / totalTp).toFixed(1)) : null;
+        const sustantivasPct = totalTp > 0 ? Number(((Number(tpCounts.sustantivas_cnt || 0) * 100.0) / totalTp).toFixed(1)) : null;
         const fueraBandaPct = Number(tpCounts.ppm_con_dato || 0) > 0
             ? Number(((Number(tpCounts.ppm_fuera_banda || 0) * 100.0) / Number(tpCounts.ppm_con_dato)).toFixed(1))
-            : 0;
+            : null;
+
+        const cntIncumplimiento = db ? Number(tpCounts.cnt_incumplimiento || 0) : Number(rmAgg.est_incumplimiento || 0);
+        const cntReclamo = db ? Number(tpCounts.cnt_reclamo || 0) : Number(rmAgg.est_reclamo || 0);
+        const cntInsulto = db ? Number(tpCounts.cnt_insulto || 0) : Number(rmAgg.est_insulto || 0);
+        const cntEquivocado = db ? Number(tpCounts.cnt_equivocado || 0) : Number(rmAgg.est_equivocado || 0);
+        const cntYapago = db ? Number(tpCounts.cnt_yapago || 0) : Number(rmAgg.est_yapago || 0);
+        const durPromSeg = db ? Number(tpCounts.dur_prom || 0) : Number(Number(rmAgg.prom_seg || 0).toFixed(1));
 
         const critExecs = ejecutivosAll.filter((e) => Number(e.calidad || 0) < 65);
         const riskExecs = ejecutivosAll.filter((e) => Number(e.riesgo || 0) >= 5.0);
 
-        // Construir bandeja automática de incidencias priorizadas
         const incidencias = [];
 
-        if (Number(tpCounts.cnt_incumplimiento || 0) > 0) {
+        if (cntIncumplimiento > 0) {
             incidencias.push({
                 id: 'ley_cobranza',
                 severidad: 'CRITICA',
                 dominio: 'Riesgo & Ley 19.628',
-                titulo: `${Number(tpCounts.cnt_incumplimiento).toLocaleString('es-CL')} vulneraciones Ley de Cobranza (CI con deuda)`,
+                titulo: `${cntIncumplimiento.toLocaleString('es-CL')} vulneraciones Ley de Cobranza (CI con deuda)`,
                 detalle: topIncumpFocus?.empresa
                     ? `Mayor foco en ${topIncumpFocus.empresa} · Ejecutivo: ${topIncumpFocus.ejecutivo}`
                     : 'Revelación de deuda o monto en contactos indirectos (terceros).',
-                metrica: `${tpCounts.cnt_incumplimiento} casos`,
+                metrica: `${cntIncumplimiento} casos`,
                 targetView: 'riesgo',
                 focusEmpresa: topIncumpFocus?.empresa || null,
                 focusEjecutivo: topIncumpFocus?.ejecutivo || null,
-                evidencia: {
+                evidencia: db ? {
                     endpoint: '/riesgo/evidencia',
                     tipo: 'INCUMPLIMIENTO',
                     title: 'Evidencia: Vulneración Ley de Cobranza',
                     subtitle: 'Contactos indirectos (CI) con revelación explícita de deuda o monto',
                     accentColor: '#ef4444',
-                },
+                } : null,
             });
         }
 
-        if (Number(tpCounts.cnt_reclamo || 0) > 0) {
+        if (cntReclamo > 0) {
             incidencias.push({
                 id: 'sernac_reclamo',
                 severidad: 'CRITICA',
                 dominio: 'Riesgo Regulatorio',
-                titulo: `${Number(tpCounts.cnt_reclamo).toLocaleString('es-CL')} amenazas SERNAC / Reclamos / Cese`,
+                titulo: `${cntReclamo.toLocaleString('es-CL')} amenazas SERNAC / Reclamos / Cese`,
                 detalle: topReclamoFocus?.empresa
                     ? `Mayor foco en ${topReclamoFocus.empresa} · Ejecutivo: ${topReclamoFocus.ejecutivo}`
                     : 'Menciones explícitas de SERNAC, CMF, demandas o acoso telefónico.',
-                metrica: `${tpCounts.cnt_reclamo} casos`,
+                metrica: `${cntReclamo} casos`,
                 targetView: 'riesgo',
                 focusEmpresa: topReclamoFocus?.empresa || null,
                 focusEjecutivo: topReclamoFocus?.ejecutivo || null,
-                evidencia: {
+                evidencia: db ? {
                     endpoint: '/riesgo/evidencia',
                     tipo: 'RECLAMO',
                     title: 'Evidencia: Amenaza SERNAC / Reclamo',
                     subtitle: 'Llamadas con amenaza regulatoria o exigencia de cese de llamados',
                     accentColor: '#ef4444',
-                },
+                } : null,
             });
         }
 
-        if (Number(tpCounts.cnt_insulto || 0) > 0) {
+        if (cntInsulto > 0) {
             incidencias.push({
                 id: 'hostilidad',
                 severidad: 'ALTA',
                 dominio: 'Hostilidad Verbal',
-                titulo: `${Number(tpCounts.cnt_insulto).toLocaleString('es-CL')} casos con groserías u hostilidad`,
+                titulo: `${cntInsulto.toLocaleString('es-CL')} casos con groserías u hostilidad`,
                 detalle: topInsultoFocus?.empresa
                     ? `Mayor foco en ${topInsultoFocus.empresa} · Ejecutivo: ${topInsultoFocus.ejecutivo}`
                     : 'Interacciones con agresividad verbal detectada.',
-                metrica: `${tpCounts.cnt_insulto} casos`,
+                metrica: `${cntInsulto} casos`,
                 targetView: 'riesgo',
                 focusEmpresa: topInsultoFocus?.empresa || null,
                 focusEjecutivo: topInsultoFocus?.ejecutivo || null,
-                evidencia: {
+                evidencia: db ? {
                     endpoint: '/riesgo/evidencia',
                     tipo: 'INSULTO',
                     title: 'Evidencia: Hostilidad y Groserías',
                     subtitle: 'Llamadas con lenguaje ofensivo o agresivo detectado',
                     accentColor: '#f43f5e',
-                },
+                } : null,
             });
         }
 
@@ -519,14 +524,14 @@ router.get('/', async (req, res) => {
                 metrica: `${critExecs.length} críticos`,
                 targetView: 'ejecutivo360',
                 focusEjecutivo: worstExec?.ejecutivo || null,
-                evidencia: {
+                evidencia: db ? {
                     endpoint: '/calidad/evidencia',
                     tipo: 'FINAL',
                     title: `Incumplimientos — ${worstExec?.ejecutivo || 'Equipo'}`,
                     subtitle: 'Casos reales con incumplimiento de pauta QA del ejecutivo prioritario',
                     accentColor: '#f43f5e',
                     ejesOverride: worstExec?.ejecutivo ? [worstExec.ejecutivo] : null,
-                },
+                } : null,
             });
         }
 
@@ -539,13 +544,13 @@ router.get('/', async (req, res) => {
                 detalle: `${criticalProtocolsCount} de 16 protocolos se encuentran bajo el umbral crítico (65%).`,
                 metrica: `${worstProtocolo.promedio}% cump.`,
                 targetView: 'calidad',
-                evidencia: {
+                evidencia: db ? {
                     endpoint: '/calidad/evidencia',
                     tipo: worstProtocolo.key,
                     title: `Casos que No Cumplen: ${worstProtocolo.key}`,
                     subtitle: 'Llamadas aplicables donde se omitió este protocolo obligatorio',
                     accentColor: '#a855f7',
-                },
+                } : null,
             });
         }
 
@@ -554,21 +559,21 @@ router.get('/', async (req, res) => {
                 id: 'clima_contencion',
                 severidad: 'ATENCION',
                 dominio: 'Clima Emocional',
-                titulo: `Contención empática en ${contencionPct ?? 0}% ante ${Number(rmAgg.casos_tension || 0).toLocaleString('es-CL')} casos tensos`,
+                titulo: `Contención empática en ${contencionPct ?? 0}% ante ${cTension.toLocaleString('es-CL')} casos tensos`,
                 detalle: `Postura tensa del deudor en ${posturaTensaPct}% (CD+CP) · Balance neto emocional: ${balanceNeto}.`,
                 metrica: `${contencionPct ?? 0}% cont.`,
                 targetView: 'emocional',
             });
         }
 
-        if (corteAbruptoPct >= 30 || fueraBandaPct >= 25) {
+        if ((corteAbruptoPct !== null && corteAbruptoPct >= 30) || (fueraBandaPct !== null && fueraBandaPct >= 25)) {
             incidencias.push({
                 id: 'cortes_ritmo',
                 severidad: 'ATENCION',
                 dominio: 'Ritmo PPM & Cortes',
-                titulo: `${corteAbruptoPct}% de llamadas con corte abrupto y ${fueraBandaPct}% fuera de banda PPM`,
-                detalle: `Ritmo promedio ${Math.round(Number(rmAgg.ppm_prom || 0))} PPM · Duración promedio ${tpCounts.dur_prom ?? 0}s.`,
-                metrica: `${corteAbruptoPct}% corte`,
+                titulo: `${corteAbruptoPct ?? 0}% de llamadas con corte abrupto y ${fueraBandaPct ?? 0}% fuera de banda PPM`,
+                detalle: `Ritmo promedio ${Math.round(Number(rmAgg.ppm_prom || 0))} PPM · Duración promedio ${durPromSeg}s.`,
+                metrica: `${corteAbruptoPct ?? 0}% corte`,
                 targetView: 'ppm',
             });
         }
@@ -605,14 +610,14 @@ router.get('/', async (req, res) => {
                 cp: Number(rmAgg.cp_cnt || 0),
                 ejecutivos_activos: Number(rmAgg.ejecutivos_activos || 0),
                 carteras_activas: Number(rmAgg.carteras_activas || 0),
-                sustantivas_pct: sustantivasPct,
-                dur_prom_seg: Number(tpCounts.dur_prom || 0),
+                sustantivas_pct: sustantivasPct ?? '—',
+                dur_prom_seg: durPromSeg,
             },
             dominios: {
                 calidad: {
                     final_pct: Number(Number(rmAgg.final_pct || 0).toFixed(1)),
                     copa_pct: Number(Number(rmAgg.copa_pct || 0).toFixed(1)),
-                    nota_justa_pct: Number(tpCounts.nota_justa_pct || 0),
+                    nota_justa_pct: tpCounts.nota_justa_pct !== undefined ? Number(tpCounts.nota_justa_pct || 0) : '—',
                     worst_fase: worstFase,
                     worst_protocolo: worstProtocolo,
                     criticos_count: criticalProtocolsCount,
@@ -621,11 +626,11 @@ router.get('/', async (req, res) => {
                 riesgo: {
                     riesgo_pct: Number(Number(rmAgg.riesgo_pct || 0).toFixed(2)),
                     casos_riesgo: Number(rmAgg.casos_riesgo || 0),
-                    incumplimiento: Number(tpCounts.cnt_incumplimiento || 0),
-                    reclamo: Number(tpCounts.cnt_reclamo || 0),
-                    insulto: Number(tpCounts.cnt_insulto || 0),
-                    equivocado: Number(tpCounts.cnt_equivocado || 0),
-                    yapago: Number(tpCounts.cnt_yapago || 0),
+                    incumplimiento: cntIncumplimiento,
+                    reclamo: cntReclamo,
+                    insulto: cntInsulto,
+                    equivocado: cntEquivocado,
+                    yapago: cntYapago,
                 },
                 motivos: {
                     motivos_pct: Number(Number(rmAgg.motivos_pct || 0).toFixed(1)),
@@ -633,16 +638,16 @@ router.get('/', async (req, res) => {
                 },
                 emocional: {
                     contencion_pct: contencionPct,
-                    casos_tension: Number(rmAgg.casos_tension || 0),
-                    casos_contenidos: Number(rmAgg.casos_contenidos || 0),
+                    casos_tension: cTension,
+                    casos_contenidos: cContenidos,
                     postura_tensa_pct: posturaTensaPct,
                     balance_neto: balanceNeto,
                     empatia_ejec_pct: Number(Number(rmAgg.EMPATIA_EJEC || 0).toFixed(1)),
                 },
                 ppm_corte: {
                     ppm_prom: Math.round(Number(rmAgg.ppm_prom || 0)),
-                    fuera_banda_pct: fueraBandaPct,
-                    corte_abrupto_pct: corteAbruptoPct,
+                    fuera_banda_pct: fueraBandaPct ?? '—',
+                    corte_abrupto_pct: corteAbruptoPct ?? '—',
                 },
                 operacion: opStats,
                 bots_ia: {
@@ -667,62 +672,33 @@ router.get('/', async (req, res) => {
         console.error('Error en /api/torre-control:', e);
         res.status(500).json({ error: e.message });
     } finally {
-        db.close();
+        if (db) db.close();
     }
 });
 
-// Matriz Maestra Gigante Cross-Módulo por Ejecutivo o Empresa con Alertas
+// Matriz Maestra Gigante Cross-Módulo por Ejecutivo o Empresa con Alertas (compatible PostgreSQL + SQLite)
 router.get('/matriz', async (req, res) => {
-    if (!fs.existsSync(DB_PATH)) {
-        return res.status(503).json({ error: 'SQLite local no disponible' });
-    }
     const groupBy = String(req.query.groupBy || 'ejecutivo').toLowerCase() === 'empresa' ? 'empresa' : 'ejecutivo';
     const rmCol = groupBy === 'empresa' ? 'empresa' : 'nombre_ejecutivo';
     const tpCol = groupBy === 'empresa' ? 'EMPRESA' : '[NOMBRE EJECUTIVO]';
     const iaCol = groupBy === 'empresa' ? 'empresa' : 'nombre_ejecutivo';
 
-    const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY);
-    try {
-        const rmWhere = buildRmWhere(req.query);
-        const tpWhere = buildTpWhere(req.query);
-        const { inicio, fin } = req.query;
+    const pool = req.app.get('pool');
+    const hasLocalSqlite = fs.existsSync(DB_PATH);
+    const db = hasLocalSqlite ? new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY) : null;
 
-        const iaParts = [];
-        const iaParams = [];
-        if (inicio && fin) {
-            const i = parseInt(String(inicio).replace(/-/g, ''), 10);
-            const f = parseInt(String(fin).replace(/-/g, ''), 10);
-            if (!Number.isNaN(i) && !Number.isNaN(f)) {
-                iaParts.push('fecha_gestion BETWEEN ? AND ?');
-                iaParams.push(i, f);
-            }
-        }
-        if (req.query.empresas && req.query.empresas !== 'null' && req.query.empresas !== '') {
-            const arr = String(req.query.empresas).split(',').map((s) => s.trim()).filter(Boolean);
-            if (arr.length) {
-                iaParts.push(`empresa IN (${arr.map(() => '?').join(',')})`);
-                iaParams.push(...arr);
-            }
-        }
-        if (req.query.ejecutivos && req.query.ejecutivos !== 'null' && req.query.ejecutivos !== '') {
-            const arr = String(req.query.ejecutivos).split(',').map((s) => s.trim()).filter(Boolean);
-            if (arr.length) {
-                iaParts.push(`nombre_ejecutivo IN (${arr.map(() => '?').join(',')})`);
-                iaParams.push(...arr);
-            }
-        }
-        const iaWhere = iaParts.length ? `WHERE ${iaParts.join(' AND ')}` : '';
+    try {
+        const rmWhereSql = buildRmPoolWhere(req.query);
 
         const calExprs = CAL_COLS.map((c) => {
             const allowed = CONTACT_RULES[c].map((x) => `'${x}'`).join(',');
-            return `COALESCE(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN COALESCE(${c}, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`;
+            return `COALESCE(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`;
         });
-        const motExprs = MOT_COLS.map((c) => {
-            const col = c.includes(' ') ? `[${c}]` : c;
-            return `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(${col}, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`;
-        });
+        const motExprs = MOT_COLS.map((c) =>
+            `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`
+        );
         const emoExprs = EMO_COLS.map((c) =>
-            `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(${c}, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`
+            `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`
         );
 
         const rmSql = `
@@ -731,68 +707,106 @@ router.get('/matriz', async (req, res) => {
                    COALESCE(SUM(CASE WHEN codigo_contacto = 'CI' THEN total_gestiones ELSE 0 END), 0) as ci,
                    COALESCE(SUM(CASE WHEN codigo_contacto = 'CD' THEN total_gestiones ELSE 0 END), 0) as cd,
                    COALESCE(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0) as cp,
-                   COALESCE(SUM(COALESCE(FINAL, 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0), 0) as calidad,
-                   COALESCE(SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE(COPA, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0), 0) as copa,
+                   COALESCE(SUM(COALESCE("FINAL", 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0), 0) as calidad,
+                   COALESCE(SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE("COPA", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0), 0) as copa,
                    COALESCE(SUM(COALESCE(tiene_riesgo, 0)) * 100.0 / NULLIF(SUM(total_gestiones), 0), 0) as riesgo_pct,
                    COALESCE(SUM(COALESCE(tiene_riesgo, 0)), 0) as casos_riesgo,
+                   ROUND(COALESCE(SUM(COALESCE("INCUMPLIMIENTO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_incumplimiento,
+                   ROUND(COALESCE(SUM(COALESCE("RECLAMO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_reclamo,
+                   ROUND(COALESCE(SUM(COALESCE("INSULTO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_insulto,
+                   ROUND(COALESCE(SUM(COALESCE("EQUIVOCADO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_equivocado,
+                   ROUND(COALESCE(SUM(COALESCE("YA PAGO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_yapago,
+                   COALESCE(SUM(CASE WHEN COALESCE("PROMEDIO_SEGUNDOS", 0) > 0 THEN COALESCE("PROMEDIO_SEGUNDOS", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN COALESCE("PROMEDIO_SEGUNDOS", 0) > 0 THEN total_gestiones ELSE 0 END), 0), 0) as prom_seg,
                    COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(tiene_motivo, 0) ELSE 0 END) * 100.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as motivos_pct,
-                   COALESCE(SUM(CASE WHEN PPM_PROMEDIO > 0 THEN PPM_PROMEDIO * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN PPM_PROMEDIO > 0 THEN total_gestiones ELSE 0 END), 0), 0) as ppm_prom,
-                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(CASOS_TENSION, 0) ELSE 0 END), 0) as casos_tension,
-                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(CASOS_CONTENIDOS, 0) ELSE 0 END), 0) as casos_contenidos,
-                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(POSTURA_TENSA, 0) ELSE 0 END), 0) as postura_tensa,
-                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(POSTURA_COLAB, 0) ELSE 0 END), 0) as postura_colab,
-                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(POSTURA_EVASIVA, 0) ELSE 0 END), 0) as postura_evasiva,
-                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(POSTURA_NEUTRA, 0) ELSE 0 END), 0) as postura_neutra,
+                   COALESCE(SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN "PPM_PROMEDIO" * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN total_gestiones ELSE 0 END), 0), 0) as ppm_prom,
+                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("CASOS_TENSION", 0) ELSE 0 END), 0) as casos_tension,
+                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("CASOS_CONTENIDOS", 0) ELSE 0 END), 0) as casos_contenidos,
+                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("POSTURA_TENSA", 0) ELSE 0 END), 0) as postura_tensa,
+                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("POSTURA_COLAB", 0) ELSE 0 END), 0) as postura_colab,
+                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("POSTURA_EVASIVA", 0) ELSE 0 END), 0) as postura_evasiva,
+                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("POSTURA_NEUTRA", 0) ELSE 0 END), 0) as postura_neutra,
                    ${calExprs.join(',\n')},
                    ${motExprs.join(',\n')},
                    ${emoExprs.join(',\n')}
             FROM resumen_maestro
-            ${rmWhere.whereSql ? `${rmWhere.whereSql} AND` : 'WHERE'} ${rmCol} IS NOT NULL AND TRIM(${rmCol}) != ''
+            ${rmWhereSql ? `${rmWhereSql} AND` : 'WHERE'} ${rmCol} IS NOT NULL AND TRIM(${rmCol}) != ''
             GROUP BY ${rmCol}
             HAVING SUM(total_gestiones) >= 1
         `;
 
-        const tpSql = `
-            SELECT ${tpCol} as entidad,
-                   COUNT(*) as total_tp,
-                   SUM(CASE WHEN COALESCE(INCUMPLIMIENTO, 0) > 0 THEN 1 ELSE 0 END) as incumplimiento,
-                   SUM(CASE WHEN COALESCE(RECLAMO, 0) > 0 THEN 1 ELSE 0 END) as reclamo,
-                   SUM(CASE WHEN COALESCE(INSULTO, 0) > 0 THEN 1 ELSE 0 END) as insulto,
-                   SUM(CASE WHEN COALESCE(EQUIVOCADO, 0) > 0 THEN 1 ELSE 0 END) as equivocado,
-                   SUM(CASE WHEN COALESCE(YA_PAGO, 0) > 0 THEN 1 ELSE 0 END) as yapago,
-                   ROUND(AVG(COALESCE(DUR, 0)), 1) as dur_prom,
-                   SUM(CASE WHEN COALESCE(DUR, 0) >= 30 THEN 1 ELSE 0 END) as sustantivas_cnt,
-                   ROUND(AVG(COALESCE(EVALUACION_HASTA_CORTE, EVALUACION)) * 100.0, 1) as nota_justa,
-                   SUM(CASE WHEN COALESCE(ES_CORTE_ABRUPTO, 0) = 1 THEN 1 ELSE 0 END) as cortes_abruptos,
-                   SUM(CASE WHEN PPM > 0 AND (PPM < 110 OR PPM > 190) THEN 1 ELSE 0 END) as ppm_fuera_banda,
-                   SUM(CASE WHEN PPM > 0 THEN 1 ELSE 0 END) as ppm_con_dato
-            FROM TRANSCRIPCION_PROCESADA
-            ${tpWhere.whereSql ? `${tpWhere.whereSql} AND` : 'WHERE'} ${tpCol} IS NOT NULL AND TRIM(${tpCol}) != ''
-            GROUP BY ${tpCol}
-        `;
+        const rmRes = await pool.query(rmSql);
+        const rmRows = rmRes.rows || [];
 
-        const iaSql = `
-            SELECT ${iaCol} as entidad,
-                   COUNT(*) as ia_auditadas,
-                   ROUND(AVG(CASE WHEN COALESCE(nota_calidad_ia, 0) > 0 THEN nota_calidad_ia END), 1) as ia_nota_prom,
-                   SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND LOWER(TRIM(tipo_riesgo)) NOT IN ('', 'ninguno', 'no aplica', 'sin riesgo', 'n/a') AND tipo_riesgo NOT LIKE '%|%') THEN 1 ELSE 0 END) as ia_alertas
-            FROM TRANSCRIPCION_IA
-            ${iaWhere ? `${iaWhere} AND` : 'WHERE'} ${iaCol} IS NOT NULL AND TRIM(${iaCol}) != ''
-              AND COALESCE(items_fallados, '') != 'Audio breve / Sin contacto efectivo'
-            GROUP BY ${iaCol}
-        `;
+        let tpRows = [];
+        let iaRows = [];
+        if (db) {
+            const tpWhere = buildTpWhere(req.query);
+            const { inicio, fin } = req.query;
+            const iaParts = [];
+            const iaParams = [];
+            if (inicio && fin) {
+                const i = parseInt(String(inicio).replace(/-/g, ''), 10);
+                const f = parseInt(String(fin).replace(/-/g, ''), 10);
+                if (!Number.isNaN(i) && !Number.isNaN(f)) {
+                    iaParts.push('fecha_gestion BETWEEN ? AND ?');
+                    iaParams.push(i, f);
+                }
+            }
+            if (req.query.empresas && req.query.empresas !== 'null' && req.query.empresas !== '') {
+                const arr = String(req.query.empresas).split(',').map((s) => s.trim()).filter(Boolean);
+                if (arr.length) {
+                    iaParts.push(`empresa IN (${arr.map(() => '?').join(',')})`);
+                    iaParams.push(...arr);
+                }
+            }
+            if (req.query.ejecutivos && req.query.ejecutivos !== 'null' && req.query.ejecutivos !== '') {
+                const arr = String(req.query.ejecutivos).split(',').map((s) => s.trim()).filter(Boolean);
+                if (arr.length) {
+                    iaParts.push(`nombre_ejecutivo IN (${arr.map(() => '?').join(',')})`);
+                    iaParams.push(...arr);
+                }
+            }
+            const iaWhere = iaParts.length ? `WHERE ${iaParts.join(' AND ')}` : '';
 
-        const [rmRows, tpRows, iaRows] = await Promise.all([
-            queryAll(db, rmSql, rmWhere.params),
-            queryAll(db, tpSql, tpWhere.params),
-            queryAll(db, iaSql, iaParams).catch(() => []),
-        ]);
+            [tpRows, iaRows] = await Promise.all([
+                queryAll(
+                    db,
+                    `SELECT ${tpCol} as entidad, COUNT(*) as total_tp,
+                            SUM(CASE WHEN COALESCE(INCUMPLIMIENTO, 0) > 0 THEN 1 ELSE 0 END) as incumplimiento,
+                            SUM(CASE WHEN COALESCE(RECLAMO, 0) > 0 THEN 1 ELSE 0 END) as reclamo,
+                            SUM(CASE WHEN COALESCE(INSULTO, 0) > 0 THEN 1 ELSE 0 END) as insulto,
+                            SUM(CASE WHEN COALESCE(EQUIVOCADO, 0) > 0 THEN 1 ELSE 0 END) as equivocado,
+                            SUM(CASE WHEN COALESCE(YA_PAGO, 0) > 0 THEN 1 ELSE 0 END) as yapago,
+                            ROUND(AVG(COALESCE(DUR, 0)), 1) as dur_prom,
+                            SUM(CASE WHEN COALESCE(DUR, 0) >= 30 THEN 1 ELSE 0 END) as sustantivas_cnt,
+                            ROUND(AVG(COALESCE(EVALUACION_HASTA_CORTE, EVALUACION)) * 100.0, 1) as nota_justa,
+                            SUM(CASE WHEN COALESCE(ES_CORTE_ABRUPTO, 0) = 1 THEN 1 ELSE 0 END) as cortes_abruptos,
+                            SUM(CASE WHEN PPM > 0 AND (PPM < 110 OR PPM > 190) THEN 1 ELSE 0 END) as ppm_fuera_banda,
+                            SUM(CASE WHEN PPM > 0 THEN 1 ELSE 0 END) as ppm_con_dato
+                     FROM TRANSCRIPCION_PROCESADA
+                     ${tpWhere.whereSql ? `${tpWhere.whereSql} AND` : 'WHERE'} ${tpCol} IS NOT NULL AND TRIM(${tpCol}) != ''
+                     GROUP BY ${tpCol}`,
+                    tpWhere.params
+                ),
+                queryAll(
+                    db,
+                    `SELECT ${iaCol} as entidad, COUNT(*) as ia_auditadas,
+                            ROUND(AVG(CASE WHEN COALESCE(nota_calidad_ia, 0) > 0 THEN nota_calidad_ia END), 1) as ia_nota_prom,
+                            SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND LOWER(TRIM(tipo_riesgo)) NOT IN ('', 'ninguno', 'no aplica', 'sin riesgo', 'n/a') AND tipo_riesgo NOT LIKE '%|%') THEN 1 ELSE 0 END) as ia_alertas
+                     FROM TRANSCRIPCION_IA
+                     ${iaWhere ? `${iaWhere} AND` : 'WHERE'} ${iaCol} IS NOT NULL AND TRIM(${iaCol}) != ''
+                       AND COALESCE(items_fallados, '') != 'Audio breve / Sin contacto efectivo'
+                     GROUP BY ${iaCol}`,
+                    iaParams
+                ).catch(() => []),
+            ]);
+        }
 
         const tpMap = new Map(tpRows.map((r) => [r.entidad, r]));
         const iaMap = new Map(iaRows.map((r) => [r.entidad, r]));
 
         const rows = rmRows.map((r) => {
-            const tp = tpMap.get(r.entidad) || {};
+            const tp = tpMap.get(r.entidad);
             const ia = iaMap.get(r.entidad) || {};
 
             const gest = Number(r.gestiones || 0);
@@ -813,7 +827,6 @@ router.get('/matriz', async (req, res) => {
             const f3 = fAvg(FASES_DEF[2].vars);
             const f4 = fAvg(FASES_DEF[3].vars);
 
-            // Top motivo
             let topMot = null;
             let topMotVal = -1;
             for (const m of MOT_COLS) {
@@ -824,27 +837,31 @@ router.get('/matriz', async (req, res) => {
                 }
             }
 
-            const contencionPct = r.casos_tension > 0 ? Number(((r.casos_contenidos * 100) / r.casos_tension).toFixed(1)) : null;
+            const cTen = Number(r.casos_tension || 0);
+            const cCon = Number(r.casos_contenidos || 0);
+            const contencionPct = cTen > 0 ? Number(((cCon * 100) / cTen).toFixed(1)) : null;
             const postTot = Number(r.postura_tensa || 0) + Number(r.postura_colab || 0) + Number(r.postura_evasiva || 0) + Number(r.postura_neutra || 0);
-            const posturaTensaPct = postTot > 0 ? Number(((r.postura_tensa * 100) / postTot).toFixed(1)) : 0;
+            const posturaTensaPct = postTot > 0 ? Number(((Number(r.postura_tensa || 0) * 100) / postTot).toFixed(1)) : 0;
             const empatiaPct = Number(Number(r.EMPATIA_EJEC || 0).toFixed(1));
             const balanceNeto = Number((
                 Number(r.ALIVIO || 0) + Number(r.COLABORACION || 0) -
                 (Number(r.PREOCUPACION || 0) + Number(r.SATURACION || 0) + Number(r.ENOJO || 0) + Number(r.TRISTEZA || 0) + Number(r.MIEDO || 0))
             ).toFixed(1));
 
-            const totTp = Number(tp.total_tp || 0);
-            const corteAbruptoPct = totTp > 0 ? Number(((Number(tp.cortes_abruptos || 0) * 100) / totTp).toFixed(1)) : 0;
-            const sustantivasPct = totTp > 0 ? Number(((Number(tp.sustantivas_cnt || 0) * 100) / totTp).toFixed(1)) : 0;
-            const fueraBandaPct = Number(tp.ppm_con_dato || 0) > 0
+            const totTp = Number(tp?.total_tp || 0);
+            const corteAbruptoPct = tp ? (totTp > 0 ? Number(((Number(tp.cortes_abruptos || 0) * 100) / totTp).toFixed(1)) : 0) : 0;
+            const sustantivasPct = tp ? (totTp > 0 ? Number(((Number(tp.sustantivas_cnt || 0) * 100) / totTp).toFixed(1)) : 0) : 0;
+            const fueraBandaPct = tp && Number(tp.ppm_con_dato || 0) > 0
                 ? Number(((Number(tp.ppm_fuera_banda || 0) * 100) / Number(tp.ppm_con_dato)).toFixed(1))
                 : 0;
 
-            const incumplimiento = Number(tp.incumplimiento || 0);
-            const reclamo = Number(tp.reclamo || 0);
-            const insulto = Number(tp.insulto || 0);
-            const equivocado = Number(tp.equivocado || 0);
-            const yapago = Number(tp.yapago || 0);
+            const incumplimiento = tp ? Number(tp.incumplimiento || 0) : Number(r.est_incumplimiento || 0);
+            const reclamo = tp ? Number(tp.reclamo || 0) : Number(r.est_reclamo || 0);
+            const insulto = tp ? Number(tp.insulto || 0) : Number(r.est_insulto || 0);
+            const equivocado = tp ? Number(tp.equivocado || 0) : Number(r.est_equivocado || 0);
+            const yapago = tp ? Number(tp.yapago || 0) : Number(r.est_yapago || 0);
+            const durProm = tp ? Number(tp.dur_prom || 0) : Number(Number(r.prom_seg || 0).toFixed(1));
+            const notaJusta = tp ? Number(tp.nota_justa || 0) : 0;
             const iaAlertas = Number(ia.ia_alertas || 0);
 
             const alertas = [];
@@ -853,7 +870,7 @@ router.get('/matriz', async (req, res) => {
             if (insulto > 0) alertas.push({ code: 'INSULTO', label: `Insulto (${insulto})`, sev: 'warn' });
             if (calidad < 65) alertas.push({ code: 'QA', label: `QA ${calidad}%`, sev: 'crit' });
             if (riesgoPct >= 5) alertas.push({ code: 'RIESGO', label: `Riesgo ${riesgoPct}%`, sev: 'crit' });
-            if (corteAbruptoPct >= 45) alertas.push({ code: 'CORTES', label: `Corte ${corteAbruptoPct}%`, sev: 'warn' });
+            if (tp && corteAbruptoPct >= 45) alertas.push({ code: 'CORTES', label: `Corte ${corteAbruptoPct}%`, sev: 'warn' });
             if (contencionPct !== null && contencionPct < 15) alertas.push({ code: 'CONT', label: `Cont. ${contencionPct}%`, sev: 'warn' });
             if (iaAlertas > 0) alertas.push({ code: 'IA', label: `IA (${iaAlertas})`, sev: 'crit' });
 
@@ -866,10 +883,10 @@ router.get('/matriz', async (req, res) => {
                 cd: Number(r.cd || 0),
                 cp,
                 cp_pct: cpPct,
-                dur_prom: Number(tp.dur_prom || 0),
+                dur_prom: durProm,
                 sustantivas_pct: sustantivasPct,
                 calidad,
-                nota_justa: Number(tp.nota_justa || 0),
+                nota_justa: notaJusta,
                 f1,
                 f2,
                 f3,
@@ -904,7 +921,7 @@ router.get('/matriz', async (req, res) => {
         console.error('Error en /api/torre-control/matriz:', e);
         res.status(500).json({ error: e.message });
     } finally {
-        db.close();
+        if (db) db.close();
     }
 });
 
