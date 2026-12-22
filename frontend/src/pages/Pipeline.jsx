@@ -95,31 +95,129 @@ const Pipeline = () => {
   const [configGuardadaMsg, setConfigGuardadaMsg] = useState("");
   const [mostrarConfigAvanzada, setMostrarConfigAvanzada] = useState(false);
 
+  // Homologación Cedentes AKROS & Fuentes
+  const [akrosEnabled, setAkrosEnabled] = useState(true);
+  const [akrosDbsText, setAkrosDbsText] = useState("invercard_banco_itau");
+  const [akrosPort, setAkrosPort] = useState(5433);
+  const [homologData, setHomologData] = useState({
+    local_only: false,
+    items: [],
+    cedentes_oficiales: [],
+    pendientes_en_gestion: 0,
+    akros_total: 0,
+    pyme_total: 0,
+  });
+  const [homologEdits, setHomologEdits] = useState({});
+  const [mostrarHomolog, setMostrarHomolog] = useState(false);
+  const [savingHomologId, setSavingHomologId] = useState(null);
+  const [homologMsg, setHomologMsg] = useState("");
+  const [nuevaRegla, setNuevaRegla] = useState({ bd_origen: "invercard_banco_itau", empresa_origen: "", cedente_origen: "", cedente_homologado: "" });
+
   const fetchConfig = async () => {
     try {
       const res = await api.get('/pipeline/config');
-      if (res.data && res.data.contextPrompt) {
-        setContextPrompt(res.data.contextPrompt);
+      if (res.data) {
+        if (res.data.contextPrompt) setContextPrompt(res.data.contextPrompt);
+        if (typeof res.data.akrosEnabled === 'boolean') setAkrosEnabled(res.data.akrosEnabled);
+        if (Array.isArray(res.data.akrosDatabases) && res.data.akrosDatabases.length > 0) {
+          setAkrosDbsText(res.data.akrosDatabases.join(', '));
+        }
+        if (res.data.akrosPort) setAkrosPort(Number(res.data.akrosPort));
       }
     } catch (e) {
       console.warn("Error cargando configuración de prompt:", e);
     }
   };
 
+  const fetchHomologacion = async () => {
+    try {
+      const res = await api.get('/pipeline/homologacion');
+      if (res.data) {
+        setHomologData(res.data);
+        const edits = {};
+        for (const it of res.data.items || []) {
+          edits[it.id] = it.cedente_homologado || "";
+        }
+        setHomologEdits(edits);
+        if ((res.data.items || []).some((it) => it.estado === 'PENDIENTE')) {
+          setMostrarHomolog(true);
+        }
+      }
+    } catch (e) {
+      console.warn("Error cargando homologación AKROS:", e);
+    }
+  };
+
   useEffect(() => {
     fetchConfig();
+    fetchHomologacion();
   }, []);
 
   const guardarConfig = async () => {
     setGuardandoConfig(true);
     try {
-      await api.post('/pipeline/config', { contextPrompt });
-      setConfigGuardadaMsg("✅ Pista léxica guardada. Se usará automáticamente en las transcripciones.");
+      const dbs = akrosDbsText.split(',').map((s) => s.trim()).filter(Boolean);
+      await api.post('/pipeline/config', {
+        contextPrompt,
+        akrosEnabled,
+        akrosDatabases: dbs,
+        akrosPort: Number(akrosPort) || 5433,
+      });
+      setConfigGuardadaMsg("✅ Configuración guardada (Whisper + fuentes AKROS).");
       setTimeout(() => setConfigGuardadaMsg(""), 4000);
     } catch (e) {
-      alert("Error guardando pista contextual: " + (e.response?.data?.error || e.message));
+      alert("Error guardando configuración: " + (e.response?.data?.error || e.message));
     } finally {
       setGuardandoConfig(false);
+    }
+  };
+
+  const guardarHomologacionItem = async (item, estadoForzado = null) => {
+    const ced = String(homologEdits[item.id] ?? item.cedente_homologado ?? "").trim().toUpperCase();
+    const estado = estadoForzado || (ced ? "HOMOLOGADO" : "PENDIENTE");
+    if (estado === "HOMOLOGADO" && !ced) {
+      alert("Ingresa el nombre oficial del cedente antes de homologar.");
+      return;
+    }
+    setSavingHomologId(item.id);
+    try {
+      const res = await api.post('/pipeline/homologacion', {
+        id: item.id,
+        cedente_homologado: ced,
+        estado,
+      });
+      setHomologMsg(`✅ ${res.data?.message || 'Homologación aplicada.'}`);
+      setTimeout(() => setHomologMsg(""), 5000);
+      await fetchHomologacion();
+    } catch (e) {
+      alert("Error guardando homologación: " + (e.response?.data?.error || e.message));
+    } finally {
+      setSavingHomologId(null);
+    }
+  };
+
+  const agregarReglaManual = async () => {
+    if (!nuevaRegla.bd_origen.trim() || !nuevaRegla.cedente_homologado.trim()) {
+      alert("Completa al menos BD AKROS y Cedente Oficial.");
+      return;
+    }
+    setSavingHomologId('new');
+    try {
+      const res = await api.post('/pipeline/homologacion', {
+        bd_origen: nuevaRegla.bd_origen.trim(),
+        empresa_origen: nuevaRegla.empresa_origen.trim().toUpperCase(),
+        cedente_origen: nuevaRegla.cedente_origen.trim().toUpperCase(),
+        cedente_homologado: nuevaRegla.cedente_homologado.trim().toUpperCase(),
+        estado: 'HOMOLOGADO',
+      });
+      setNuevaRegla((p) => ({ ...p, empresa_origen: "", cedente_origen: "", cedente_homologado: "" }));
+      setHomologMsg(`✅ ${res.data?.message || 'Regla manual creada.'}`);
+      setTimeout(() => setHomologMsg(""), 5000);
+      await fetchHomologacion();
+    } catch (e) {
+      alert("Error creando regla manual: " + (e.response?.data?.error || e.message));
+    } finally {
+      setSavingHomologId(null);
     }
   };
 
@@ -1134,6 +1232,247 @@ const Pipeline = () => {
             <span className="text-[10px] text-cyan-400 shrink-0 font-bold bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded-lg">
               Activo en GPU ✓
             </span>
+          </div>
+        )}
+      </div>
+
+      {/* SECCIÓN HOMOLOGACIÓN DE CEDENTES AKROS & CATÁLOGO DE BASES */}
+      <div className="bg-[#141d2f]/85 backdrop-blur-md border border-amber-500/30 rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden transition-all">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center justify-center p-2.5 bg-amber-500/10 rounded-2xl text-amber-400 shrink-0">
+              <AppleEmoji emoji="🔄" className="w-6 h-6" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xs sm:text-sm font-black uppercase tracking-[0.2em] text-amber-400">
+                  Homologación Cedentes (PYME → AKROS)
+                </h2>
+                {(homologData.items || []).filter((i) => i.estado === 'PENDIENTE').length > 0 ? (
+                  <span className="text-[10px] bg-amber-500/20 text-amber-200 px-2.5 py-0.5 rounded-full font-black uppercase tracking-wider border border-amber-400/50 animate-pulse">
+                    {(homologData.items || []).filter((i) => i.estado === 'PENDIENTE').length} pendiente(s) ({homologData.pendientes_en_gestion.toLocaleString('es-CL')} gest.)
+                  </span>
+                ) : (
+                  <span className="text-[10px] bg-emerald-500/15 text-emerald-300 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider border border-emerald-500/30">
+                    Sin pendientes ✓
+                  </span>
+                )}
+                {!homologData.local_only && (
+                  <span className="text-[10px] bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full font-mono border border-slate-700">
+                    AKROS: {homologData.akros_total.toLocaleString('es-CL')} · PYME: {homologData.pyme_total.toLocaleString('es-CL')}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-gray-400 font-medium mt-1">
+                Solo los productos/subproductos homologados manualmente viajan con su Cedente oficial al Match, Audio y Dashboard. Nunca escribe en la BD de AKROS.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => {
+              const next = !mostrarHomolog;
+              setMostrarHomolog(next);
+              if (next) fetchHomologacion();
+            }}
+            className="text-[10px] font-black uppercase tracking-wider text-amber-300 hover:text-white bg-[#0B0F19] hover:bg-amber-500/15 px-4 py-2.5 rounded-xl border border-amber-500/30 transition-all shrink-0 self-end sm:self-auto cursor-pointer"
+          >
+            {mostrarHomolog ? '▲ Ocultar Tabla' : '🏷️ Gestionar Homologación'}
+          </button>
+        </div>
+
+        {mostrarHomolog && (
+          <div className="mt-5 pt-5 border-t border-white/10 space-y-5">
+            {/* Config BDs AKROS */}
+            <div className="bg-[#0B0F19]/80 border border-white/10 rounded-2xl p-4 flex flex-col lg:flex-row items-start lg:items-end gap-4">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer shrink-0 pb-2">
+                <input
+                  type="checkbox"
+                  checked={akrosEnabled}
+                  onChange={(e) => setAkrosEnabled(e.target.checked)}
+                  className="accent-amber-400 w-4 h-4"
+                />
+                <span>Ingesta AKROS Activa</span>
+              </label>
+              <div className="flex-1 w-full">
+                <label className="text-[10px] font-black uppercase text-gray-400 block mb-1">
+                  Bases de datos AKROS (separadas por coma, puerto SSH {akrosPort}):
+                </label>
+                <input
+                  type="text"
+                  value={akrosDbsText}
+                  onChange={(e) => setAkrosDbsText(e.target.value)}
+                  placeholder="invercard_banco_itau, otra_bd_akros"
+                  className="w-full bg-[#141d2f] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div className="w-28">
+                <label className="text-[10px] font-black uppercase text-gray-400 block mb-1">Puerto SSH</label>
+                <input
+                  type="number"
+                  value={akrosPort}
+                  onChange={(e) => setAkrosPort(e.target.value)}
+                  className="w-full bg-[#141d2f] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <button
+                onClick={guardarConfig}
+                disabled={guardandoConfig || status.isRunning}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                {guardandoConfig ? 'Guardando...' : '💾 Guardar BDs'}
+              </button>
+            </div>
+
+            {homologMsg && (
+              <div className="text-xs font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-4 py-2">
+                {homologMsg}
+              </div>
+            )}
+
+            <datalist id="cedentes-oficiales-list">
+              {[...new Set([
+                'BANCO ITAU VIGENTE',
+                'BANCO ITAU CAE',
+                'BANCO ITAU CONDELL',
+                ...(homologData.cedentes_oficiales || [])
+              ])].map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+
+            {homologData.local_only ? (
+              <div className="text-xs text-slate-400 bg-[#0B0F19]/60 border border-white/10 rounded-2xl p-4">
+                La tabla de homologación consulta y actualiza la base SQLite local (<code className="text-amber-300">TOKEM.db</code>), por lo que solo se gestiona desde el entorno local Windows donde corre el pipeline.
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto border border-white/10 rounded-2xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#0B0F19] text-[10px] uppercase tracking-wider text-gray-400">
+                      <tr>
+                        <th className="py-2.5 px-3">BD AKROS</th>
+                        <th className="py-2.5 px-3">Empresa / Subproducto</th>
+                        <th className="py-2.5 px-3">Cedente / Producto Raw</th>
+                        <th className="py-2.5 px-3 text-right">Gestiones</th>
+                        <th className="py-2.5 px-3">Estado</th>
+                        <th className="py-2.5 px-3 min-w-[230px]">Cedente Oficial en App</th>
+                        <th className="py-2.5 px-3 text-right">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {(homologData.items || []).length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-6 text-center text-gray-400">
+                            Aún no han ingresado combinaciones desde AKROS. Cuando ejecutes Etapa 1 con el túnel SSH activo, aparecerán aquí automáticamente.
+                          </td>
+                        </tr>
+                      ) : (homologData.items || []).map((item) => (
+                        <tr key={item.id} className="hover:bg-white/5">
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-cyan-300">{item.bd_origen}</td>
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-slate-200">{item.empresa_origen || '(vacío)'}</td>
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-slate-300">{item.cedente_origen || '(vacío)'}</td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold text-white">
+                            {Number(item.total_gestiones || 0).toLocaleString('es-CL')}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${
+                              item.estado === 'HOMOLOGADO'
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                                : item.estado === 'IGNORAR'
+                                  ? 'bg-slate-700/60 text-slate-300 border-slate-600'
+                                  : 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                            }`}>
+                              {item.estado}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <input
+                              type="text"
+                              list="cedentes-oficiales-list"
+                              value={homologEdits[item.id] ?? ''}
+                              onChange={(e) => setHomologEdits((prev) => ({ ...prev, [item.id]: e.target.value.toUpperCase() }))}
+                              placeholder="Ej: BANCO ITAU VIGENTE"
+                              className="w-full bg-[#0B0F19] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white focus:outline-none focus:border-emerald-400"
+                            />
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => guardarHomologacionItem(item, 'HOMOLOGADO')}
+                              disabled={savingHomologId === item.id}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-500/40 font-bold text-[11px] cursor-pointer"
+                            >
+                              {savingHomologId === item.id ? '...' : 'Guardar'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => guardarHomologacionItem(item, 'IGNORAR')}
+                              disabled={savingHomologId === item.id}
+                              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 border border-slate-700 font-bold text-[11px] cursor-pointer"
+                            >
+                              Ignorar
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Alta manual anticipada */}
+                <div className="bg-[#0B0F19]/60 border border-white/10 rounded-2xl p-3.5 grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end">
+                  <div>
+                    <label className="text-[9px] font-black uppercase text-gray-400 block mb-1">BD AKROS</label>
+                    <input
+                      type="text"
+                      value={nuevaRegla.bd_origen}
+                      onChange={(e) => setNuevaRegla((p) => ({ ...p, bd_origen: e.target.value }))}
+                      className="w-full bg-[#141d2f] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[9px] font-black uppercase text-gray-400 block mb-1">Empresa Raw</label>
+                    <input
+                      type="text"
+                      value={nuevaRegla.empresa_origen}
+                      onChange={(e) => setNuevaRegla((p) => ({ ...p, empresa_origen: e.target.value }))}
+                      placeholder="Ej: HIPOTECARIO"
+                      className="w-full bg-[#141d2f] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[9px] font-black uppercase text-gray-400 block mb-1">Cedente Raw</label>
+                    <input
+                      type="text"
+                      value={nuevaRegla.cedente_origen}
+                      onChange={(e) => setNuevaRegla((p) => ({ ...p, cedente_origen: e.target.value }))}
+                      placeholder="Ej: CREDITO CONSUMO"
+                      className="w-full bg-[#141d2f] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[9px] font-black uppercase text-gray-400 block mb-1">Cedente Oficial App</label>
+                    <input
+                      type="text"
+                      list="cedentes-oficiales-list"
+                      value={nuevaRegla.cedente_homologado}
+                      onChange={(e) => setNuevaRegla((p) => ({ ...p, cedente_homologado: e.target.value.toUpperCase() }))}
+                      placeholder="BANCO ITAU VIGENTE"
+                      className="w-full bg-[#141d2f] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={agregarReglaManual}
+                    disabled={savingHomologId === 'new'}
+                    className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 border border-cyan-500/40 font-black text-xs uppercase cursor-pointer"
+                  >
+                    + Pre-cargar Regla
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>

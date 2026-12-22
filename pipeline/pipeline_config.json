@@ -1,5 +1,11 @@
 {
   "contextPrompt": "Llamada telefónica de cobranza en Chile. Gestor y cliente conversando sobre RUT, InverCard, pagos, cuotas.",
   "minSilenceMs": 500,
+  "akrosEnabled": true,
+  "akrosDatabases": [
+    "invercard_banco_itau"
+  ],
+  "akrosHost": "",
+  "akrosPort": 5433,
   "updatedAt": "2026-10-10T00:36:40.370Z"
 }

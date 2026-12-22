@@ -48,7 +48,11 @@ const CONFIG_FILE = path.resolve(__dirname, '..', '..', 'pipeline', 'pipeline_co
 
 const DEFAULT_CONFIG = {
     contextPrompt: "Llamada telefónica de cobranza en Chile. Gestor y cliente conversando sobre RUT, InverCard, Caja Los Andes, pagos, cuotas, transferencias, bancos y acuerdos.",
-    minSilenceMs: 500
+    minSilenceMs: 500,
+    akrosEnabled: true,
+    akrosDatabases: ['invercard_banco_itau'],
+    akrosHost: '',
+    akrosPort: 5433
 };
 
 router.get('/config', (req, res) => {
@@ -65,10 +69,24 @@ router.get('/config', (req, res) => {
 
 router.post('/config', (req, res) => {
     try {
-        const { contextPrompt, minSilenceMs } = req.body || {};
+        let current = { ...DEFAULT_CONFIG };
+        if (fs.existsSync(CONFIG_FILE)) {
+            try {
+                current = { ...current, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8')) };
+            } catch (_) {}
+        }
+        const { contextPrompt, minSilenceMs, akrosEnabled, akrosDatabases, akrosHost, akrosPort } = req.body || {};
+        const cleanDbs = Array.isArray(akrosDatabases)
+            ? [...new Set(akrosDatabases.map((d) => String(d || '').trim()).filter(Boolean))]
+            : current.akrosDatabases;
         const newConfig = {
-            contextPrompt: typeof contextPrompt === 'string' ? contextPrompt.trim() : DEFAULT_CONFIG.contextPrompt,
-            minSilenceMs: Number(minSilenceMs) || DEFAULT_CONFIG.minSilenceMs,
+            ...current,
+            contextPrompt: typeof contextPrompt === 'string' ? contextPrompt.trim() : current.contextPrompt,
+            minSilenceMs: Number(minSilenceMs) || current.minSilenceMs,
+            akrosEnabled: typeof akrosEnabled === 'boolean' ? akrosEnabled : current.akrosEnabled,
+            akrosDatabases: cleanDbs.length > 0 ? cleanDbs : DEFAULT_CONFIG.akrosDatabases,
+            akrosHost: typeof akrosHost === 'string' ? akrosHost.trim() : current.akrosHost,
+            akrosPort: Number(akrosPort) || current.akrosPort,
             updatedAt: new Date().toISOString()
         };
         fs.writeFileSync(CONFIG_FILE, JSON.stringify(newConfig, null, 2), 'utf-8');
@@ -365,6 +383,200 @@ router.post('/sync', (req, res) => {
     });
 
     res.json({ message: 'Auto-sincronización iniciada', args });
+});
+
+// --- HOMOLOGACIÓN MANUAL DE CEDENTES AKROS (SOLO SQLITE LOCAL) ---
+function openLocalSqliteRW() {
+    return new Promise((resolve, reject) => {
+        if (!fs.existsSync(DB_PATH)) {
+            return reject(new Error('SQLite local no disponible'));
+        }
+        const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READWRITE, (err) => {
+            if (err) return reject(err);
+            resolve(db);
+        });
+        db.on('error', () => {});
+    });
+}
+
+const sqlRun = (db, sql, params = []) =>
+    new Promise((resolve, reject) => db.run(sql, params, function (err) { err ? reject(err) : resolve(this); }));
+
+const sqlAll = (db, sql, params = []) =>
+    new Promise((resolve, reject) => db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows || []))));
+
+const sqlGet = (db, sql, params = []) =>
+    new Promise((resolve, reject) => db.get(sql, params, (err, row) => (err ? reject(err) : resolve(row || {}))));
+
+async function ensureHomologacionTable(db) {
+    await sqlRun(db, `
+        CREATE TABLE IF NOT EXISTS HOMOLOGACION_CEDENTE (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sistema_origen TEXT NOT NULL DEFAULT 'AKROS',
+            bd_origen TEXT NOT NULL,
+            empresa_origen TEXT NOT NULL DEFAULT '',
+            cedente_origen TEXT NOT NULL DEFAULT '',
+            cedente_homologado TEXT,
+            estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+            total_gestiones INTEGER DEFAULT 0,
+            ultima_vez_visto INTEGER DEFAULT 0,
+            actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(sistema_origen, bd_origen, empresa_origen, cedente_origen)
+        )
+    `);
+}
+
+router.get('/homologacion', async (req, res) => {
+    if (!fs.existsSync(DB_PATH)) {
+        return res.json({
+            local_only: true,
+            items: [],
+            cedentes_oficiales: [],
+            pendientes_en_gestion: 0
+        });
+    }
+    let db;
+    try {
+        db = await openLocalSqliteRW();
+        await ensureHomologacionTable(db);
+
+        const items = await sqlAll(db, `
+            SELECT id, sistema_origen, bd_origen, empresa_origen, cedente_origen,
+                   cedente_homologado, estado, total_gestiones, ultima_vez_visto, actualizado_en
+            FROM HOMOLOGACION_CEDENTE
+            ORDER BY CASE estado WHEN 'PENDIENTE' THEN 0 WHEN 'HOMOLOGADO' THEN 1 ELSE 2 END,
+                     total_gestiones DESC, id ASC
+        `);
+
+        const empRows = await sqlAll(db, `
+            SELECT DISTINCT empresa
+            FROM resumen_maestro
+            WHERE empresa IS NOT NULL
+              AND TRIM(empresa) != ''
+              AND UPPER(TRIM(empresa)) NOT IN ('PENDIENTE_HOMOLOGACION', 'IGNORAR_HOMOLOGACION', 'DESCONOCIDO')
+            ORDER BY empresa ASC
+        `).catch(() => []);
+
+        const pendRow = await sqlGet(db, `
+            SELECT COUNT(*) AS cnt
+            FROM GESTION
+            WHERE NOMBRE_CEDENTE = 'PENDIENTE_HOMOLOGACION'
+        `).catch(() => ({ cnt: 0 }));
+
+        const distStats = await sqlGet(db, `
+            SELECT
+                SUM(CASE WHEN SISTEMA_ORIGEN = 'AKROS' THEN 1 ELSE 0 END) AS akros_total,
+                SUM(CASE WHEN COALESCE(SISTEMA_ORIGEN, 'PYME') = 'PYME' THEN 1 ELSE 0 END) AS pyme_total
+            FROM GESTION
+        `).catch(() => ({ akros_total: 0, pyme_total: 0 }));
+
+        res.json({
+            local_only: false,
+            items,
+            cedentes_oficiales: empRows.map((r) => r.empresa),
+            pendientes_en_gestion: Number(pendRow?.cnt || 0),
+            akros_total: Number(distStats?.akros_total || 0),
+            pyme_total: Number(distStats?.pyme_total || 0)
+        });
+    } catch (e) {
+        console.error('Error listando homologación AKROS:', e);
+        res.status(500).json({ error: e.message });
+    } finally {
+        if (db) db.close();
+    }
+});
+
+router.post('/homologacion', async (req, res) => {
+    if (!fs.existsSync(DB_PATH)) {
+        return res.status(400).json({ error: 'Solo disponible en entorno local con TOKEM.db.' });
+    }
+    const body = req.body || {};
+    const updates = Array.isArray(body.items) ? body.items : [body];
+    if (!updates.length) {
+        return res.status(400).json({ error: 'No se recibieron registros para actualizar.' });
+    }
+
+    let db;
+    try {
+        db = await openLocalSqliteRW();
+        await ensureHomologacionTable(db);
+
+        let gestionesActualizadas = 0;
+        for (const u of updates) {
+            const id = Number(u.id);
+            const rawEstado = String(u.estado || '').trim().toUpperCase();
+            const cedHom = String(u.cedente_homologado || '').trim().toUpperCase();
+
+            let estado = rawEstado;
+            if (!['HOMOLOGADO', 'PENDIENTE', 'IGNORAR'].includes(estado)) {
+                estado = cedHom ? 'HOMOLOGADO' : 'PENDIENTE';
+            }
+            if (estado === 'HOMOLOGADO' && !cedHom) {
+                estado = 'PENDIENTE';
+            }
+
+            let rowMeta = null;
+            if (id > 0) {
+                rowMeta = await sqlGet(db, `SELECT * FROM HOMOLOGACION_CEDENTE WHERE id = ?`, [id]);
+                if (!rowMeta || !rowMeta.id) continue;
+                await sqlRun(
+                    db,
+                    `UPDATE HOMOLOGACION_CEDENTE
+                     SET cedente_homologado = ?, estado = ?, actualizado_en = CURRENT_TIMESTAMP
+                     WHERE id = ?`,
+                    [cedHom || null, estado, id]
+                );
+            } else if (u.bd_origen !== undefined) {
+                const bd = String(u.bd_origen || '').trim();
+                const empO = String(u.empresa_origen || '').trim().toUpperCase();
+                const cedO = String(u.cedente_origen || '').trim().toUpperCase();
+                await sqlRun(
+                    db,
+                    `INSERT INTO HOMOLOGACION_CEDENTE (sistema_origen, bd_origen, empresa_origen, cedente_origen, cedente_homologado, estado, actualizado_en)
+                     VALUES ('AKROS', ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                     ON CONFLICT(sistema_origen, bd_origen, empresa_origen, cedente_origen) DO UPDATE SET
+                        cedente_homologado = excluded.cedente_homologado,
+                        estado = excluded.estado,
+                        actualizado_en = CURRENT_TIMESTAMP`,
+                    [bd, empO, cedO, cedHom || null, estado]
+                );
+                rowMeta = { bd_origen: bd, empresa_origen: empO, cedente_origen: cedO };
+            }
+
+            if (rowMeta) {
+                const nuevoNombre =
+                    estado === 'HOMOLOGADO'
+                        ? cedHom
+                        : estado === 'IGNORAR'
+                            ? 'IGNORAR_HOMOLOGACION'
+                            : 'PENDIENTE_HOMOLOGACION';
+
+                const upd = await sqlRun(
+                    db,
+                    `UPDATE GESTION
+                     SET NOMBRE_CEDENTE = ?, EMPRESA = ?
+                     WHERE SISTEMA_ORIGEN = 'AKROS'
+                       AND COALESCE(BD_ORIGEN, '') = ?
+                       AND COALESCE(EMPRESA_RAW, '') = ?
+                       AND COALESCE(CEDENTE_RAW, '') = ?`,
+                    [nuevoNombre, nuevoNombre, rowMeta.bd_origen, rowMeta.empresa_origen || '', rowMeta.cedente_origen || '']
+                ).catch(() => ({ changes: 0 }));
+
+                gestionesActualizadas += Number(upd?.changes || 0);
+            }
+        }
+
+        res.json({
+            ok: true,
+            gestiones_actualizadas: gestionesActualizadas,
+            message: `Homologación guardada (${gestionesActualizadas.toLocaleString('es-CL')} gestiones actualizadas en GESTION).`
+        });
+    } catch (e) {
+        console.error('Error guardando homologación AKROS:', e);
+        res.status(500).json({ error: e.message });
+    } finally {
+        if (db) db.close();
+    }
 });
 
 module.exports = router;

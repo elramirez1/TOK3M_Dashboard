@@ -17,6 +17,7 @@ import json
 import sqlite3
 import re
 import time
+import socket
 import argparse
 from datetime import datetime, timedelta
 import unicodedata
@@ -96,6 +97,7 @@ DB_PATH = r"C:\Users\akros\Documents\Tok3m\database\TOKEM.db"
 AUDIO_RAW_DIR = r"C:\Users\akros\Documents\Grabaciones"
 AUDIO_DEST_DIR = r"C:\Users\akros\Documents\Audios"
 SQL_QUERY_PATH = os.path.join(SCRIPT_DIR, "gestion_invercard.sql")
+PIPELINE_CONFIG_PATH = os.path.join(SCRIPT_DIR, "pipeline_config.json")
 
 # Credenciales de red (vía puente en Mac 192.168.100.6)
 SQL_SERVER_HOST = "192.168.100.6"
@@ -104,6 +106,15 @@ SQL_SERVER_DB = "InverCard"
 SQL_SERVER_USER = "invercard"
 SQL_SERVER_PASS = "InverCard2021"
 SQL_SERVER_DRIVER = "ODBC Driver 17 for SQL Server"
+
+# Credenciales AKROS PostgreSQL (solo lectura SELECT, vía túnel SSH puerto 5433)
+AKROS_PG_USER = os.environ.get("AKROS_PG_USER", "akroslive")
+AKROS_PG_PASS = os.environ.get("AKROS_PG_PASS", "AkrosLive6749")
+AKROS_PG_PORT = int(os.environ.get("AKROS_PG_PORT", "5433"))
+AKROS_PG_HOSTS = ["127.0.0.1", "192.168.100.6"]
+AKROS_DEFAULT_DBS = ["invercard_banco_itau"]
+PENDIENTE_CEDENTE_TAG = "PENDIENTE_HOMOLOGACION"
+IGNORAR_CEDENTE_TAG = "IGNORAR_HOMOLOGACION"
 
 SFTP_HOST = "192.168.100.6"
 SFTP_PORT = 2222
@@ -126,12 +137,69 @@ def get_db_connection():
     conn.execute("PRAGMA temp_store = MEMORY;")
     return conn
 
+def asegurar_esquema_homologacion(conn):
+    """Crea tabla HOMOLOGACION_CEDENTE y columnas de trazabilidad en GESTION si no existen."""
+    cur = conn.cursor()
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS HOMOLOGACION_CEDENTE (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sistema_origen TEXT NOT NULL DEFAULT 'AKROS',
+        bd_origen TEXT NOT NULL,
+        empresa_origen TEXT NOT NULL DEFAULT '',
+        cedente_origen TEXT NOT NULL DEFAULT '',
+        cedente_homologado TEXT,
+        estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+        total_gestiones INTEGER DEFAULT 0,
+        ultima_vez_visto INTEGER DEFAULT 0,
+        actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(sistema_origen, bd_origen, empresa_origen, cedente_origen)
+    );
+    """)
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS GESTION (
+        RUT_COMPLETO TEXT,
+        RUT INTEGER,
+        DV TEXT,
+        FECHA_GESTION INTEGER,
+        HORA_GESTION TEXT,
+        TELEFONO INTEGER,
+        RESULTADO_GESTION TEXT,
+        TIPO_CONTACTO TEXT,
+        COD_TIPO_CONTACTO TEXT,
+        OBSERVACION TEXT,
+        FECHA_COMPROMISO INTEGER,
+        MONTO_COMPROMISO REAL,
+        RUT_GESTOR TEXT,
+        NOMBRE_GESTOR TEXT,
+        COD_CEDENTE INTEGER,
+        NOMBRE_CEDENTE TEXT,
+        EMPRESA TEXT,
+        SISTEMA_ORIGEN TEXT DEFAULT 'PYME',
+        CEDENTE_RAW TEXT DEFAULT '',
+        EMPRESA_RAW TEXT DEFAULT '',
+        BD_ORIGEN TEXT DEFAULT ''
+    );
+    """)
+    existentes_g = {r[1] for r in cur.execute("PRAGMA table_info(GESTION)").fetchall()}
+    for col_name, col_def in [
+        ("SISTEMA_ORIGEN", "TEXT DEFAULT 'PYME'"),
+        ("CEDENTE_RAW", "TEXT DEFAULT ''"),
+        ("EMPRESA_RAW", "TEXT DEFAULT ''"),
+        ("BD_ORIGEN", "TEXT DEFAULT ''"),
+    ]:
+        if col_name not in existentes_g:
+            cur.execute(f"ALTER TABLE GESTION ADD COLUMN {col_name} {col_def};")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_gestion_fecha_tel ON GESTION(FECHA_GESTION, TELEFONO);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_gestion_homolog ON GESTION(SISTEMA_ORIGEN, BD_ORIGEN, EMPRESA_RAW, CEDENTE_RAW);")
+    conn.commit()
+
+
 def asegurar_indices_bd():
     """Garantiza la existencia de índices y tablas de resiliencia total"""
     conn = get_db_connection()
+    asegurar_esquema_homologacion(conn)
     cur = conn.cursor()
     cur.execute("CREATE INDEX IF NOT EXISTS idx_grabaciones_fecha_tel ON GRABACIONES(FECHA_GESTION, TELEFONO);")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_gestion_fecha_tel ON GESTION(FECHA_GESTION, TELEFONO);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_transcripcion_fecha ON TRANSCRIPCION(FECHA_GESTION);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_transcripcion_fecha_tel ON TRANSCRIPCION(FECHA_GESTION, TELEFONO);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_resumen_maestro_ymd ON resumen_maestro(ymd);")
@@ -200,68 +268,122 @@ def emitir(tipo, mensaje="", porcentaje=None, etapa=None, stats=None):
     print(json.dumps(payload, ensure_ascii=False), flush=True)
 
 # -----------------------------------------------------------------------------
-# ETAPA 1: CARGAR GESTIONES DESDE SQL SERVER
+# ETAPA 1: CARGAR GESTIONES DESDE PYME (SQL SERVER) + AKROS (POSTGRES)
 # -----------------------------------------------------------------------------
-def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
-    t0_etapa = time.perf_counter()
-    emitir("progreso", "Conectando a SQL Server InverCard...", porcentaje=5, etapa="gestiones", stats=stats)
-    import pyodbc
+def _cargar_pipeline_config():
+    cfg = {
+        "akrosEnabled": True,
+        "akrosDatabases": list(AKROS_DEFAULT_DBS),
+        "akrosHost": "",
+        "akrosPort": AKROS_PG_PORT,
+    }
+    try:
+        if os.path.exists(PIPELINE_CONFIG_PATH):
+            with open(PIPELINE_CONFIG_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                if "akrosEnabled" in data:
+                    cfg["akrosEnabled"] = bool(data["akrosEnabled"])
+                if isinstance(data.get("akrosDatabases"), list):
+                    dbs = [str(x).strip() for x in data["akrosDatabases"] if str(x).strip()]
+                    if dbs:
+                        cfg["akrosDatabases"] = dbs
+                if isinstance(data.get("akrosHost"), str):
+                    cfg["akrosHost"] = data["akrosHost"].strip()
+                if data.get("akrosPort"):
+                    cfg["akrosPort"] = int(data["akrosPort"])
+    except Exception:
+        pass
+    return cfg
 
-    conn_str = (
-        f"DRIVER={{{SQL_SERVER_DRIVER}}};"
-        f"SERVER={SQL_SERVER_HOST};"
-        f"DATABASE={SQL_SERVER_DB};"
-        f"UID={SQL_SERVER_USER};"
-        f"PWD={SQL_SERVER_PASS};"
-    )
-    
-    with open(SQL_QUERY_PATH, "r", encoding="utf-8") as f:
-        query_template = f.read()
-    
-    query = query_template.format(
-        Inicio=inicio_ymd,
-        Termino=fin_ymd,
-        Hora_Inicio='08:00:00',
-        Hora_Termino='20:00:00'
-    )
 
-    emitir("log", f"Consultando gestiones para período {inicio_ymd} - {fin_ymd}...")
-    conn_sql = pyodbc.connect(conn_str, timeout=10)
-    df = pd.read_sql(query, conn_sql)
-    conn_sql.close()
-    
-    emitir("log", f"Registros recuperados de SQL Server: {len(df)}")
-    if df.empty:
-        emitir("log", "No se encontraron gestiones en el período.")
+def _resolver_host_akros(port, host_override=""):
+    candidatos = [host_override] if host_override else AKROS_PG_HOSTS
+    for host in candidatos:
+        if not host:
+            continue
+        try:
+            with socket.create_connection((host, int(port)), timeout=1.5):
+                return host
+        except OSError:
+            continue
+    return None
+
+
+def _safe_rut_digits(x):
+    try:
+        s = str(x).strip()
+        digits = re.sub(r'\D', '', s[:-1] if len(s) > 1 else s)
+        return int(digits) if digits else 0
+    except Exception:
         return 0
 
-    # Normalización ultra-segura contra nulos, 'None' y formatos no estándar
-    df['FECHA GESTION'] = pd.to_datetime(pd.to_numeric(df['FECHA GESTION'], errors='coerce').fillna(inicio_ymd).astype(np.int64).astype(str), format='%Y%m%d', errors='coerce').dt.strftime('%d/%m/%Y')
-    
+
+def _clean_telefono_int(series):
+    s = (
+        series.fillna("")
+        .astype(str)
+        .str.strip()
+        .str.replace(r"\.0$", "", regex=True)
+        .str.replace(r"\D", "", regex=True)
+    )
+    return pd.to_numeric(s, errors="coerce").fillna(0).astype(np.int64)
+
+
+def _cargar_df_pyme(inicio_ymd, fin_ymd):
+    try:
+        import pyodbc
+        conn_str = (
+            f"DRIVER={{{SQL_SERVER_DRIVER}}};"
+            f"SERVER={SQL_SERVER_HOST};"
+            f"DATABASE={SQL_SERVER_DB};"
+            f"UID={SQL_SERVER_USER};"
+            f"PWD={SQL_SERVER_PASS};"
+        )
+        with open(SQL_QUERY_PATH, "r", encoding="utf-8") as f:
+            query_template = f.read()
+
+        query = query_template.format(
+            Inicio=inicio_ymd,
+            Termino=fin_ymd,
+            Hora_Inicio='08:00:00',
+            Hora_Termino='20:00:00'
+        )
+        emitir("log", f"Consultando PYME (SQL Server) para período {inicio_ymd} - {fin_ymd}...")
+        conn_sql = pyodbc.connect(conn_str, timeout=10)
+        df = pd.read_sql(query, conn_sql)
+        conn_sql.close()
+    except Exception as e:
+        emitir("log", f"⚠️ No se pudo consultar PYME SQL Server ({e}). Continuando...")
+        return pd.DataFrame()
+
+    emitir("log", f"Registros recuperados de PYME SQL Server: {len(df):,}")
+    if df.empty:
+        return pd.DataFrame()
+
+    df['FECHA GESTION'] = pd.to_datetime(
+        pd.to_numeric(df['FECHA GESTION'], errors='coerce').fillna(inicio_ymd).astype(np.int64).astype(str),
+        format='%Y%m%d', errors='coerce'
+    ).dt.strftime('%d/%m/%Y')
+
     fc_num = pd.to_numeric(df['FECHA COMPROMISO'], errors='coerce').fillna(0).astype(np.int64).astype(str)
     df['FECHA COMPROMISO'] = pd.to_datetime(fc_num, format='%Y%m%d', errors='coerce')
     df.loc[df['COD TIPO CONTACTO'] != 'CP', 'FECHA COMPROMISO'] = pd.NaT
     mask = (df['COD TIPO CONTACTO'] == 'CP') & df['FECHA COMPROMISO'].isna()
-    df.loc[mask, 'FECHA COMPROMISO'] = (pd.to_datetime(df.loc[mask, 'FECHA GESTION'], format='%d/%m/%Y', errors='coerce') + pd.Timedelta(days=3))
+    df.loc[mask, 'FECHA COMPROMISO'] = pd.to_datetime(df.loc[mask, 'FECHA GESTION'], format='%d/%m/%Y', errors='coerce') + pd.Timedelta(days=3)
     df['FECHA COMPROMISO'] = df['FECHA COMPROMISO'].dt.strftime('%d/%m/%Y')
-    
-    # Extracción de RUT y DV a prueba de nulos y cadenas erróneas
-    def safe_rut(x):
-        try:
-            s = str(x).strip()
-            digits = re.sub(r'\D', '', s[:-1] if len(s) > 1 else s)
-            return int(digits) if digits else 0
-        except Exception:
-            return 0
 
     df = df[df['RUT COMPLETO'].apply(lambda x: isinstance(x, str) and len(x) > 0 and bool(re.search(r'\d', x)))]
-    df['RUT'] = df['RUT COMPLETO'].apply(safe_rut)
+    df['RUT'] = df['RUT COMPLETO'].apply(_safe_rut_digits)
     df['DV'] = df['RUT COMPLETO'].astype(str).str[-1].str.upper()
+    df['COD TIPO CONTACTO'] = df['COD TIPO CONTACTO'].fillna('').astype(str).str.strip().str.upper()
     df['TIPO CONTACTO'] = df['COD TIPO CONTACTO'].apply(lambda x: 'DIRECTO' if x in ['CP', 'CD'] else 'INDIRECTO' if x == 'CI' else 'SIN CONTACTO')
-    df['NOMBRE CEDENTE'] = df['NOMBRE CEDENTE'].fillna('DESCONOCIDO').astype(str).str.upper()
+    df['NOMBRE CEDENTE'] = df['NOMBRE CEDENTE'].fillna('DESCONOCIDO').astype(str).str.strip().str.upper()
+    df['EMPRESA'] = df['EMPRESA'].fillna('').astype(str).str.strip().str.upper()
     df['NOMBRE GESTOR'] = df['NOMBRE GESTOR'].fillna('DESCONOCIDO').astype(str).str.strip()
-    df['TELEFONO'] = pd.to_numeric(df['TELEFONO'], errors='coerce').fillna(0).astype(np.int64)
+    df['TELEFONO'] = _clean_telefono_int(df['TELEFONO'])
     df['OBSERVACION'] = df['OBSERVACION'].fillna('').astype(str).str.replace(';', '').str.replace(',', '')
+    df['HORA GESTION'] = df['HORA GESTION'].fillna('00:00:00').astype(str).str.strip().str[:8]
 
     df.rename(columns={
         'RUT COMPLETO': 'RUT_COMPLETO',
@@ -283,19 +405,265 @@ def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
     df['FECHA_GESTION'] = pd.to_numeric(fg_series, errors='coerce').fillna(inicio_ymd).astype(np.int64)
     fc_series = pd.to_datetime(df['FECHA_COMPROMISO'], format='%d/%m/%Y', errors='coerce').dt.strftime('%Y%m%d')
     df['FECHA_COMPROMISO'] = pd.to_numeric(fc_series, errors='coerce').fillna(0).astype(np.int64)
+    df['SISTEMA_ORIGEN'] = 'PYME'
+    df['CEDENTE_RAW'] = df['NOMBRE_CEDENTE']
+    df['EMPRESA_RAW'] = df['EMPRESA']
+    df['BD_ORIGEN'] = ''
+    return df
 
-    # Inserción en SQLite optimizado
+
+def _cargar_df_akros(inicio_ymd, fin_ymd, conn_lite):
+    cfg = _cargar_pipeline_config()
+    if not cfg["akrosEnabled"] or not cfg["akrosDatabases"]:
+        emitir("log", "Ingesta AKROS deshabilitada o sin BDs configuradas.")
+        return pd.DataFrame()
+
+    host_akros = _resolver_host_akros(cfg["akrosPort"], cfg["akrosHost"])
+    if not host_akros:
+        emitir("log", f"⚠️ Túnel SSH AKROS no disponible en puerto {cfg['akrosPort']} (127.0.0.1 / 192.168.100.6). Omitiendo AKROS en esta corrida.")
+        return pd.DataFrame()
+
+    try:
+        import psycopg2
+    except ImportError:
+        emitir("log", "⚠️ psycopg2 no instalado en Python; omitiendo AKROS.")
+        return pd.DataFrame()
+
+    frames = []
+    query_akros = """
+        SELECT
+            rut_completo AS "RUT COMPLETO",
+            rut AS "RUT",
+            dv AS "DV",
+            fecha_gestion AS "FECHA GESTION",
+            hora_gestion AS "HORA GESTION",
+            telefono AS "TELEFONO",
+            resultado_gestion AS "RESULTADO GESTION",
+            tipo_contacto AS "TIPO CONTACTO",
+            cod_tipo_contacto AS "COD TIPO CONTACTO",
+            fecha_compromiso AS "FECHA COMPROMISO",
+            nombre_gestor AS "NOMBRE GESTOR",
+            cedente AS "NOMBRE CEDENTE",
+            empresa AS "EMPRESA",
+            observacion AS "OBSERVACION"
+        FROM public.gestion
+        WHERE fecha_gestion BETWEEN %s AND %s
+    """
+
+    for db_name in cfg["akrosDatabases"]:
+        try:
+            emitir("log", f"Consultando AKROS (solo lectura SELECT) en {host_akros}:{cfg['akrosPort']}/{db_name}...")
+            conn_pg = psycopg2.connect(
+                host=host_akros,
+                port=cfg["akrosPort"],
+                dbname=db_name,
+                user=AKROS_PG_USER,
+                password=AKROS_PG_PASS,
+                connect_timeout=5,
+            )
+            df_db = pd.read_sql_query(query_akros, conn_pg, params=(int(inicio_ymd), int(fin_ymd)))
+            conn_pg.close()
+        except Exception as e:
+            emitir("log", f"⚠️ Error consultando BD AKROS '{db_name}': {e}")
+            continue
+
+        emitir("log", f"Registros recuperados de AKROS ({db_name}): {len(df_db):,}")
+        if df_db.empty:
+            continue
+
+        df_db['RUT'] = pd.to_numeric(df_db['RUT'], errors='coerce').fillna(0).astype(np.int64)
+        df_db = df_db[df_db['RUT'] > 0].copy()
+        if df_db.empty:
+            continue
+
+        df_db['DV'] = df_db['DV'].fillna('').astype(str).str.strip().str.upper()
+        df_db['RUT_COMPLETO'] = df_db['RUT COMPLETO'].fillna('').astype(str).str.strip().str.upper()
+        mask_rut_vacio = df_db['RUT_COMPLETO'] == ''
+        df_db.loc[mask_rut_vacio, 'RUT_COMPLETO'] = df_db.loc[mask_rut_vacio, 'RUT'].astype(str) + '-' + df_db.loc[mask_rut_vacio, 'DV']
+
+        fg_num = pd.to_numeric(df_db['FECHA GESTION'], errors='coerce').fillna(inicio_ymd).astype(np.int64)
+        fg_dt = pd.to_datetime(fg_num.astype(str), format='%Y%m%d', errors='coerce')
+
+        fc_num = pd.to_numeric(df_db['FECHA COMPROMISO'], errors='coerce').fillna(0).astype(np.int64)
+        fc_dt = pd.to_datetime(fc_num.astype(str), format='%Y%m%d', errors='coerce')
+
+        df_db['COD_TIPO_CONTACTO'] = df_db['COD TIPO CONTACTO'].fillna('').astype(str).str.strip().str.upper()
+        fc_dt = fc_dt.where(df_db['COD_TIPO_CONTACTO'] == 'CP', pd.NaT)
+        mask_cp_sin_fec = (df_db['COD_TIPO_CONTACTO'] == 'CP') & fc_dt.isna()
+        fc_dt.loc[mask_cp_sin_fec] = fg_dt.loc[mask_cp_sin_fec] + pd.Timedelta(days=3)
+
+        df_db['FECHA_GESTION'] = pd.to_numeric(fg_dt.dt.strftime('%Y%m%d'), errors='coerce').fillna(inicio_ymd).astype(np.int64)
+        df_db['FECHA_COMPROMISO'] = pd.to_numeric(fc_dt.dt.strftime('%Y%m%d'), errors='coerce').fillna(0).astype(np.int64)
+        df_db['HORA_GESTION'] = df_db['HORA GESTION'].fillna('00:00:00').astype(str).str.strip().str[:8]
+        df_db['TELEFONO'] = _clean_telefono_int(df_db['TELEFONO'])
+        df_db['RESULTADO_GESTION'] = df_db['RESULTADO GESTION'].fillna('').astype(str).str.strip()
+        df_db['TIPO_CONTACTO'] = df_db['COD_TIPO_CONTACTO'].apply(
+            lambda x: 'DIRECTO' if x in ['CP', 'CD'] else 'INDIRECTO' if x == 'CI' else 'SIN CONTACTO'
+        )
+        df_db['OBSERVACION'] = (
+            df_db['OBSERVACION'].fillna('').astype(str)
+            .str.replace(r'[\r\n\t]+', ' ', regex=True)
+            .str.replace(';', '', regex=False)
+            .str.replace(',', '', regex=False)
+            .str.replace(r'\s+', ' ', regex=True)
+            .str.strip()
+        )
+        df_db['MONTO_COMPROMISO'] = 0
+        df_db['RUT_GESTOR'] = ''
+        df_db['NOMBRE_GESTOR'] = df_db['NOMBRE GESTOR'].fillna('DESCONOCIDO').astype(str).str.strip()
+        df_db['COD_CEDENTE'] = 0
+        df_db['BD_ORIGEN'] = db_name
+        df_db['CEDENTE_RAW'] = df_db['NOMBRE CEDENTE'].fillna('').astype(str).str.strip().str.upper()
+        df_db['EMPRESA_RAW'] = df_db['EMPRESA'].fillna('').astype(str).str.strip().str.upper()
+        df_db['SISTEMA_ORIGEN'] = 'AKROS'
+
+        # Registrar pares (bd_origen, empresa_origen, cedente_origen) y aplicar homologación estricta
+        cur = conn_lite.cursor()
+        combos = (
+            df_db.groupby(['EMPRESA_RAW', 'CEDENTE_RAW'], dropna=False)['FECHA_GESTION']
+            .max()
+            .reset_index()
+        )
+        for _, c_row in combos.iterrows():
+            emp_orig = str(c_row['EMPRESA_RAW'] or '')
+            ced_orig = str(c_row['CEDENTE_RAW'] or '')
+            ult_fec = int(c_row['FECHA_GESTION'] or fin_ymd)
+            cur.execute("""
+                INSERT INTO HOMOLOGACION_CEDENTE (
+                    sistema_origen, bd_origen, empresa_origen, cedente_origen, estado, ultima_vez_visto
+                ) VALUES ('AKROS', ?, ?, ?, 'PENDIENTE', ?)
+                ON CONFLICT(sistema_origen, bd_origen, empresa_origen, cedente_origen) DO UPDATE SET
+                    ultima_vez_visto = MAX(HOMOLOGACION_CEDENTE.ultima_vez_visto, excluded.ultima_vez_visto)
+            """, (db_name, emp_orig, ced_orig, ult_fec))
+        conn_lite.commit()
+
+        hom_rows = cur.execute("""
+            SELECT empresa_origen, cedente_origen, cedente_homologado, estado
+            FROM HOMOLOGACION_CEDENTE
+            WHERE sistema_origen = 'AKROS' AND bd_origen = ?
+        """, (db_name,)).fetchall()
+        hom_map = {
+            (str(r[0] or ''), str(r[1] or '')): (str(r[3] or 'PENDIENTE').upper(), str(r[2] or '').strip().upper())
+            for r in hom_rows
+        }
+
+        pendientes_detectados = set()
+
+        def _resolver_cedente_fila(emp_o, ced_o):
+            estado_h, ced_h = hom_map.get((emp_o, ced_o), ('PENDIENTE', ''))
+            if estado_h == 'HOMOLOGADO' and ced_h:
+                return ced_h
+            if estado_h == 'IGNORAR':
+                return IGNORAR_CEDENTE_TAG
+            pendientes_detectados.add((emp_o, ced_o))
+            return PENDIENTE_CEDENTE_TAG
+
+        resolved = [
+            _resolver_cedente_fila(e_o, c_o)
+            for e_o, c_o in zip(df_db['EMPRESA_RAW'], df_db['CEDENTE_RAW'])
+        ]
+        df_db['NOMBRE_CEDENTE'] = resolved
+        df_db['EMPRESA'] = resolved
+
+        # Excluir filas marcadas como IGNORAR en tabla de homologación
+        ignoradas_cnt = int((df_db['NOMBRE_CEDENTE'] == IGNORAR_CEDENTE_TAG).sum())
+        if ignoradas_cnt > 0:
+            df_db = df_db[df_db['NOMBRE_CEDENTE'] != IGNORAR_CEDENTE_TAG].copy()
+            emitir("log", f"AKROS ({db_name}): {ignoradas_cnt:,} gestiones excluidas por regla IGNORAR en homologación.")
+
+        pendientes_cnt = int((df_db['NOMBRE_CEDENTE'] == PENDIENTE_CEDENTE_TAG).sum())
+        if pendientes_cnt > 0:
+            ejemplos = ", ".join([f"[empresa='{e}' | cedente='{c}']" for e, c in sorted(pendientes_detectados)[:5]])
+            emitir("log", f"⏳ AKROS ({db_name}): {pendientes_cnt:,} gestiones en espera de homologación manual de cedente ({ejemplos}). Asígnalas en Pipeline -> Homologación AKROS.")
+
+        cols_keep = [
+            'RUT_COMPLETO', 'RUT', 'DV', 'FECHA_GESTION', 'HORA_GESTION', 'TELEFONO',
+            'RESULTADO_GESTION', 'TIPO_CONTACTO', 'COD_TIPO_CONTACTO', 'OBSERVACION',
+            'FECHA_COMPROMISO', 'MONTO_COMPROMISO', 'RUT_GESTOR', 'NOMBRE_GESTOR',
+            'COD_CEDENTE', 'NOMBRE_CEDENTE', 'EMPRESA', 'SISTEMA_ORIGEN', 'CEDENTE_RAW', 'EMPRESA_RAW', 'BD_ORIGEN'
+        ]
+        frames.append(df_db[cols_keep])
+
+    if not frames:
+        return pd.DataFrame()
+    return pd.concat(frames, ignore_index=True)
+
+
+def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
+    t0_etapa = time.perf_counter()
+    emitir("progreso", "Conectando a fuentes de gestiones (PYME + AKROS)...", porcentaje=5, etapa="gestiones", stats=stats)
+
     conn_lite = get_db_connection()
+    asegurar_esquema_homologacion(conn_lite)
+
+    df_pyme = _cargar_df_pyme(inicio_ymd, fin_ymd)
+    df_akros = _cargar_df_akros(inicio_ymd, fin_ymd, conn_lite)
+
+    if df_pyme.empty and df_akros.empty:
+        conn_lite.close()
+        emitir("log", "No se encontraron gestiones en PYME ni en AKROS para el período.")
+        return 0
+
+    frames_all = [d for d in [df_akros, df_pyme] if not d.empty]
+    df = pd.concat(frames_all, ignore_index=True)
+
+    # Deduplicación obligatoria PYME + AKROS con prioridad AKROS > PYME
+    total_bruto = len(df)
+    df['_RUT_K'] = pd.to_numeric(df['RUT'], errors='coerce').fillna(0).astype(np.int64)
+    df['_FEC_K'] = pd.to_numeric(df['FECHA_GESTION'], errors='coerce').fillna(0).astype(np.int64)
+    df['_HOR_K'] = df['HORA_GESTION'].fillna('').astype(str).str.strip().str[:8]
+    df['_TEL_K'] = df['TELEFONO'].fillna(0).astype(np.int64).astype(str)
+    df['_COD_K'] = df['COD_TIPO_CONTACTO'].fillna('').astype(str).str.strip().str.upper()
+    df['_PRIO_SYS'] = df['SISTEMA_ORIGEN'].map({'AKROS': 0, 'PYME': 1}).fillna(9).astype(int)
+
+    df.sort_values(by=['_FEC_K', '_HOR_K', '_PRIO_SYS'], ascending=[False, False, True], inplace=True)
+    df.drop_duplicates(subset=['_RUT_K', '_FEC_K', '_HOR_K', '_TEL_K', '_COD_K'], keep='first', inplace=True)
+    df.drop(columns=['_RUT_K', '_FEC_K', '_HOR_K', '_TEL_K', '_COD_K', '_PRIO_SYS'], inplace=True)
+
+    duplicados_rem = total_bruto - len(df)
+    cnt_akros = int((df['SISTEMA_ORIGEN'] == 'AKROS').sum())
+    cnt_pyme = int((df['SISTEMA_ORIGEN'] == 'PYME').sum())
+    emitir("log", f"🛡️ Consolidado PYME+AKROS: {len(df):,} gestiones únicas (AKROS: {cnt_akros:,} | PYME: {cnt_pyme:,} | Duplicados removidos: {duplicados_rem:,}).")
+
+    # Alinear columnas exactamente con tabla GESTION en SQLite (excluyendo ID autoincrement)
     cur = conn_lite.cursor()
-    cur.execute(f"DELETE FROM GESTION WHERE FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd}")
-    df.to_sql('GESTION', conn_lite, if_exists='append', index=False)
+    cols_sqlite = [
+        r[1] for r in cur.execute("PRAGMA table_info(GESTION)").fetchall()
+        if r[1].upper() != "ID"
+    ]
+    for int_col in ['RUT', 'FECHA_GESTION', 'TELEFONO', 'FECHA_COMPROMISO', 'MONTO_COMPROMISO', 'COD_CEDENTE']:
+        if int_col in df.columns:
+            df[int_col] = pd.to_numeric(df[int_col], errors='coerce').fillna(0).astype(np.int64)
+    for c in cols_sqlite:
+        if c not in df.columns:
+            df[c] = ""
+    df_insert = df[cols_sqlite]
+
+    cur.execute(f"DELETE FROM GESTION WHERE FECHA_GESTION BETWEEN {int(inicio_ymd)} AND {int(fin_ymd)}")
+    df_insert.to_sql('GESTION', conn_lite, if_exists='append', index=False)
+
+    # Actualizar conteo real en HOMOLOGACION_CEDENTE
+    cur.execute("""
+        UPDATE HOMOLOGACION_CEDENTE
+        SET total_gestiones = (
+            SELECT COUNT(*) FROM GESTION g
+            WHERE g.SISTEMA_ORIGEN = 'AKROS'
+              AND COALESCE(g.BD_ORIGEN, '') = HOMOLOGACION_CEDENTE.bd_origen
+              AND COALESCE(g.EMPRESA_RAW, '') = HOMOLOGACION_CEDENTE.empresa_origen
+              AND COALESCE(g.CEDENTE_RAW, '') = HOMOLOGACION_CEDENTE.cedente_origen
+        )
+        WHERE sistema_origen = 'AKROS'
+    """)
     conn_lite.commit()
     conn_lite.close()
 
-    total_cargados = len(df)
+    total_cargados = len(df_insert)
     t_duracion = time.perf_counter() - t0_etapa
     u_tiempo = t_duracion / max(1, total_cargados)
     stats["gestiones"] = total_cargados
+    stats["gestiones_akros"] = cnt_akros
+    stats["gestiones_pyme"] = cnt_pyme
+    stats["duplicados_removidos"] = duplicados_rem
     stats.setdefault("tiempos", {})["gestiones"] = {
         "duracion_seg": round(t_duracion, 2),
         "registros": total_cargados,
@@ -303,8 +671,8 @@ def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
         "tasa": f"{total_cargados/max(0.001, t_duracion):.1f} reg/s"
     }
     emitir("log", f"⏱️ Ingesta Gestiones finalizada en {t_duracion:.1f}s ({u_tiempo:.4f}s/gestión | {total_cargados/max(0.001, t_duracion):.1f} reg/s).")
-    emitir("log", f"Gestiones guardadas en base de datos: {total_cargados}")
-    emitir("progreso", f"Gestiones guardadas ({total_cargados})", porcentaje=18, etapa="gestiones", stats=stats)
+    emitir("log", f"Gestiones guardadas en base de datos: {total_cargados:,}")
+    emitir("progreso", f"Gestiones guardadas ({total_cargados:,})", porcentaje=18, etapa="gestiones", stats=stats)
     return total_cargados
 
 # -----------------------------------------------------------------------------
@@ -529,7 +897,8 @@ def etapa_match_grabaciones(inicio_ymd, fin_ymd, stats):
       ON GESTION.FECHA_GESTION = GRABACIONES.FECHA_GESTION
       AND GESTION.TELEFONO = GRABACIONES.TELEFONO
     WHERE GESTION.COD_TIPO_CONTACTO IN ('CP', 'CD', 'CI')
-      AND GESTION.FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd};
+      AND GESTION.FECHA_GESTION BETWEEN {inicio_ymd} AND {fin_ymd}
+      AND COALESCE(GESTION.NOMBRE_CEDENTE, '') NOT IN ('', '{PENDIENTE_CEDENTE_TAG}', '{IGNORAR_CEDENTE_TAG}');
     """
 
     conn = get_db_connection()
@@ -2117,7 +2486,9 @@ def main():
                 q_match = f"""
                 SELECT COUNT(*) FROM GESTION
                 INNER JOIN GRABACIONES ON GESTION.FECHA_GESTION = GRABACIONES.FECHA_GESTION AND GESTION.TELEFONO = GRABACIONES.TELEFONO
-                WHERE GESTION.COD_TIPO_CONTACTO IN ('CP', 'CD', 'CI') AND GESTION.FECHA_GESTION BETWEEN {inicio} AND {fin}
+                WHERE GESTION.COD_TIPO_CONTACTO IN ('CP', 'CD', 'CI')
+                  AND GESTION.FECHA_GESTION BETWEEN {inicio} AND {fin}
+                  AND COALESCE(GESTION.NOMBRE_CEDENTE, '') NOT IN ('', '{PENDIENTE_CEDENTE_TAG}', '{IGNORAR_CEDENTE_TAG}')
                 """
                 stats["matches"] = conn_chk.execute(q_match).fetchone()[0]
                 conn_chk.close()
