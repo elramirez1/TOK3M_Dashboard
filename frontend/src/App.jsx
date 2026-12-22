@@ -41,6 +41,44 @@ const SERVER_URL = window.location.hostname.includes('railway.app')
 
 const api = axios.create({ baseURL: SERVER_URL });
 
+class ModuleErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMsg: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, errorMsg: error?.message || 'Error inesperado al renderizar el módulo.' };
+  }
+  componentDidCatch(error, info) {
+    console.error('Error en módulo:', error, info);
+  }
+  componentDidUpdate(prevProps) {
+    if (prevProps.viewKey !== this.props.viewKey && this.state.hasError) {
+      this.setState({ hasError: false, errorMsg: '' });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="bg-[#141d2f]/90 border border-rose-500/35 rounded-3xl p-8 text-center space-y-4">
+          <p className="text-sm font-black uppercase tracking-wider text-rose-300">
+            No se pudo cargar este módulo en la vista actual
+          </p>
+          <p className="text-xs text-gray-400 font-mono max-w-xl mx-auto">{this.state.errorMsg}</p>
+          <button
+            type="button"
+            onClick={() => { this.setState({ hasError: false, errorMsg: '' }); this.props.onGoHub?.(); }}
+            className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-black uppercase tracking-wider cursor-pointer"
+          >
+            Volver al HUB
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function App() {
   const [token, setToken] = useState(localStorage.getItem('token'));
   const [userRole, setUserRole] = useState(() => (localStorage.getItem('role') || 'ADMIN').toUpperCase());
@@ -926,6 +964,7 @@ function App() {
 
             {/* RENDERIZADO DE PÁGINAS */}
             <div className="w-full overflow-hidden">
+              <ModuleErrorBoundary viewKey={view} onGoHub={() => setView('menu')}>
               <Suspense fallback={<ModuleFallback />}>
               {view === 'resumen' && (
                 <Resumen
@@ -1102,6 +1141,7 @@ function App() {
                 />
               )}
               </Suspense>
+              </ModuleErrorBoundary>
             </div>
           </div>
         )}

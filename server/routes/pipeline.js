@@ -97,6 +97,17 @@ router.get('/eficiencia', (req, res) => {
 
     const { fechaInicio, fechaFin } = req.query;
 
+    if (!fs.existsSync(DB_PATH)) {
+        return res.json({
+            origen: 'railway',
+            disponible: false,
+            total_llamadas: 0,
+            ratio: 0,
+            ratio_porcentaje: '0.00%',
+            factor_aceleracion: '--'
+        });
+    }
+
     const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY, (err) => {
         if (err) {
             return res.status(500).json({ error: 'Error abriendo SQLite: ' + err.message });

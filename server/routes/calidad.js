@@ -445,40 +445,45 @@ router.get('/resumen-kpi', async (req, res) => {
 
 // NUEVO: Embudo de Corte de Llamadas (¿En qué fase cortan los clientes?)
 router.get('/embudo-corte', async (req, res) => {
-    const sqlite3 = require('sqlite3').verbose();
     const DB_PATH = process.env.SQLITE_DB_PATH || 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
-    const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY);
-    try {
-        const { whereSql, params } = buildTransProcFilter(req.query, ['FASE_CORTE IS NOT NULL']);
-
-        db.all(`
-            SELECT 
-                FASE_CORTE as fase_corte,
-                COUNT(*) as total,
-                ROUND(AVG(DUR), 1) as duracion_prom_seg,
-                ROUND(AVG(EVALUACION) * 100.0, 1) as nota_tradicional_pct,
-                ROUND(AVG(EVALUACION_HASTA_CORTE) * 100.0, 1) as nota_justa_pct,
-                SUM(COALESCE(ESCALAR_LLM, 0)) as escaladas_llm
-            FROM TRANSCRIPCION_PROCESADA
-            ${whereSql}
-            GROUP BY FASE_CORTE
-            ORDER BY FASE_CORTE ASC
-        `, params, (err, rows) => {
-            db.close();
-            if (err) return res.status(500).json({ error: err.message });
-            const totalGlobal = (rows || []).reduce((acc, r) => acc + (r.total || 0), 0);
-            res.json({
-                total: totalGlobal,
-                fases: (rows || []).map(r => ({
-                    ...r,
-                    porcentaje: totalGlobal > 0 ? parseFloat(((r.total * 100.0) / totalGlobal).toFixed(1)) : 0
-                }))
-            });
-        });
-    } catch (e) {
-        db.close();
-        res.status(500).json({ error: e.message });
+    if (!fs.existsSync(DB_PATH)) {
+        return res.json({ total: 0, fases: [], local_only: true });
     }
+    const sqlite3 = require('sqlite3').verbose();
+    const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY, (openErr) => {
+        if (openErr) return res.json({ total: 0, fases: [], local_only: true });
+        try {
+            const { whereSql, params } = buildTransProcFilter(req.query, ['FASE_CORTE IS NOT NULL']);
+
+            db.all(`
+                SELECT 
+                    FASE_CORTE as fase_corte,
+                    COUNT(*) as total,
+                    ROUND(AVG(DUR), 1) as duracion_prom_seg,
+                    ROUND(AVG(EVALUACION) * 100.0, 1) as nota_tradicional_pct,
+                    ROUND(AVG(EVALUACION_HASTA_CORTE) * 100.0, 1) as nota_justa_pct,
+                    SUM(COALESCE(ESCALAR_LLM, 0)) as escaladas_llm
+                FROM TRANSCRIPCION_PROCESADA
+                ${whereSql}
+                GROUP BY FASE_CORTE
+                ORDER BY FASE_CORTE ASC
+            `, params, (err, rows) => {
+                db.close();
+                if (err) return res.status(500).json({ error: err.message });
+                const totalGlobal = (rows || []).reduce((acc, r) => acc + (r.total || 0), 0);
+                res.json({
+                    total: totalGlobal,
+                    fases: (rows || []).map(r => ({
+                        ...r,
+                        porcentaje: totalGlobal > 0 ? parseFloat(((r.total * 100.0) / totalGlobal).toFixed(1)) : 0
+                    }))
+                });
+            });
+        } catch (e) {
+            db.close();
+            res.status(500).json({ error: e.message });
+        }
+    });
 });
 
 const CAL_FLAG_META = {

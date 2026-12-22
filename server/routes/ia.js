@@ -1,12 +1,22 @@
 const express = require('express');
+const fs = require('fs');
 const router = express.Router();
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 
 const DB_PATH = process.env.SQLITE_DB_PATH || 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
 
-function getDb() {
-    return new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY);
+function openDbReadOnly() {
+    return new Promise((resolve, reject) => {
+        if (!fs.existsSync(DB_PATH)) {
+            return reject(new Error('SQLite local no disponible'));
+        }
+        const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY, (err) => {
+            if (err) return reject(err);
+            resolve(db);
+        });
+        db.on('error', () => {});
+    });
 }
 
 const dbAll = (db, sql, params = []) => new Promise((resolve, reject) => {
@@ -125,7 +135,25 @@ function buildWhereClause(query) {
 // GET /api/ia/resumen - Macropanel de Eficacia, Acuerdos y Compliance
 // -----------------------------------------------------------------------------
 router.get('/resumen', async (req, res) => {
-    const db = getDb();
+    if (!fs.existsSync(DB_PATH)) {
+        return res.json({
+            local_only: true,
+            kpis: {
+                total_auditadas: 0, llamadas_evaluadas: 0, llamadas_breves: 0,
+                calidad_promedio_ia: 0, compromisos_firmes: 0, tasa_compromisos_firmes: 0,
+                compromisos_condicionales: 0, negociacion_abierta: 0, sin_acuerdo: 0,
+                alertas_compliance: 0, llamadas_con_alerta: 0, tasa_alertas: 0, tasa_hallazgos: 0,
+                tiempo_promedio_inferencia: 0
+            },
+            pauta_7_items: PAUTA_7_ITEMS.map(it => ({ ...it, cumplimiento: 0, fallos: 0 })),
+            top_riesgos: [],
+            distribucion_acuerdos: [],
+            distribucion_motivos: [],
+            distribucion_posturas: [],
+            ranking_ejecutivos: []
+        });
+    }
+    const db = await openDbReadOnly();
     try {
         const { whereSql, params } = buildWhereClause(req.query);
 
@@ -287,7 +315,14 @@ router.get('/resumen', async (req, res) => {
 // GET /api/ia/llamadas - Explorador Paginado con Filtros Avanzados
 // -----------------------------------------------------------------------------
 router.get('/llamadas', async (req, res) => {
-    const db = getDb();
+    if (!fs.existsSync(DB_PATH)) {
+        return res.json({
+            local_only: true,
+            llamadas: [],
+            pagination: { total: 0, page: 1, limit: 20, totalPages: 0 }
+        });
+    }
+    const db = await openDbReadOnly();
     try {
         const { whereSql, params } = buildWhereClause(req.query);
         const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -360,7 +395,10 @@ router.get('/llamadas', async (req, res) => {
 // GET /api/ia/llamada/:rowid - Ficha 360° del Caso (Expediente Completo)
 // -----------------------------------------------------------------------------
 router.get('/llamada/:rowid', async (req, res) => {
-    const db = getDb();
+    if (!fs.existsSync(DB_PATH)) {
+        return res.status(404).json({ error: 'Detalle IA disponible solo en servidor local con TOKEM.db.' });
+    }
+    const db = await openDbReadOnly();
     try {
         const rowid = parseInt(req.params.rowid, 10);
         if (isNaN(rowid)) {

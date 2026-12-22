@@ -17,6 +17,7 @@ let botSchemaReady = false;
 function getDb() {
     const sqlite3 = require('sqlite3').verbose();
     const db = new sqlite3.Database(DB_PATH);
+    db.on('error', () => {});
     if (!botSchemaReady) {
         botSchemaReady = true;
         db.serialize(() => {
@@ -74,6 +75,40 @@ function getDb() {
     }
     return db;
 }
+
+// Guard seguro para producción (Railway) donde BOT_QA.db local no existe
+router.use((req, res, next) => {
+    if (fs.existsSync(DB_PATH)) return next();
+    const p = req.path;
+    if (p === '/status' || p === '/reset-status' || p === '/ejecutar') return next();
+    if (p === '/kpis') {
+        return res.json({
+            local_only: true,
+            total: 0, discrepancias: 0, con_audio: 0, con_habla: 0,
+            tasa_discrepancia: 0, accuracy_audio: 0, falsos_silencios: 0,
+            sobrehablas: 0, desincronizaciones: 0, falsos_compromisos: 0,
+            falsos_negativos: 0, falsos_buzones: 0, falsos_equivocados: 0,
+            duracion_promedio_seg: 0,
+            banderas_q: { qcon: 0, qnc: 0, qrp: 0, qct: 0, qex: 0, qcp: 0, qsm: 0, qsh: 0, qcut: 0, qamb: 0 },
+            paridad_leyes: { ley_1_total: true, ley_2_contestadas: true, ley_3_respuesta: true, balance_perfecto: true }
+        });
+    }
+    if (p === '/flujos' || p === '/fechas' || p === '/evolucion') return res.json([]);
+    if (p === '/comparativa-dias') return res.json({ local_only: true, dias_disponibles: [], dia_a: null, dia_b: null, comparativa: null });
+    if (p === '/analisis-fallas') return res.json({ local_only: true, total_fallas: 0, por_turno: [], por_fase: [], detalle: [] });
+    if (p === '/llamadas') return res.json({ local_only: true, total: 0, page: 1, limit: 25, total_paginas: 0, registros: [] });
+    if (p === '/informes-ia') {
+        return res.json({
+            local_only: true,
+            fecha_analizada: 'todas',
+            fechas_disponibles: [],
+            flujo_analizado: 'todos',
+            kpis_resumen: { total_gestiones: 0, con_audio: 0, sin_audio: 0, discrepancias_totales: 0, accuracy_audio_pct: '0%', accuracy_global_pct: '0%', flujos: [] },
+            resumen_gerencial: 'Auditoría Bot QA disponible únicamente en el servidor local con BOT_QA.db.'
+        });
+    }
+    return res.status(404).json({ error: 'BOT_QA.db local no disponible en Railway.' });
+});
 
 // -----------------------------------------------------------------------------
 // 1. ENDPOINT: KPIS GENERALES DE AUDITORÍA BOT (Soporta filtro por flujo y fecha)
