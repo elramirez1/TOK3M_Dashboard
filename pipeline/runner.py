@@ -19,6 +19,8 @@ import re
 import time
 import socket
 import argparse
+import shutil
+import subprocess
 from datetime import datetime, timedelta
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -98,6 +100,7 @@ AUDIO_RAW_DIR = r"C:\Users\akros\Documents\Grabaciones"
 AUDIO_DEST_DIR = r"C:\Users\akros\Documents\Audios"
 SQL_QUERY_PATH = os.path.join(SCRIPT_DIR, "gestion_invercard.sql")
 PIPELINE_CONFIG_PATH = os.path.join(SCRIPT_DIR, "pipeline_config.json")
+SYNC_RAILWAY_PATH = os.path.join(SCRIPT_DIR, "sync_railway.js")
 
 # Credenciales de red (vía puente en Mac 192.168.100.6)
 SQL_SERVER_HOST = "192.168.100.6"
@@ -2405,6 +2408,42 @@ def auto_sanar_y_sincronizar_dashboard(stats=None, inicio_filtro=None, fin_filtr
 # -----------------------------------------------------------------------------
 # MAIN CLI RUNNER
 # -----------------------------------------------------------------------------
+def sincronizar_railway_automatico():
+    """Sube incrementalmente días faltantes/actualizados de resumen_maestro y snapshots hacia Railway."""
+    if not os.path.exists(SYNC_RAILWAY_PATH):
+        emitir("log", f"⚠️ No se encontró {SYNC_RAILWAY_PATH}; omitiendo subida automática a Railway.")
+        return False
+
+    node_exe = shutil.which("node") or "node"
+    emitir("log", "☁️ Sincronizando automáticamente métricas nuevas con Railway PostgreSQL...")
+    try:
+        env_sub = os.environ.copy()
+        env_sub["SQLITE_DB_PATH"] = DB_PATH.replace("\\", "/")
+        proc = subprocess.run(
+            [node_exe, SYNC_RAILWAY_PATH],
+            cwd=os.path.dirname(SCRIPT_DIR),
+            env=env_sub,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300
+        )
+        for linea in (proc.stdout or "").splitlines():
+            l = linea.strip()
+            if l:
+                emitir("log", f"  [Railway] {l}")
+        if proc.returncode == 0:
+            emitir("log", "✅ Base de datos en Railway sincronizada automáticamente.")
+            return True
+        err_txt = (proc.stderr or "").strip().splitlines()[-1:] or ["Error desconocido"]
+        emitir("log", f"⚠️ Sincronización Railway finalizó con código {proc.returncode}: {err_txt[0]}")
+        return False
+    except Exception as e:
+        emitir("log", f"⚠️ No se pudo sincronizar con Railway en este momento ({e}).")
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=f"TOK3M Core Pipeline Runner v{PIPELINE_VERSION}")
     parser.add_argument("--inicio", type=int, default=0, help="Fecha inicio YYYYMMDD")
@@ -2428,6 +2467,7 @@ def main():
     if args.auto_sync:
         emitir("inicio", "Iniciando modo Auto-Sincronización de llamadas huérfanas...", porcentaje=50, stats=stats)
         auto_sanar_y_sincronizar_dashboard(stats, inicio_filtro=args.inicio if args.inicio > 0 else None, fin_filtro=args.fin if args.fin > 0 else None)
+        sincronizar_railway_automatico()
         emitir("fin", "Auto-sincronización finalizada exitosamente.", porcentaje=100, stats=stats)
         return
 
@@ -2519,6 +2559,7 @@ def main():
             calcular_resumen_operativo()
         except Exception:
             pass
+        sincronizar_railway_automatico()
 
 if __name__ == "__main__":
     main()
