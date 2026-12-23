@@ -344,10 +344,12 @@ const CustomTooltip = ({ active, payload, label }) => {
   return null;
 };
 
-const EvolucionTooltip = ({ active, payload }) => {
+const EvolucionTooltip = ({ active, payload, mode = 'tendencia' }) => {
   if (active && payload && payload.length) {
     const row = payload[0].payload || {};
-    const val = Number(payload[0].value || 0);
+    const val = Number(row.FINAL ?? payload[0].value ?? 0);
+    const ma7 = row.MA7 !== null && row.MA7 !== undefined ? Number(row.MA7) : null;
+    const gest = Number(row.total_gestiones || 0);
     const raw = String(row.fecha || '');
     const fechaFmt = raw.length === 8 ? `${raw.slice(6, 8)}/${raw.slice(4, 6)}/${raw.slice(0, 4)}` : raw;
     const status = val >= 70
@@ -356,17 +358,51 @@ const EvolucionTooltip = ({ active, payload }) => {
       ? { label: 'Atención', cls: 'text-amber-300 bg-amber-500/15 border-amber-500/40', color: '#f59e0b' }
       : { label: 'Crítico', cls: 'text-rose-300 bg-rose-500/15 border-rose-500/40', color: '#f43f5e' };
 
+    const fasesRows = [
+      { k: 'FASE_1', label: 'F1 Apertura', color: '#38bdf8' },
+      { k: 'FASE_2', label: 'F2 Trato/Valid.', color: '#a855f7' },
+      { k: 'FASE_3', label: 'F3 Gestión/Deuda', color: '#f59e0b' },
+      { k: 'FASE_4', label: 'F4 Cierre', color: '#10b981' },
+    ].filter(f => row[f.k] !== null && row[f.k] !== undefined);
+
     return (
-      <div className="bg-[#0B0F19]/95 border border-white/15 p-3 rounded-xl shadow-2xl backdrop-blur-xl">
-        <div className="flex items-center justify-between gap-3 mb-1">
-          <span className="text-[10px] font-bold text-gray-400 uppercase">{fechaFmt}</span>
+      <div className="bg-[#0B0F19]/95 border border-white/15 p-3.5 rounded-2xl shadow-2xl backdrop-blur-xl min-w-[210px]">
+        <div className="flex items-center justify-between gap-3 mb-1.5 border-b border-white/10 pb-1.5">
+          <span className="text-[10px] font-bold text-gray-300 uppercase font-mono">{fechaFmt}</span>
           <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase border ${status.cls}`}>
             {status.label}
           </span>
         </div>
-        <div className="text-xl font-black font-mono" style={{ color: status.color }}>
-          {val.toFixed(1)}%
+        <div className="flex items-baseline justify-between gap-4">
+          <div>
+            <div className="text-[9px] uppercase font-bold text-gray-400">Nota Final</div>
+            <div className="text-xl font-black font-mono leading-tight" style={{ color: status.color }}>
+              {val.toFixed(1)}%
+            </div>
+          </div>
+          {ma7 !== null && (
+            <div className="text-right">
+              <div className="text-[9px] uppercase font-bold text-cyan-400">Tendencia 7d</div>
+              <div className="text-sm font-black font-mono text-cyan-300">{ma7.toFixed(1)}%</div>
+            </div>
+          )}
         </div>
+        {gest > 0 && (
+          <div className="mt-1.5 text-[10px] text-gray-400 flex justify-between">
+            <span>Gestiones del día</span>
+            <span className="font-mono font-bold text-white">{gest.toLocaleString('es-CL')}</span>
+          </div>
+        )}
+        {fasesRows.length > 0 && (
+          <div className={`mt-2 pt-2 border-t border-white/10 grid grid-cols-2 gap-x-3 gap-y-1 ${mode === 'fases' ? '' : 'opacity-85'}`}>
+            {fasesRows.map(f => (
+              <div key={f.k} className="flex items-center justify-between gap-1.5 text-[10px]">
+                <span className="font-bold truncate" style={{ color: f.color }}>{f.label.split(' ')[0]}</span>
+                <span className="font-mono font-black text-gray-200">{Number(row[f.k]).toFixed(1)}%</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -512,6 +548,8 @@ const Calidad = ({
   const [exportingPdf, setExportingPdf] = useState(false);
   const [evidenciaModal, setEvidenciaModal] = useState({ open: false, tipo: 'FINAL', title: '', subtitle: '', emps: null, ejes: null });
   const [varDetalleModal, setVarDetalleModal] = useState({ open: false, variable: '', title: '', subtitle: '', color: '#38bdf8' });
+  const [evolHeroMode, setEvolHeroMode] = useState('tendencia'); // 'tendencia' | 'fases'
+  const [showEvolVol, setShowEvolVol] = useState(true);
   const [aporteGroupBy, setAporteGroupBy] = useState('ejecutivo'); // 'ejecutivo' | 'empresa'
   const [aporteFase, setAporteFase] = useState('todas'); // 'todas' | '1' | '2' | '3' | '4'
   const [aporteData, setAporteData] = useState({ totales_fase: {}, rows: [] });
@@ -791,43 +829,117 @@ const Calidad = ({
     return sampled;
   }, [evolucion]);
 
-  // SERIE Y BANDAS DINÁMICAS PARA EVOLUCIÓN HISTÓRICA PROMEDIO FINAL
+  // SERIE, MEDIA MÓVIL, DESCOMPOSICIÓN POR FASES Y BANDAS DINÁMICAS PARA EVOLUCIÓN HISTÓRICA PROMEDIO FINAL
   const evolucionHero = useMemo(() => {
     const arr = Array.isArray(evolucion) ? evolucion : [];
-    const series = arr.length <= 160
-      ? arr
+    const fmtFechaCorta = (f) => {
+      const s = String(f || '');
+      return s.length === 8 ? `${s.slice(6, 8)}/${s.slice(4, 6)}` : s;
+    };
+
+    const faseKeys = { 1: [], 2: [], 3: [], 4: [] };
+    Object.entries(PROTOCOL_META).forEach(([k, meta]) => {
+      if (isVarApplicable(k, contSel) && !excludedVars.includes(k)) {
+        faseKeys[meta.faseNum]?.push(k);
+      }
+    });
+
+    const enriched = arr.map((d, idx) => {
+      const winStart = Math.max(0, idx - 6);
+      const winVals = arr.slice(winStart, idx + 1).map(x => Number(x.FINAL)).filter(v => !Number.isNaN(v));
+      const ma7 = winVals.length ? Number((winVals.reduce((a, b) => a + b, 0) / winVals.length).toFixed(1)) : null;
+
+      const calcFase = (num) => {
+        const vs = (faseKeys[num] || [])
+          .map(k => d[k])
+          .filter(v => v !== null && v !== undefined && !Number.isNaN(Number(v)))
+          .map(Number);
+        return vs.length ? Number((vs.reduce((a, b) => a + b, 0) / vs.length).toFixed(1)) : null;
+      };
+
+      return {
+        ...d,
+        MA7: ma7,
+        FASE_1: calcFase(1),
+        FASE_2: calcFase(2),
+        FASE_3: calcFase(3),
+        FASE_4: calcFase(4),
+        total_gestiones: Number(d.total_gestiones || 0)
+      };
+    });
+
+    const series = enriched.length <= 160
+      ? enriched
       : (() => {
-          const step = Math.ceil(arr.length / 160);
-          const s = arr.filter((_, i) => i % step === 0);
-          const last = arr[arr.length - 1];
+          const step = Math.ceil(enriched.length / 160);
+          const s = enriched.filter((_, i) => i % step === 0);
+          const last = enriched[enriched.length - 1];
           if (s[s.length - 1] !== last) s.push(last);
           return s;
         })();
 
-    const vals = arr.map(d => Number(d.FINAL)).filter(v => !Number.isNaN(v));
+    const vals = enriched.map(d => Number(d.FINAL)).filter(v => !Number.isNaN(v));
     if (!vals.length) {
-      return { series: [], yMin: 0, yMax: 100, off70: 0.3, off50: 0.5, criticos: 0, atencion: 0, optimos: 0, minVal: 0, maxVal: 0 };
+      return {
+        series: [], yMin: 0, yMax: 100, yMaxVol: 100, off70: 0.3, off50: 0.5,
+        criticos: 0, atencion: 0, optimos: 0, minVal: 0, maxVal: 0,
+        minFecha: '', maxFecha: '', totalGestiones: 0, deltaMitades: 0, ultimaNota: 0
+      };
     }
+
+    const phaseValuesInSeries = [];
+    series.forEach(d => {
+      ['FINAL', 'MA7', 'FASE_1', 'FASE_2', 'FASE_3', 'FASE_4'].forEach(k => {
+        const v = Number(d[k]);
+        if (d[k] !== null && d[k] !== undefined && !Number.isNaN(v)) phaseValuesInSeries.push(v);
+      });
+    });
+
+    let minItem = enriched[0];
+    let maxItem = enriched[0];
+    enriched.forEach(d => {
+      if (Number(d.FINAL) < Number(minItem.FINAL)) minItem = d;
+      if (Number(d.FINAL) > Number(maxItem.FINAL)) maxItem = d;
+    });
+
     const minVal = Math.min(...vals);
     const maxVal = Math.max(...vals);
-    const yMin = Math.max(0, Math.floor((minVal - 6) / 5) * 5);
-    const yMax = Math.min(100, Math.max(85, Math.ceil((maxVal + 5) / 5) * 5));
+    const yBaseMin = Math.min(minVal, ...(phaseValuesInSeries.length ? phaseValuesInSeries : [minVal]));
+    const yBaseMax = Math.max(maxVal, ...(phaseValuesInSeries.length ? phaseValuesInSeries : [maxVal]));
+    const yMin = Math.max(0, Math.floor((yBaseMin - 6) / 5) * 5);
+    const yMax = Math.min(100, Math.max(85, Math.ceil((yBaseMax + 5) / 5) * 5));
     const span = Math.max(1, yMax - yMin);
     const clamp01 = v => Math.max(0, Math.min(1, v));
+
+    const maxVol = Math.max(1, ...enriched.map(d => Number(d.total_gestiones || 0)));
+    const totalGestiones = enriched.reduce((acc, d) => acc + Number(d.total_gestiones || 0), 0);
+
+    const mid = Math.floor(vals.length / 2);
+    const h1 = vals.slice(0, Math.max(1, mid));
+    const h2 = vals.slice(Math.max(1, mid));
+    const avg1 = h1.reduce((a, b) => a + b, 0) / h1.length;
+    const avg2 = h2.reduce((a, b) => a + b, 0) / h2.length;
+    const deltaMitades = vals.length >= 2 ? Number((avg2 - avg1).toFixed(1)) : 0;
 
     return {
       series,
       yMin,
       yMax,
+      yMaxVol: Math.ceil(maxVol * 3.2),
       off70: clamp01((yMax - 70) / span),
       off50: clamp01((yMax - 50) / span),
       criticos: vals.filter(v => v < 50).length,
       atencion: vals.filter(v => v >= 50 && v < 70).length,
       optimos: vals.filter(v => v >= 70).length,
       minVal: Number(minVal.toFixed(1)),
-      maxVal: Number(maxVal.toFixed(1))
+      maxVal: Number(maxVal.toFixed(1)),
+      minFecha: fmtFechaCorta(minItem?.fecha),
+      maxFecha: fmtFechaCorta(maxItem?.fecha),
+      totalGestiones,
+      deltaMitades,
+      ultimaNota: Number(vals[vals.length - 1].toFixed(1))
     };
-  }, [evolucion]);
+  }, [evolucion, contSel, excludedVars]);
 
   const rankingColumns = useMemo(() => {
     const hiddenSet = new Set([
@@ -1890,40 +2002,174 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
             </div>
           </div>
 
-          {/* BANNER FOOTER: EVOLUCIÓN HISTÓRICA PROMEDIO FINAL CON ZONAS DE ESTADO */}
-          <div ref={evolucionRef} className={`bg-[#141d2f]/85 backdrop-blur-md p-6 md:p-8 rounded-3xl border shadow-2xl relative overflow-hidden ${
-            evolucionHero.criticos > 0 ? 'border-rose-500/30' : 'border-emerald-500/30'
+          {/* BANNER FOOTER: PANEL EJECUTIVO DE NOTA FINAL (TENDENCIA, FASES E INSPECCIÓN PROFUNDA) */}
+          <div ref={evolucionRef} className={`bg-[#141d2f]/90 backdrop-blur-md p-6 md:p-8 rounded-3xl border shadow-2xl relative overflow-hidden ${
+            evolucionHero.criticos > 0 ? 'border-rose-500/35' : 'border-cyan-500/30'
           }`}>
-            <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-5 gap-4">
+            {/* CABECERA PRINCIPAL + ACCIONES DE INSPECCIÓN */}
+            <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-5 gap-4">
               <div>
-                <h4 className="text-white font-black text-lg md:text-xl uppercase flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <span className={`w-2.5 h-2.5 rounded-full animate-pulse ${evolucionHero.criticos > 0 ? 'bg-amber-400' : 'bg-emerald-400'}`}></span>
-                  Evolución Histórica Promedio Final
-                </h4>
-                <p className="text-xs text-gray-400 font-medium mt-0.5">
-                  Escala real ({evolucionHero.minVal}% – {evolucionHero.maxVal}%) con sombreado rojo en jornadas críticas (&lt;50%)
+                  <h4 className="text-white font-black text-lg md:text-xl uppercase tracking-tight">
+                    Evaluación Global &amp; Evolución Histórica (Nota Final)
+                  </h4>
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${
+                    evolucionHero.deltaMitades > 0.3
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                      : evolucionHero.deltaMitades < -0.3
+                      ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                      : 'bg-slate-700/60 text-slate-300 border-slate-600'
+                  }`}>
+                    {evolucionHero.deltaMitades > 0 ? `↗ +${evolucionHero.deltaMitades}` : evolucionHero.deltaMitades < 0 ? `↘ ${evolucionHero.deltaMitades}` : '→ 0.0'} pts vs 1ª mitad
+                  </span>
+                </div>
+                <p className="text-xs text-gray-400 font-medium mt-1">
+                  Consolidado ponderado de las {aplicablesTotalCount} variables aplicables ({evolucionHero.series.length} jornadas · rango {evolucionHero.minVal}% – {evolucionHero.maxVal}%)
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  Óptimo ≥70%: {evolucionHero.optimos}d
-                </span>
-                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black uppercase bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                  Atención 50–69%: {evolucionHero.atencion}d
-                </span>
-                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black uppercase bg-rose-500/15 text-rose-300 border border-rose-500/35">
-                  Crítico &lt;50%: {evolucionHero.criticos}d
-                </span>
-                <div className="text-2xl md:text-3xl font-black text-white bg-[#0B0F19] px-4 py-1.5 rounded-xl border border-white/10 font-mono ml-1">
-                  {totalFinal}%
+              <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-start xl:justify-end">
+                {/* Selector de Vista */}
+                <div className="inline-flex bg-[#0B0F19] p-1 rounded-xl border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setEvolHeroMode('tendencia')}
+                    className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition-all cursor-pointer ${
+                      evolHeroMode === 'tendencia'
+                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                        : 'text-gray-400 hover:text-white border border-transparent'
+                    }`}
+                  >
+                    Tendencia + Volumen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEvolHeroMode('fases')}
+                    className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition-all cursor-pointer ${
+                      evolHeroMode === 'fases'
+                        ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40'
+                        : 'text-gray-400 hover:text-white border border-transparent'
+                    }`}
+                  >
+                    Desglose 4 Fases
+                  </button>
+                </div>
+
+                {/* Botones de Inspección a Fondo + Casos (igual que las tarjetas individuales) */}
+                <button
+                  type="button"
+                  onClick={() => setVarDetalleModal({
+                    open: true,
+                    variable: 'FINAL',
+                    title: 'Nota Final QA (Evaluación Global)',
+                    subtitle: `Consolidado global ponderado (${aplicablesTotalCount} variables aplicables) · Meta ≥80% · Óptimo ≥70%`,
+                    color: '#22d3ee'
+                  })}
+                  className="py-2 px-3.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 hover:border-cyan-400/70 text-[10px] font-black uppercase tracking-wider text-cyan-200 hover:text-white transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  <AppleEmoji emoji="📊" className="w-3.5 h-3.5" />
+                  <span>Inspeccionar a Fondo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEvidenciaModal({
+                    open: true,
+                    tipo: 'FINAL',
+                    title: 'Casos con Incumplimientos de Calidad (Nota Final)',
+                    subtitle: `Auditar grabaciones reales con fallos en el protocolo aplicable (${aplicablesTotalCount} variables)`
+                  })}
+                  className="py-2 px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 hover:border-rose-400/60 text-[10px] font-black uppercase tracking-wider text-rose-200 hover:text-white transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
+                  <span>Ver Casos con Fallos</span>
+                </button>
+              </div>
+            </div>
+
+            {/* MINI KPI STRIP DEL PERÍODO */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 mb-5">
+              <div className="bg-[#0B0F19]/85 border border-cyan-500/30 rounded-2xl px-3.5 py-2.5">
+                <div className="text-[9px] font-black uppercase tracking-wider text-cyan-400">Nota Global</div>
+                <div className="text-2xl font-black font-mono text-white leading-tight mt-0.5">{totalFinal}%</div>
+                <div className="text-[9px] text-gray-400">Meta 80% ({(Number(totalFinal) - 80).toFixed(1)} pts)</div>
+              </div>
+              <div className="bg-[#0B0F19]/85 border border-white/10 rounded-2xl px-3.5 py-2.5">
+                <div className="text-[9px] font-black uppercase tracking-wider text-gray-400">Última Jornada</div>
+                <div className={`text-2xl font-black font-mono leading-tight mt-0.5 ${
+                  evolucionHero.ultimaNota >= 70 ? 'text-emerald-400' : evolucionHero.ultimaNota >= 50 ? 'text-amber-400' : 'text-rose-400'
+                }`}>{evolucionHero.ultimaNota}%</div>
+                <div className="text-[9px] text-gray-400">
+                  vs prom. {(evolucionHero.ultimaNota - Number(totalFinal)).toFixed(1) >= 0 ? `+${(evolucionHero.ultimaNota - Number(totalFinal)).toFixed(1)}` : (evolucionHero.ultimaNota - Number(totalFinal)).toFixed(1)} pts
+                </div>
+              </div>
+              <div className="bg-[#0B0F19]/85 border border-emerald-500/25 rounded-2xl px-3.5 py-2.5">
+                <div className="text-[9px] font-black uppercase tracking-wider text-emerald-400">Pico Máximo</div>
+                <div className="text-2xl font-black font-mono text-emerald-300 leading-tight mt-0.5">{evolucionHero.maxVal}%</div>
+                <div className="text-[9px] text-gray-400">Día {evolucionHero.maxFecha || '—'}</div>
+              </div>
+              <div className="bg-[#0B0F19]/85 border border-rose-500/25 rounded-2xl px-3.5 py-2.5">
+                <div className="text-[9px] font-black uppercase tracking-wider text-rose-400">Piso Mínimo</div>
+                <div className="text-2xl font-black font-mono text-rose-300 leading-tight mt-0.5">{evolucionHero.minVal}%</div>
+                <div className="text-[9px] text-gray-400">Día {evolucionHero.minFecha || '—'}</div>
+              </div>
+              <div className="bg-[#0B0F19]/85 border border-white/10 rounded-2xl px-3.5 py-2.5">
+                <div className="text-[9px] font-black uppercase tracking-wider text-gray-400">Volumen Período</div>
+                <div className="text-2xl font-black font-mono text-white leading-tight mt-0.5">
+                  {evolucionHero.totalGestiones.toLocaleString('es-CL')}
+                </div>
+                <div className="text-[9px] text-gray-400">llamadas evaluadas</div>
+              </div>
+              <div className="bg-[#0B0F19]/85 border border-white/10 rounded-2xl px-3.5 py-2.5 flex flex-col justify-between">
+                <div className="text-[9px] font-black uppercase tracking-wider text-gray-400">Distribución Días</div>
+                <div className="flex flex-wrap gap-1 mt-1">
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[9px] font-black">{evolucionHero.optimos}d Ópt</span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9px] font-black">{evolucionHero.atencion}d Ate</span>
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[9px] font-black">{evolucionHero.criticos}d Crít</span>
                 </div>
               </div>
             </div>
 
-            <div className="h-[220px] md:h-[270px] w-full">
+            {/* LEYENDA DINÁMICA DEL GRÁFICO */}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-1 text-[10px]">
+              {evolHeroMode === 'tendencia' ? (
+                <div className="flex flex-wrap items-center gap-4 text-gray-300 font-bold">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-1 rounded-full bg-emerald-400 inline-block"></span> Nota Final Diaria
+                  </span>
+                  <span className="flex items-center gap-1.5 text-cyan-300">
+                    <span className="w-4 border-t-2 border-dashed border-cyan-400 inline-block"></span> Media Móvil 7 días
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowEvolVol(v => !v)}
+                    className={`flex items-center gap-1.5 px-2 py-0.5 rounded-lg border transition-all cursor-pointer ${
+                      showEvolVol
+                        ? 'text-sky-300 bg-sky-500/10 border-sky-500/35'
+                        : 'text-gray-500 bg-white/5 border-white/10 line-through'
+                    }`}
+                    title="Mostrar u ocultar barras de cantidad de gestiones diarias"
+                  >
+                    <span className="w-2.5 h-2.5 rounded-sm bg-sky-400/40 border border-sky-400/70 inline-block"></span>
+                    <span>Barras: N° Gestiones (eje der.)</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3.5 font-bold">
+                  <span className="flex items-center gap-1.5 text-white"><span className="w-3 h-1 bg-slate-200 rounded inline-block"></span> Nota Global</span>
+                  <span className="flex items-center gap-1.5 text-sky-400"><span className="w-3 h-1 bg-sky-400 rounded inline-block"></span> F1 Apertura</span>
+                  <span className="flex items-center gap-1.5 text-purple-400"><span className="w-3 h-1 bg-purple-400 rounded inline-block"></span> F2 Trato/Valid.</span>
+                  <span className="flex items-center gap-1.5 text-amber-400"><span className="w-3 h-1 bg-amber-400 rounded inline-block"></span> F3 Gestión/Deuda</span>
+                  <span className="flex items-center gap-1.5 text-emerald-400"><span className="w-3 h-1 bg-emerald-400 rounded inline-block"></span> F4 Cierre</span>
+                </div>
+              )}
+              <span className="text-[10px] text-gray-500 font-mono">Hover para detalle diario por fase y volumen</span>
+            </div>
+
+            {/* GRÁFICO COMPUESTO PRINCIPAL */}
+            <div className="h-[250px] md:h-[300px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={evolucionHero.series} margin={{ top: 12, right: 16, left: -10, bottom: 4 }}>
+                <ComposedChart data={evolucionHero.series} margin={{ top: 14, right: evolHeroMode === 'tendencia' && showEvolVol ? 6 : 14, left: -10, bottom: 4 }}>
                   <defs>
                     <linearGradient id="gradFinalStroke" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#10b981" />
@@ -1935,16 +2181,16 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                     </linearGradient>
                     <linearGradient id="gradFinalFill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#10b981" stopOpacity={0.38} />
-                      <stop offset={`${evolucionHero.off70 * 100}%`} stopColor="#10b981" stopOpacity={0.18} />
-                      <stop offset={`${evolucionHero.off70 * 100}%`} stopColor="#f59e0b" stopOpacity={0.28} />
-                      <stop offset={`${evolucionHero.off50 * 100}%`} stopColor="#f59e0b" stopOpacity={0.20} />
-                      <stop offset={`${evolucionHero.off50 * 100}%`} stopColor="#f43f5e" stopOpacity={0.45} />
-                      <stop offset="100%" stopColor="#f43f5e" stopOpacity={0.18} />
+                      <stop offset={`${evolucionHero.off70 * 100}%`} stopColor="#10b981" stopOpacity={0.16} />
+                      <stop offset={`${evolucionHero.off70 * 100}%`} stopColor="#f59e0b" stopOpacity={0.26} />
+                      <stop offset={`${evolucionHero.off50 * 100}%`} stopColor="#f59e0b" stopOpacity={0.18} />
+                      <stop offset={`${evolucionHero.off50 * 100}%`} stopColor="#f43f5e" stopOpacity={0.42} />
+                      <stop offset="100%" stopColor="#f43f5e" stopOpacity={0.14} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
                   {evolucionHero.yMin < 50 && (
-                    <ReferenceArea y1={evolucionHero.yMin} y2={Math.min(50, evolucionHero.yMax)} fill="#f43f5e" fillOpacity={0.07} />
+                    <ReferenceArea yAxisId="pct" y1={evolucionHero.yMin} y2={Math.min(50, evolucionHero.yMax)} fill="#f43f5e" fillOpacity={0.07} />
                   )}
                   <XAxis
                     dataKey="fecha"
@@ -1957,6 +2203,7 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                     }}
                   />
                   <YAxis
+                    yAxisId="pct"
                     stroke="#64748b"
                     domain={[evolucionHero.yMin, evolucionHero.yMax]}
                     tickFormatter={v => `${v}%`}
@@ -1964,20 +2211,81 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                     axisLine={false}
                     tickLine={false}
                   />
-                  <Tooltip content={<EvolucionTooltip />} />
-                  <ReferenceLine y={80} stroke="#22d3ee" strokeDasharray="3 3" label={{ value: 'Meta 80%', fill: '#22d3ee', fontSize: 10, fontWeight: 700, position: 'insideTopRight' }} />
-                  <ReferenceLine y={70} stroke="#10b981" strokeDasharray="5 4" label={{ value: 'Óptimo 70%', fill: '#34d399', fontSize: 10, fontWeight: 700, position: 'insideTopRight' }} />
-                  <ReferenceLine y={50} stroke="#f43f5e" strokeDasharray="5 4" label={{ value: 'Crítico 50%', fill: '#fb7185', fontSize: 10, fontWeight: 700, position: 'insideTopRight' }} />
-                  <Area
-                    type="monotone"
-                    dataKey="FINAL"
-                    stroke="url(#gradFinalStroke)"
-                    fill="url(#gradFinalFill)"
-                    strokeWidth={2.5}
-                    dot={false}
-                    isAnimationActive={false}
+                  <YAxis
+                    yAxisId="vol"
+                    orientation="right"
+                    domain={[0, evolucionHero.yMaxVol]}
+                    hide={evolHeroMode !== 'tendencia' || !showEvolVol}
+                    width={44}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: '#7dd3fc', fontSize: 9.5 }}
+                    tickFormatter={v => (v === 0 ? '0' : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v)}
                   />
-                </AreaChart>
+                  <Tooltip content={<EvolucionTooltip mode={evolHeroMode} />} />
+                  <ReferenceLine yAxisId="pct" y={80} stroke="#22d3ee" strokeDasharray="3 3" label={{ value: 'Meta 80%', fill: '#22d3ee', fontSize: 10, fontWeight: 700, position: 'insideTopRight' }} />
+                  <ReferenceLine yAxisId="pct" y={70} stroke="#10b981" strokeDasharray="5 4" label={{ value: 'Óptimo 70%', fill: '#34d399', fontSize: 10, fontWeight: 700, position: 'insideBottomRight' }} />
+                  <ReferenceLine yAxisId="pct" y={50} stroke="#f43f5e" strokeDasharray="5 4" label={{ value: 'Crítico 50%', fill: '#fb7185', fontSize: 10, fontWeight: 700, position: 'insideTopLeft' }} />
+
+                  {evolHeroMode === 'tendencia' ? (
+                    <>
+                      {showEvolVol && (
+                        <Bar
+                          yAxisId="vol"
+                          name="Gestiones del día"
+                          dataKey="total_gestiones"
+                          fill="#38bdf8"
+                          fillOpacity={0.22}
+                          stroke="#38bdf8"
+                          strokeOpacity={0.38}
+                          radius={[4, 4, 0, 0]}
+                          maxBarSize={22}
+                          isAnimationActive={false}
+                        />
+                      )}
+                      <Area
+                        yAxisId="pct"
+                        type="monotone"
+                        dataKey="FINAL"
+                        stroke="url(#gradFinalStroke)"
+                        fill="url(#gradFinalFill)"
+                        strokeWidth={2.75}
+                        dot={{ r: 2.5, strokeWidth: 0, fill: '#e2e8f0', fillOpacity: 0.7 }}
+                        activeDot={{ r: 5, stroke: '#0B0F19', strokeWidth: 2, fill: '#22d3ee' }}
+                        isAnimationActive={false}
+                      />
+                      <Line
+                        yAxisId="pct"
+                        type="monotone"
+                        dataKey="MA7"
+                        stroke="#22d3ee"
+                        strokeWidth={2}
+                        strokeDasharray="5 4"
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Area
+                        yAxisId="pct"
+                        type="monotone"
+                        dataKey="FINAL"
+                        stroke="#e2e8f0"
+                        fill="#94a3b8"
+                        fillOpacity={0.08}
+                        strokeWidth={2}
+                        strokeDasharray="4 3"
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                      <Line yAxisId="pct" type="monotone" dataKey="FASE_1" stroke="#38bdf8" strokeWidth={2.2} dot={false} connectNulls isAnimationActive={false} />
+                      <Line yAxisId="pct" type="monotone" dataKey="FASE_2" stroke="#a855f7" strokeWidth={2.2} dot={false} connectNulls isAnimationActive={false} />
+                      <Line yAxisId="pct" type="monotone" dataKey="FASE_3" stroke="#f59e0b" strokeWidth={2.2} dot={false} connectNulls isAnimationActive={false} />
+                      <Line yAxisId="pct" type="monotone" dataKey="FASE_4" stroke="#10b981" strokeWidth={2.2} dot={false} connectNulls isAnimationActive={false} />
+                    </>
+                  )}
+                </ComposedChart>
               </ResponsiveContainer>
             </div>
           </div>

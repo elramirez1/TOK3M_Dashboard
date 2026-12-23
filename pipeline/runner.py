@@ -1753,11 +1753,14 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
         if pat is None:
             return lambda t: 0
         if window == "inicio":
-            # Primer 35% (mínimo 220 chars) para SALUDO
-            return lambda t: int(bool(pat.search(t[:max(220, int(len(t) * 0.35))])))
+            # Primer 40% (mínimo 300 chars) para SALUDO (cubre validaciones de nombre previas al saludo)
+            return lambda t: int(bool(pat.search(t[:max(300, int(len(t) * 0.40))])))
         elif window == "apertura":
-            # Primer 45% (mínimo 320 chars) para TITULAR y PRESENTACION
-            return lambda t: int(bool(pat.search(t[:max(320, int(len(t) * 0.45))])))
+            # Primer 48% (mínimo 350 chars) para TITULAR y PRESENTACION
+            return lambda t: int(bool(pat.search(t[:max(350, int(len(t) * 0.48))])))
+        elif window == "final_dudas":
+            # Tramo final (último 45%, desde >= 55% y >= 100 chars): DUDAS debe ocurrir al final (antes del correo/800/despedida)
+            return lambda t: int(len(t) >= 55 and bool(pat.search(t[max(100, int(len(t) * 0.55)):])))
         elif window == "cierre":
             # Último 35% (estrictamente después de los primeros 45 chars para no contar saludo como cierre)
             return lambda t: int(len(t) >= 55 and bool(pat.search(t[max(45, int(len(t) * 0.65)):])))
@@ -1770,30 +1773,88 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
             return base_fn
         return lambda t: base_fn(pat_excl.sub(' ', t))
 
-    df['SALUDO']       = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_saludo, window="inicio"))
-    df['TITULAR']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_titular, window="apertura"))
-    df['FAMILIAR']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_familiar))
-    df['PRESENTACION'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_presentacion, window="apertura"))
+    df['SALUDO']       = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.k_saludo, getattr(dvar, 'k_saludo_excluir', []), window="inicio"))
+    tit_kw_fn = make_matcher(dvar.k_titular, window="apertura")
+    pat_con_el_punct = re.compile(r"\bcon\s+el\s*[?.,!]")
+    pat_por_favor_con = re.compile(
+        r"\b(?:por\s+(?:favor|suerte|fuera)|pues\s+voy)\s*,?\s*con\s+"
+        r"(?!quien\b|el\s+(?:pago|banco|cae|dia|tema|credito|mes|sueldo|ejecutivo)\b)[a-z]{3,}\b"
+    )
+    _stop_trat = r"(?:como|esta|estan|estas|le|la|lo|me|mi|no|si|ya|por|para|que|quien|cual|buen|buena|buenos|buenas|hola|alo|mucho|disculpe|permiso|espero|estoy|estamos|tenemos|tiene|usted|habla|hablo|llama|llamo|gracias)"
+    pat_trat_nombre = re.compile(
+        rf"(?<!mi nombre es )(?<!le habla )(?<!habla con )(?<!soy )\b(?:la\s+senora|el\s+senor|la\s+senorita|senora|senor|senorita|dona|don|el\s+estimado|la\s+estimada)\s+"
+        rf"(?!{_stop_trat}\b)[a-z]{{3,}}\s+(?!{_stop_trat}\b)[a-z]{{3,}}\b"
+    )
+    df['TITULAR']      = df['TRANSCRIPCION'].apply(
+        lambda t: int(bool(
+            tit_kw_fn(t) or
+            pat_con_el_punct.search(t[:max(350, int(len(t) * 0.48))]) or
+            pat_por_favor_con.search(t[:max(350, int(len(t) * 0.48))]) or
+            pat_trat_nombre.search(t[:220])
+        ))
+    )
+    df['FAMILIAR']     = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.k_familiar, getattr(dvar, 'k_familiar_exclusion', [])))
+    pres_kw_fn = make_matcher_excl(dvar.k_presentacion, getattr(dvar, 'k_presentacion_excluir', []), window="apertura")
+    pat_pres_struct = re.compile(
+        r"\b(?:habla|hablo|hablamos|saluda|saludarle|presento|soy)\s+(?:[a-z]+\s+){1,5}"
+        r"(?:de\s+(?:la\s+|las\s+)?(?:empresa(?:s)?\s+)?(?:invercard|invercar|sendero|privilege|financoop|capual|itau|banco)|por\s+encargo)\b"
+    )
+    df['PRESENTACION'] = df['TRANSCRIPCION'].apply(
+        lambda t: int(bool(pres_kw_fn(t) or pat_pres_struct.search(t[:max(350, int(len(t) * 0.48))])))
+    )
     df['CORDIALIDAD']  = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_cordialidad))
-    df['RECADO']       = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_recado))
-    df['EMPEX']        = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_empresa))
+    df['RECADO']       = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.k_recado, getattr(dvar, 'k_recado_exclusion', [])))
+    empex_kw_fn = make_matcher(dvar.k_empresa)
+    pat_sendero_struct = re.compile(
+        r"\b(?:(?:parque|sparque|paques|paquez|paquete|faquez|espacio|despacio|despacios|patio|pagos)\s+(?:del?\s+|es\s+|se\s+|en\s+)?"
+        r"(?:senero|sendero|cendero|cernero|sernero|ternero|semero|fernero|fermero|enero|ennero|envero|enmedo|nero|negro|medio|medo|neto|mero)|"
+        r"(?:es\s+para\s+que|para\s+que\s+(?:se|es|sea|esten)|despues\s+(?:que|de)\s+(?:es|ser)|esta\s+que\s+es|porque\s+es)\s+(?:el\s+|en\s+)?"
+        r"(?:nero|negro|enero|enredo|mero|medio|neto|medo|enmedo|en\s+medio|en\s+nero|el\s+neto|el\s+mero))\b"
+    )
+    df['EMPEX']        = df['TRANSCRIPCION'].apply(lambda t: int(bool(empex_kw_fn(t) or pat_sendero_struct.search(t))))
     df['ENCARGO']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_encargo))
-    df['GRABADO']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_grabado))
+    df['GRABADO']      = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.k_grabado, getattr(dvar, 'k_grabado_exclusion', [])))
 
-    # INFORMACION con validación de contexto monetario para números > 10.000
+    # INFORMACION detallada: montos reales (cifra o contexto monetario), días/meses de mora/vencimiento o intereses
+    _meses_rx = r"(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)"
+    _num_words_rx = r"(?:\d+(?:[.,]\d+)?|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|doscientos|trescientos|cuatrocientos|quinientos|mil|millon|millones)"
     pat_info = compile_union_regex(dvar.k_informacion)
     pat_info_ctx = compile_union_regex(getattr(dvar, 'k_info_contexto_num', ['peso', 'pesos', 'mil', 'cuota', 'monto', 'deuda', 'saldo', 'valor', '$']))
-    pat_nums = re.compile(r'\b\d{1,3}(?:\.\d{3})+(?:,\d{2})?\b|\b\d{5,8}\b')
+    pat_nums = re.compile(r'\b\d{1,3}(?:\.\d{3})+(?:,\d{2})?\b|\b\d{4,8}\b')
+    pat_monto_dir = re.compile(
+        rf"\b(?:{_num_words_rx}\s+(?:mil\s+)?pesos|{_num_words_rx}\s+mil\b|{_num_words_rx}\s+uf\b|\$\s*\d[\d.,]*|"
+        rf"valor\s+(?:de\s+)?{_num_words_rx}|monto\s+(?:de\s+|es\s+)?{_num_words_rx}|"
+        rf"deuda\s+(?:de\s+|total\s+de\s+|es\s+de\s+)?{_num_words_rx}|saldo\s+(?:de\s+|pendiente\s+de\s+)?{_num_words_rx}|"
+        rf"cuota\s+(?:de\s+|por\s+)?{_num_words_rx}\s*(?:pesos|mil|\$|uf)?|total\s+(?:de\s+)?{_num_words_rx}|dividendo\s+(?:de\s+)?{_num_words_rx})\b"
+    )
+    pat_mora_tiempo = re.compile(
+        rf"\b(?:{_num_words_rx}\s+dias?\s+(?:de\s+)?(?:mora|atraso|retraso|vencid[oa]s?)|dias?\s+de\s+(?:mora|atraso|retraso)|"
+        rf"{_num_words_rx}\s+mes(?:es)?\s+(?:de\s+)?(?:mora|atraso|retraso|vencid[oa]s?|pendientes?)|meses?\s+de\s+(?:mora|atraso|retraso)|"
+        rf"saldo\s+pendiente\s+(?:de|en)\s+{_num_words_rx}\s+mes(?:es)?|"
+        rf"(?:se\s+)?venci(?:o|eron)\s+(?:el\s+\d+|el\s+mes|en\s+{_meses_rx}|el\s+dia)|"
+        rf"(?:desde|vencid[oa]s?|atrasad[oa]s?|pendientes?|correspondiente)\s+(?:a\s+|en\s+|desde\s+)?(?:el\s+\d+(?:\s+de\s+{_meses_rx})?|(?:el\s+)?mes\s+de\s+{_meses_rx}|de\s+{_meses_rx}|{_meses_rx})|"
+        rf"cuotas?\s+(?:vencid[oa]s?|atrasad[oa]s?|pendientes?)\s+(?:en\s+el\s+mes\s+de\s+{_meses_rx}|del?\s+{_meses_rx}|desde)|"
+        rf"cuotas?\s+(?:de\s+|del\s+mes\s+de\s+){_meses_rx}|la\s+del\s+mes\s+de\s+{_meses_rx}|"
+        rf"(?:dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|\d+)\s+cuotas?\s+(?:pendientes?|vencid[oa]s?|atrasad[oa]s?|en\s+mora)|"
+        rf"mora\s+vigente|fecha\s+de\s+vencimiento)\b"
+    )
+    pat_intereses = re.compile(
+        r"\b(?:intereses?|interes\s+(?:vigente|moratorio|por\s+mora|corriente)|tasa\s+de\s+interes|"
+        r"gastos?\s+de\s+cobranza|recargo(?:s)?\s+por\s+mora|capital\s+(?:e\s+intereses|adeudado|insoluto))\b"
+    )
 
     def check_info(t):
         try:
-            if pat_info and pat_info.search(t):
+            if (pat_info and pat_info.search(t)) or pat_monto_dir.search(t) or pat_mora_tiempo.search(t) or pat_intereses.search(t):
                 return 1
             if pat_info_ctx:
                 for m in pat_nums.finditer(t):
-                    val = float(m.group(0).replace('.', '').replace(',', '.'))
-                    if 10000 < val < 50000000:
-                        ctx_win = t[max(0, m.start() - 35):min(len(t), m.end() + 35)]
+                    raw_num = m.group(0)
+                    val = float(raw_num.replace('.', '').replace(',', '.'))
+                    if 1990 <= val <= 2035 and '.' not in raw_num:
+                        continue
+                    if 1000 <= val < 50000000:
+                        ctx_win = t[max(0, m.start() - 55):min(len(t), m.end() + 55)]
                         if pat_info_ctx.search(ctx_win):
                             return 1
             return 0
@@ -1816,29 +1877,64 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
         return 1
 
     df['OFERTA']  = df['TRANSCRIPCION'].apply(check_oferta)
-    df['CANALES'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_canales))
+    df['CANALES'] = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.k_canales, getattr(dvar, 'k_canales_exclusion', [])))
 
-    # COPA con regla de proximidad (±65 chars) y exclusión de pasado/vencimiento/rechazo
+    # COPA con limpieza previa de vencimientos/pasado/aperturas/rechazos + proximidad (±105 chars)
     pat_copa_dir = compile_union_regex(getattr(dvar, 'k_copa_directo', dvar.k_copa))
     pat_copa_int = compile_union_regex(getattr(dvar, 'k_copa_intencion', ['pagar', 'cancelar', 'abonar', 'transferir', 'agendo']))
     pat_copa_tmp = compile_union_regex(getattr(dvar, 'k_copa_temporal', ['hoy', 'manana', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'fin de mes', 'quincena']))
-    pat_copa_dia_num = re.compile(r'\b(?:el|dia|hasta el|para el)\s+(?:[1-9]|[12]\d|3[01])\b')
+    pat_copa_tmp_rel = re.compile(r'\b(?:en|dentro de|aqui a)\s+(?:[1-9]\d?|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince)\s+(?:dias?|semanas?)\b')
+    pat_copa_dia_num = re.compile(r'\b(?:el|dia|hasta el|para el|antes del|despues del|despues de|entre el|alrededor del|como el|tipo|a partir del|desde el)\s+(?:[1-9]|[12]\d|3[01])\b')
     pat_copa_excl = compile_union_regex(getattr(dvar, 'k_copa_exclusion', []))
+    pat_copa_venc_mes = re.compile(
+        r'\b(?:vence|por vencer|vencio|se le vencio|se vencio|vencida|vencimiento|cuota|mora|atrasad[oa]s?|pague|cancele|desde|mes|con fecha|fecha de)\s+(?:(?:del?|el|dia|para\s+el)\s+)*(?:[1-9]|[12]\d|3[01])\s+de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b'
+        r'|\b(?:el|para el|al|dia|fecha|vencido el|vencio el|vence el)?\s*(?:0?[1-9]|[12]\d|3[01])\s+(?:de|del)?\s*(?:0?[1-9]|1[0-2])\s+(?:de|del)?\s*202\d\b'
+    )
+    pat_copa_pasado = re.compile(r'\b(?:lo|la|los|las)?\s*(?:pago|cancelo|abono|regularizo)\s+(?:hoy dia ayer|ayer|anteayer|recien|recientemente|el\s+(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)|por\s+(?:servipa\w*|sencillito|pagina|internet|banco|transferencia|caja)|hace\s+\w+)\b')
+    pat_copa_neg_gap = re.compile(r'\bno\s+(?:creo\s+que\s+(?:lo\s+|la\s+)?|se\s+si\s+(?:lo\s+|la\s+)?|(?:lo|la|los|las)\s+)?(?:voy a pagar\w*|voy a cancelar\w*|puedo pagar\w*|puedo cancelar\w*|tengo fecha\w*)\b')
+    pat_copa_reg_status = re.compile(
+        r'\b(?:lo |la )?(?:dejo|dejamos) (?:registrado|agendado)\b(?=.{0,65}\b(?:al dia|cesantia|suspension|reclamo|error|no tiene|sin fecha|ya pag\w*|pagad[oa]|no pudo|sin trabajo)\b)'
+        r'|\b(?:al dia|cesantia|suspension|reclamo|error|no tiene|sin fecha|ya pag\w*|pagad[oa]|no pudo|sin trabajo)\b.{0,65}\b(?:lo |la )?(?:dejo|dejamos) (?:registrado|agendado)\b'
+    )
 
     def check_copa(t):
-        t_eval = pat_copa_excl.sub(' ', t) if pat_copa_excl else t
+        t_eval = pat_copa_venc_mes.sub(' ', t)
+        t_eval = pat_copa_pasado.sub(' ', t_eval)
+        t_eval = pat_copa_neg_gap.sub(' ', t_eval)
+        t_eval = pat_copa_reg_status.sub(' ', t_eval)
+        if pat_copa_excl:
+            t_eval = pat_copa_excl.sub(' ', t_eval)
+        t_eval = re.sub(r'\s+', ' ', t_eval).strip()
         if pat_copa_dir and pat_copa_dir.search(t_eval):
             return 1
         if pat_copa_int:
             for m in pat_copa_int.finditer(t_eval):
-                win = t_eval[max(0, m.start() - 65):min(len(t_eval), m.end() + 65)]
-                if (pat_copa_tmp and pat_copa_tmp.search(win)) or pat_copa_dia_num.search(win):
+                win = t_eval[max(0, m.start() - 105):min(len(t_eval), m.end() + 105)]
+                if (pat_copa_tmp and pat_copa_tmp.search(win)) or pat_copa_tmp_rel.search(win) or pat_copa_dia_num.search(win):
                     return 1
         return 0
 
     df['COPA']   = df['TRANSCRIPCION'].apply(check_copa)
-    df['DUDAS']  = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_dudas))
-    df['CIERRE'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_cierre, window="cierre"))
+    df['DUDAS']  = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.k_dudas, getattr(dvar, 'k_dudas_exclusion', []), window="final_dudas"))
+    # CIERRE Formal (ventana final 65-100%, excluyendo buzones de voz, saludos iniciales y 'que tenga' sin deseo positivo)
+    pat_cierre_kw = compile_union_regex(dvar.k_cierre)
+    pat_cierre_excl = compile_union_regex(getattr(dvar, 'k_cierre_exclusion', []))
+    pat_cierre_buzon = re.compile(r'\b(?:buzon de voz|despues del tono|grabe su mensaje|grave su mensaje|casilla de voz)\b')
+    pat_cierre_deseo = re.compile(
+        r'\b(?:(?:que\s+)?tenga(?:n|s)?|pase(?:n)?)\s+(?:usted\s+|ustedes\s+)?(?:un\s+|una\s+|muy\s+)?'
+        r'(?:buen|buena|excelente|feliz|lindo|linda|bonito|bonita|gran|maravillos[oa]|agradable|hermos[oa]|bendecid[oa])'
+        r'(?:\s+(?:dia|tarde|noche|jornada|semana|fin de semana))?\b'
+    )
+
+    def check_cierre(t):
+        if len(t) < 55 or pat_cierre_buzon.search(t):
+            return 0
+        tail = t[max(45, int(len(t) * 0.65)):]
+        if pat_cierre_excl:
+            tail = pat_cierre_excl.sub(' ', tail)
+        return int(bool((pat_cierre_kw and pat_cierre_kw.search(tail)) or pat_cierre_deseo.search(tail)))
+
+    df['CIERRE'] = df['TRANSCRIPCION'].apply(check_cierre)
 
     # Emociones (v2.1 conductual con exclusión de falsos positivos contextuales)
     df['TRISTEZA']     = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_triste, getattr(dvar, 'e_triste_exclusion', [])))
@@ -1853,15 +1949,25 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     df['EVASION']      = df['TRANSCRIPCION'].apply(make_matcher_excl(getattr(dvar, 'e_evasion', []), getattr(dvar, 'e_evasion_exclusion', [])))
     df['EMPATIA_EJEC'] = df['TRANSCRIPCION'].apply(make_matcher_excl(getattr(dvar, 'e_empatia_ejecutivo', []), getattr(dvar, 'e_empatia_exclusion', [])))
 
+    # Consolidar CORDIALIDAD: trato respetuoso + empatía explícita, bloqueado si hay hostilidad verbal del ejecutivo
+    pat_hostil_exec = compile_union_regex(getattr(dvar, 'k_cordialidad_hostilidad', []))
+    if pat_hostil_exec:
+        df['CORDIALIDAD'] = [
+            0 if bool(pat_hostil_exec.search(txt)) else (1 if (c == 1 or e == 1) else 0)
+            for c, e, txt in zip(df['CORDIALIDAD'], df['EMPATIA_EJEC'], df['TRANSCRIPCION'])
+        ]
+    else:
+        df['CORDIALIDAD'] = np.where((df['CORDIALIDAD'] == 1) | (df['EMPATIA_EJEC'] == 1), 1, 0)
+
     # Riesgos y Ya Pagó
     df['INSULTO']    = df['TRANSCRIPCION'].apply(make_matcher(dvar.r_groserias))
     df['RECLAMO']    = df['TRANSCRIPCION'].apply(make_matcher(dvar.r_reclamos))
     df['EQUIVOCADO'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.r_equivocados))
 
-    # INCUMPLIMIENTO (CI con revelación de deuda/monto explícito)
-    pat_deuda_ci = compile_union_regex(['deuda', 'mora', 'morosidad', 'cuota vencida', 'cuotas vencidas', 'pesos', 'monto', 'saldo pendiente', 'credito cae', 'mantencion'])
+    # INCUMPLIMIENTO (CI con revelación de deuda/mora/monto ante un tercero, protegido ante cambios en INFORMACION)
+    pat_deuda_ci = compile_union_regex(['deuda', 'mora', 'morosidad', 'cuota vencida', 'cuotas vencidas', 'cuota pendiente', 'cuotas pendientes', 'cuota atrasada', 'pesos', 'monto', 'saldo pendiente', 'credito cae', 'mantencion'])
     df['INCUMPLIMIENTO'] = [
-        1 if (cod == 'CI' and inf == 1 and bool(pat_deuda_ci.search(txt))) else 0
+        1 if (cod == 'CI' and bool(pat_deuda_ci.search(txt)) and (inf == 1 or bool(re.search(r'\b(?:deuda|mora|morosidad|cuota(?:s)?\s+(?:vencid|pendient|atrasad)|pesos|monto|saldo)\b', txt)))) else 0
         for cod, inf, txt in zip(df['CODIGO CONTACTO'], df['INFORMACION'], df['TRANSCRIPCION'])
     ]
 
@@ -1900,8 +2006,8 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     df['CATASTROFE']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_catastrofe))
     df['NO_QUIERE']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_noquiere))
 
-    # MOTIVO (fase): indagación explícita OR detección de al menos un motivo real
-    mot_indag = df['TRANSCRIPCION'].apply(make_matcher(dvar.k_motivo))
+    # MOTIVO (fase): indagación explícita (sin condicional de rellamado en cierre) OR detección de al menos un motivo real
+    mot_indag = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.k_motivo, getattr(dvar, 'k_motivo_exclusion', [])))
     mot_any = (df[['CESANTE','ILIQUIDEZ','SOBREENDEUDADO','ENFERMEDAD','DESCONOCE','SINIESTRO','FUERA_PAIS','OLVIDO','FALLECIDO','CATASTROFE','NO_QUIERE']].sum(axis=1) > 0).astype(int)
     df['MOTIVO'] = np.maximum(mot_indag, mot_any)
 

@@ -169,6 +169,7 @@ const roundOrNull = (val) => {
 const roundCalRow = (row) => {
     const out = { ...row };
     out.FINAL = roundOrNull(out.FINAL) ?? 0;
+    if (out.total_gestiones !== undefined) out.total_gestiones = Number(out.total_gestiones || 0);
     CAL_COLS.forEach(c => { out[c] = roundOrNull(out[c]); });
     return out;
 };
@@ -271,7 +272,7 @@ router.get('/evolucion', async (req, res) => {
         const { rulesMap } = await loadRulesMap(pool);
         const { varSelects, finalSelect } = buildSqlExpressions(adHocSet, rulesMap, selectedEmpresas);
 
-        const q = `SELECT ymd as fecha, ${varSelects}, ${finalSelect} 
+        const q = `SELECT ymd as fecha, SUM(total_gestiones) as total_gestiones, ${varSelects}, ${finalSelect} 
                   FROM resumen_maestro ${w} 
                   GROUP BY ymd ORDER BY ymd`;
         
