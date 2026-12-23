@@ -73,6 +73,8 @@ async function main() {
             }
         }
 
+        await syncHomologacionTablesToPg(db, pool);
+
         if (targetYmds.length === 0) {
             console.log('Railway resumen_maestro ya esta 100% sincronizado con SQLite.');
             await syncTextMiningSnapshots({ db, pool, force: fullSync || syncTmOnly });
@@ -189,6 +191,91 @@ async function main() {
     } finally {
         await pool.end();
         db.close();
+    }
+}
+
+async function syncHomologacionTablesToPg(db, pool) {
+    const cedRows = await sqliteAll(
+        db,
+        `SELECT sistema_origen, bd_origen, empresa_origen, cedente_origen, cedente_homologado, estado, total_gestiones, ultima_vez_visto
+         FROM HOMOLOGACION_CEDENTE`
+    ).catch(() => []);
+    const ejeRows = await sqliteAll(
+        db,
+        `SELECT nombre_origen, nombre_canonico, huella_tokens, metodo, estado, total_registros, ultima_vez_visto
+         FROM HOMOLOGACION_EJECUTIVO`
+    ).catch(() => []);
+
+    const client = await pool.connect();
+    try {
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS homologacion_cedente (
+                id SERIAL PRIMARY KEY,
+                sistema_origen TEXT NOT NULL DEFAULT 'AKROS',
+                bd_origen TEXT NOT NULL,
+                empresa_origen TEXT NOT NULL DEFAULT '',
+                cedente_origen TEXT NOT NULL DEFAULT '',
+                cedente_homologado TEXT,
+                estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+                total_gestiones INTEGER DEFAULT 0,
+                ultima_vez_visto INTEGER DEFAULT 0,
+                actualizado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(sistema_origen, bd_origen, empresa_origen, cedente_origen)
+            )
+        `);
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS homologacion_ejecutivo (
+                id SERIAL PRIMARY KEY,
+                nombre_origen TEXT NOT NULL UNIQUE,
+                nombre_canonico TEXT,
+                huella_tokens TEXT NOT NULL DEFAULT '',
+                metodo TEXT NOT NULL DEFAULT 'AUTO_BAG',
+                estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+                total_registros INTEGER DEFAULT 0,
+                ultima_vez_visto INTEGER DEFAULT 0,
+                actualizado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        `);
+
+        await client.query('BEGIN');
+        await client.query('TRUNCATE TABLE homologacion_cedente RESTART IDENTITY');
+        for (const c of cedRows) {
+            await client.query(
+                `INSERT INTO homologacion_cedente (sistema_origen, bd_origen, empresa_origen, cedente_origen, cedente_homologado, estado, total_gestiones, ultima_vez_visto)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                 ON CONFLICT (sistema_origen, bd_origen, empresa_origen, cedente_origen) DO UPDATE SET
+                    cedente_homologado = EXCLUDED.cedente_homologado,
+                    estado = EXCLUDED.estado,
+                    total_gestiones = EXCLUDED.total_gestiones,
+                    ultima_vez_visto = EXCLUDED.ultima_vez_visto,
+                    actualizado_en = CURRENT_TIMESTAMP`,
+                [c.sistema_origen || 'AKROS', c.bd_origen || '', c.empresa_origen || '', c.cedente_origen || '', c.cedente_homologado || null, c.estado || 'PENDIENTE', Number(c.total_gestiones || 0), Number(c.ultima_vez_visto || 0)]
+            );
+        }
+
+        await client.query('TRUNCATE TABLE homologacion_ejecutivo RESTART IDENTITY');
+        for (const e of ejeRows) {
+            await client.query(
+                `INSERT INTO homologacion_ejecutivo (nombre_origen, nombre_canonico, huella_tokens, metodo, estado, total_registros, ultima_vez_visto)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7)
+                 ON CONFLICT (nombre_origen) DO UPDATE SET
+                    nombre_canonico = EXCLUDED.nombre_canonico,
+                    huella_tokens = EXCLUDED.huella_tokens,
+                    metodo = EXCLUDED.metodo,
+                    estado = EXCLUDED.estado,
+                    total_registros = EXCLUDED.total_registros,
+                    ultima_vez_visto = EXCLUDED.ultima_vez_visto,
+                    actualizado_en = CURRENT_TIMESTAMP`,
+                [e.nombre_origen || '', e.nombre_canonico || null, e.huella_tokens || '', e.metodo || 'AUTO_BAG', e.estado || 'PENDIENTE', Number(e.total_registros || 0), Number(e.ultima_vez_visto || 0)]
+            );
+        }
+        await client.query('COMMIT');
+        console.log(`Tablas de homologacion sincronizadas en Railway (Cedentes: ${cedRows.length}, Ejecutivos: ${ejeRows.length}).`);
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+    } finally {
+        client.release();
     }
 }
 

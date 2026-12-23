@@ -159,6 +159,20 @@ def asegurar_esquema_homologacion(conn):
     );
     """)
     cur.execute("""
+    CREATE TABLE IF NOT EXISTS HOMOLOGACION_EJECUTIVO (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre_origen TEXT NOT NULL UNIQUE,
+        nombre_canonico TEXT,
+        huella_tokens TEXT NOT NULL DEFAULT '',
+        metodo TEXT NOT NULL DEFAULT 'AUTO_BAG',
+        estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+        total_registros INTEGER DEFAULT 0,
+        ultima_vez_visto INTEGER DEFAULT 0,
+        actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_homolog_ejec_estado ON HOMOLOGACION_EJECUTIVO(estado, huella_tokens);")
+    cur.execute("""
     CREATE TABLE IF NOT EXISTS GESTION (
         RUT_COMPLETO TEXT,
         RUT INTEGER,
@@ -195,6 +209,391 @@ def asegurar_esquema_homologacion(conn):
     cur.execute("CREATE INDEX IF NOT EXISTS idx_gestion_fecha_tel ON GESTION(FECHA_GESTION, TELEFONO);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_gestion_homolog ON GESTION(SISTEMA_ORIGEN, BD_ORIGEN, EMPRESA_RAW, CEDENTE_RAW);")
     conn.commit()
+
+
+# -----------------------------------------------------------------------------
+# MOTOR GENERAL DE NORMALIZACIÓN Y HOMOLOGACIÓN DE EJECUTIVOS (TODA LA BD)
+# -----------------------------------------------------------------------------
+STOPWORDS_EJECUTIVO = {"DE", "DEL", "LA", "LAS", "LOS", "Y"}
+
+
+def _limpiar_nombre_ejecutivo(nombre):
+    """Normaliza mayúsculas, convierte acentos/Ñ a ASCII limpio y colapsa espacios dobles."""
+    if nombre is None:
+        return ""
+    s = str(nombre).strip().upper()
+    if not s:
+        return ""
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[^A-Z0-9\s]", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def _tokens_significativos_ejecutivo(nombre):
+    """Devuelve tuple de tokens relevantes ordenables (sin conectores DE/DEL/LA/LAS/LOS/Y)."""
+    limpio = _limpiar_nombre_ejecutivo(nombre)
+    if not limpio:
+        return tuple()
+    toks = [t for t in limpio.split() if t and t not in STOPWORDS_EJECUTIVO]
+    return tuple(toks) if toks else tuple(limpio.split())
+
+
+def _huella_ejecutivo(nombre):
+    """Firma Bag-of-Words independiente del orden (APELLIDOS NOMBRES == NOMBRES APELLIDOS)."""
+    toks = _tokens_significativos_ejecutivo(nombre)
+    return " ".join(sorted(toks))
+
+
+def _elegir_canonico_grupo(miembros):
+    """Elige el formato canónico dominante del grupo (prioriza ASCII limpio, manual previo y mayor volumen)."""
+    def _rank(item):
+        raw_upper, vol, es_manual = item
+        limpio = _limpiar_nombre_ejecutivo(raw_upper)
+        es_limpio = 1 if raw_upper == limpio else 0
+        # Prioriza: 1) si tiene <=2 tokens extra limpio sin caracteres raros, 2) mayor volumen real
+        return (1 if es_manual else 0, es_limpio, int(vol or 0), -len(raw_upper))
+
+    mejor_raw, _, _ = max(miembros, key=_rank)
+    return _limpiar_nombre_ejecutivo(mejor_raw)
+
+
+def _resolver_mapa_ejecutivos(conn):
+    """Construye mapa {NOMBRE_ORIGEN_UPPER: NOMBRE_CANONICO_LIMPIO} con resolución en cadena."""
+    asegurar_esquema_homologacion(conn)
+    rows = conn.execute("""
+        SELECT nombre_origen, nombre_canonico
+        FROM HOMOLOGACION_EJECUTIVO
+        WHERE estado = 'HOMOLOGADO'
+          AND COALESCE(TRIM(nombre_canonico), '') != ''
+    """).fetchall()
+    direct = {}
+    for orig, canon in rows:
+        k = str(orig or "").strip().upper()
+        v = _limpiar_nombre_ejecutivo(canon)
+        if k and v:
+            direct[k] = v
+
+    resuelto = {}
+    for k, v in direct.items():
+        cur_v = v
+        vistos = {k}
+        while cur_v in direct and cur_v not in vistos:
+            vistos.add(cur_v)
+            cur_v = direct[cur_v]
+        resuelto[k] = _limpiar_nombre_ejecutivo(cur_v)
+    return resuelto
+
+
+def _escanear_y_sincronizar_homologacion_ejecutivos(conn):
+    """
+    Escanea toda la BD (GESTION, TRANSCRIPCION, TRANSCRIPCION_PROCESADA, TRANSCRIPCION_IA, resumen_maestro),
+    auto-unifica variantes exactas Bag-of-Words y espacios/acentos, y registra como PENDIENTE
+    candidatos por subconjunto de >=3 tokens para evitar falsos positivos entre hermanos/homónimos.
+    """
+    asegurar_esquema_homologacion(conn)
+    cur = conn.cursor()
+
+    existentes = {}
+    for row in cur.execute("""
+        SELECT nombre_origen, nombre_canonico, metodo, estado
+        FROM HOMOLOGACION_EJECUTIVO
+    """).fetchall():
+        existentes[str(row[0] or "").strip().upper()] = {
+            "canon": _limpiar_nombre_ejecutivo(row[1]),
+            "metodo": str(row[2] or ""),
+            "estado": str(row[3] or "PENDIENTE"),
+        }
+
+    # Recopilar nombres y volúmenes globales desde todas las tablas relevantes
+    conteos = {}
+    max_fecha = {}
+
+    fuentes_q = [
+        ("GESTION", "NOMBRE_GESTOR", "1", "MAX(COALESCE(FECHA_GESTION, 0))", 1),
+        ("TRANSCRIPCION", "NOMBRE_EJECUTIVO", "1", "MAX(CAST(replace(replace(substr(COALESCE(FECHA_GESTION,'0'),1,10),'-',''),'/','') AS INTEGER))", 2),
+        ("TRANSCRIPCION_PROCESADA", "[NOMBRE EJECUTIVO]", "1", "MAX(COALESCE(YMD, 0))", 5),
+        ("TRANSCRIPCION_IA", "nombre_ejecutivo", "1", "MAX(COALESCE(fecha_gestion, 0))", 3),
+        ("resumen_maestro", "nombre_ejecutivo", "SUM(COALESCE(total_gestiones, 1))", "MAX(COALESCE(ymd, 0))", 10),
+    ]
+    for tbl, col, sum_expr, fec_expr, peso in fuentes_q:
+        try:
+            q = f"""
+                SELECT TRIM({col}) AS nom, {sum_expr} AS q_reg, {fec_expr} AS ult_fec
+                FROM {tbl}
+                WHERE COALESCE(TRIM({col}), '') != ''
+                GROUP BY TRIM({col})
+            """
+            for nom, q_reg, ult_fec in cur.execute(q).fetchall():
+                raw_up = str(nom or "").strip().upper()
+                if not raw_up:
+                    continue
+                # Usar conteo real de gestiones cuando existe, ponderando tablas procesadas para desempatar
+                conteos[raw_up] = conteos.get(raw_up, 0) + int(q_reg or 0) * peso
+                try:
+                    f_int = int(ult_fec or 0)
+                except Exception:
+                    f_int = 0
+                if f_int > max_fecha.get(raw_up, 0):
+                    max_fecha[raw_up] = f_int
+        except Exception:
+            pass
+
+    # Agrupar por huella Bag-of-Words
+    grupos_huella = {}
+    for raw_up, vol in conteos.items():
+        huella = _huella_ejecutivo(raw_up)
+        if not huella:
+            continue
+        reg_ex = existentes.get(raw_up)
+        es_manual = bool(reg_ex and reg_ex["estado"] == "HOMOLOGADO" and reg_ex["metodo"] == "MANUAL")
+        grupos_huella.setdefault(huella, []).append((raw_up, vol, es_manual))
+
+    canon_por_huella = {}
+    nuevos_auto = 0
+    nuevos_pend = 0
+
+    for huella, miembros in grupos_huella.items():
+        # Si ya existe un canon manual asignado a todos o al miembro dominante, respetarlo
+        canon_manual = None
+        for raw_up, _, es_man in sorted(miembros, key=lambda x: x[1], reverse=True):
+            if es_man and existentes[raw_up]["canon"]:
+                canon_manual = existentes[raw_up]["canon"]
+                break
+        canon_grupo = canon_manual or _elegir_canonico_grupo(miembros)
+        canon_por_huella[huella] = (canon_grupo, set(_tokens_significativos_ejecutivo(canon_grupo)), sum(m[1] for m in miembros))
+
+        for raw_up, vol, _ in miembros:
+            limpio = _limpiar_nombre_ejecutivo(raw_up)
+            # Solo registrar reglas reales (cuando el origen difiere del canónico o ya existía regla)
+            if raw_up == canon_grupo:
+                continue
+            reg_ex = existentes.get(raw_up)
+            if reg_ex and (reg_ex["estado"] == "INDEPENDIENTE" or reg_ex["metodo"] == "MANUAL"):
+                cur.execute("""
+                    UPDATE HOMOLOGACION_EJECUTIVO
+                    SET total_registros = ?, ultima_vez_visto = MAX(ultima_vez_visto, ?), huella_tokens = ?
+                    WHERE nombre_origen = ?
+                """, (int(vol), int(max_fecha.get(raw_up, 0)), huella, raw_up))
+                continue
+
+            metodo = "AUTO_BAG" if len(miembros) > 1 or limpio != canon_grupo else "ESPACIOS_ASCII"
+            if limpio == canon_grupo and raw_up != limpio:
+                metodo = "ESPACIOS_ASCII"
+            elif reg_ex and reg_ex["estado"] == "HOMOLOGADO" and reg_ex["metodo"] == "SUBCONJUNTO_3TOK":
+                # Respetar subconjunto ya aprobado por supervisor
+                cur.execute("""
+                    UPDATE HOMOLOGACION_EJECUTIVO
+                    SET total_registros = ?, ultima_vez_visto = MAX(ultima_vez_visto, ?)
+                    WHERE nombre_origen = ?
+                """, (int(vol), int(max_fecha.get(raw_up, 0)), raw_up))
+                continue
+
+            cur.execute("""
+                INSERT INTO HOMOLOGACION_EJECUTIVO
+                    (nombre_origen, nombre_canonico, huella_tokens, metodo, estado, total_registros, ultima_vez_visto, actualizado_en)
+                VALUES (?, ?, ?, ?, 'HOMOLOGADO', ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(nombre_origen) DO UPDATE SET
+                    nombre_canonico = excluded.nombre_canonico,
+                    huella_tokens = excluded.huella_tokens,
+                    metodo = CASE WHEN HOMOLOGACION_EJECUTIVO.metodo = 'MANUAL' THEN 'MANUAL' ELSE excluded.metodo END,
+                    estado = CASE WHEN HOMOLOGACION_EJECUTIVO.estado = 'INDEPENDIENTE' THEN 'INDEPENDIENTE' ELSE 'HOMOLOGADO' END,
+                    total_registros = excluded.total_registros,
+                    ultima_vez_visto = MAX(HOMOLOGACION_EJECUTIVO.ultima_vez_visto, excluded.ultima_vez_visto),
+                    actualizado_en = CURRENT_TIMESTAMP
+            """, (raw_up, canon_grupo, huella, metodo, int(vol), int(max_fecha.get(raw_up, 0))))
+            if not reg_ex:
+                nuevos_auto += 1
+
+    # Detección segura de subconjuntos (>= 3 tokens significativos en común) -> estado PENDIENTE
+    lista_huellas = list(canon_por_huella.items())
+    for huella_a, (canon_a, toks_a, vol_a) in lista_huellas:
+        if len(toks_a) < 3:
+            continue
+        reg_a = existentes.get(canon_a)
+        if reg_a and reg_a["estado"] in ("HOMOLOGADO", "INDEPENDIENTE"):
+            continue
+        candidatos = []
+        for huella_b, (canon_b, toks_b, vol_b) in lista_huellas:
+            if huella_a == huella_b or len(toks_b) <= len(toks_a):
+                continue
+            if toks_a.issubset(toks_b):
+                candidatos.append((canon_b, vol_b))
+        if len(candidatos) == 1:
+            canon_b, _ = candidatos[0]
+            ult_a = max([max_fecha.get(m[0], 0) for m in grupos_huella[huella_a]] or [0])
+            cur.execute("""
+                INSERT INTO HOMOLOGACION_EJECUTIVO
+                    (nombre_origen, nombre_canonico, huella_tokens, metodo, estado, total_registros, ultima_vez_visto, actualizado_en)
+                VALUES (?, ?, ?, 'SUBCONJUNTO_3TOK', 'PENDIENTE', ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(nombre_origen) DO UPDATE SET
+                    total_registros = excluded.total_registros,
+                    ultima_vez_visto = MAX(HOMOLOGACION_EJECUTIVO.ultima_vez_visto, excluded.ultima_vez_visto)
+            """, (canon_a, canon_b, huella_a, int(vol_a), int(ult_a)))
+            if not reg_a:
+                nuevos_pend += 1
+
+    conn.commit()
+    return {"auto_registrados": nuevos_auto, "pendientes_subconjunto": nuevos_pend}
+
+
+def _normalizar_serie_ejecutivos(conn, series):
+    """Resuelve una Serie pandas de NOMBRE_GESTOR usando HOMOLOGACION_EJECUTIVO + huella dinámica."""
+    mapa = _resolver_mapa_ejecutivos(conn)
+    # Construir mapa inverso de huellas conocidas (incluyendo canónicos existentes en BD)
+    huella_a_canon = {}
+    for _, canon in mapa.items():
+        h = _huella_ejecutivo(canon)
+        if h:
+            huella_a_canon.setdefault(h, canon)
+    for tbl, col in [("resumen_maestro", "nombre_ejecutivo"), ("TRANSCRIPCION_PROCESADA", "[NOMBRE EJECUTIVO]"), ("GESTION", "NOMBRE_GESTOR")]:
+        try:
+            for (nom,) in conn.execute(f"SELECT DISTINCT TRIM({col}) FROM {tbl} WHERE COALESCE(TRIM({col}), '') != ''").fetchall():
+                limpio = _limpiar_nombre_ejecutivo(nom)
+                if not limpio:
+                    continue
+                limpio = mapa.get(limpio, limpio)
+                h = _huella_ejecutivo(limpio)
+                if h and h not in huella_a_canon:
+                    huella_a_canon[h] = limpio
+        except Exception:
+            pass
+
+    nuevos_auto = []
+    out_vals = []
+    cache = {}
+    for val in series.tolist():
+        raw_up = str(val or "").strip().upper()
+        if not raw_up:
+            out_vals.append("")
+            continue
+        if raw_up in cache:
+            out_vals.append(cache[raw_up])
+            continue
+        if raw_up in mapa:
+            res = mapa[raw_up]
+        else:
+            limpio = _limpiar_nombre_ejecutivo(raw_up)
+            if limpio in mapa:
+                res = mapa[limpio]
+                nuevos_auto.append((raw_up, res, _huella_ejecutivo(raw_up), "AUTO_BAG"))
+            else:
+                h = _huella_ejecutivo(limpio)
+                if h and h in huella_a_canon and huella_a_canon[h] != raw_up:
+                    res = huella_a_canon[h]
+                    metodo_n = "ESPACIOS_ASCII" if limpio == res else "AUTO_BAG"
+                    nuevos_auto.append((raw_up, res, h, metodo_n))
+                else:
+                    res = limpio
+                    if res != raw_up:
+                        nuevos_auto.append((raw_up, res, h, "ESPACIOS_ASCII"))
+        cache[raw_up] = res
+        out_vals.append(res)
+
+    if nuevos_auto:
+        cur = conn.cursor()
+        hoy_int = int(datetime.now().strftime("%Y%m%d"))
+        for orig, canon, h, met in set(nuevos_auto):
+            if orig == canon:
+                continue
+            cur.execute("""
+                INSERT INTO HOMOLOGACION_EJECUTIVO
+                    (nombre_origen, nombre_canonico, huella_tokens, metodo, estado, total_registros, ultima_vez_visto, actualizado_en)
+                VALUES (?, ?, ?, ?, 'HOMOLOGADO', 1, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(nombre_origen) DO NOTHING
+            """, (orig, canon, h, met, hoy_int))
+        conn.commit()
+
+    return pd.Series(out_vals, index=series.index)
+
+
+def unificar_ejecutivos_en_bd(conn, inicio_ymd=None, fin_ymd=None, escanear=True):
+    """Propaga HOMOLOGACION_EJECUTIVO y limpieza ASCII/espacios en todas las tablas y retorna YMDs afectados."""
+    scan_info = _escanear_y_sincronizar_homologacion_ejecutivos(conn) if escanear else {"auto_registrados": 0, "pendientes_subconjunto": 0}
+    mapa = _resolver_mapa_ejecutivos(conn)
+    cur = conn.cursor()
+
+    def _target(raw_val):
+        raw_s = str(raw_val or "")
+        up = raw_s.strip().upper()
+        if not up:
+            return ""
+        if up in mapa:
+            return mapa[up]
+        limpio = _limpiar_nombre_ejecutivo(up)
+        return mapa.get(limpio, limpio)
+
+    rango_g = f" AND FECHA_GESTION BETWEEN {int(inicio_ymd)} AND {int(fin_ymd)}" if (inicio_ymd and fin_ymd) else ""
+    rango_t = f" AND FECHA_GESTION BETWEEN {int(inicio_ymd)} AND {int(fin_ymd)}" if (inicio_ymd and fin_ymd) else ""
+    rango_tp = f" AND YMD BETWEEN {int(inicio_ymd)} AND {int(fin_ymd)}" if (inicio_ymd and fin_ymd) else ""
+    rango_ia = f" AND fecha_gestion BETWEEN {int(inicio_ymd)} AND {int(fin_ymd)}" if (inicio_ymd and fin_ymd) else ""
+
+    dias_afectados = set()
+    cambios = {"gestion": 0, "transcripcion": 0, "transcripcion_procesada": 0, "transcripcion_ia": 0}
+
+    # Detectar YMDs en resumen_maestro / TRANSCRIPCION_PROCESADA antes de actualizar
+    try:
+        rows_tp = cur.execute(f"SELECT DISTINCT [NOMBRE EJECUTIVO] FROM TRANSCRIPCION_PROCESADA WHERE COALESCE([NOMBRE EJECUTIVO], '') != '' {rango_tp}").fetchall()
+        cambios_tp = [( _target(r[0]), r[0] ) for r in rows_tp if _target(r[0]) and _target(r[0]) != r[0]]
+        if cambios_tp:
+            placeholders = ",".join("?" for _ in cambios_tp)
+            origs = [c[1] for c in cambios_tp]
+            for (y,) in cur.execute(f"SELECT DISTINCT YMD FROM TRANSCRIPCION_PROCESADA WHERE [NOMBRE EJECUTIVO] IN ({placeholders}) {rango_tp}", origs).fetchall():
+                if y:
+                    dias_afectados.add(int(y))
+            for new_v, old_v in cambios_tp:
+                cur.execute(f"UPDATE TRANSCRIPCION_PROCESADA SET [NOMBRE EJECUTIVO] = ? WHERE [NOMBRE EJECUTIVO] = ? {rango_tp}", (new_v, old_v))
+                cambios["transcripcion_procesada"] += max(0, cur.rowcount or 0)
+    except Exception:
+        pass
+
+    try:
+        rows_rm = cur.execute("SELECT DISTINCT ymd, nombre_ejecutivo FROM resumen_maestro WHERE COALESCE(nombre_ejecutivo, '') != ''").fetchall()
+        for y, nom in rows_rm:
+            tgt = _target(nom)
+            if tgt and tgt != nom and y:
+                if (not inicio_ymd or not fin_ymd) or (int(inicio_ymd) <= int(y) <= int(fin_ymd)):
+                    dias_afectados.add(int(y))
+    except Exception:
+        pass
+
+    try:
+        rows_t = cur.execute(f"SELECT DISTINCT NOMBRE_EJECUTIVO FROM TRANSCRIPCION WHERE COALESCE(NOMBRE_EJECUTIVO, '') != '' {rango_t}").fetchall()
+        cambios_t = [(_target(r[0]), r[0]) for r in rows_t if _target(r[0]) and _target(r[0]) != r[0]]
+        for new_v, old_v in cambios_t:
+            cur.execute(f"UPDATE TRANSCRIPCION SET NOMBRE_EJECUTIVO = ? WHERE NOMBRE_EJECUTIVO = ? {rango_t}", (new_v, old_v))
+            cambios["transcripcion"] += max(0, cur.rowcount or 0)
+    except Exception:
+        pass
+
+    try:
+        rows_ia = cur.execute(f"SELECT DISTINCT nombre_ejecutivo FROM TRANSCRIPCION_IA WHERE COALESCE(nombre_ejecutivo, '') != '' {rango_ia}").fetchall()
+        cambios_ia = [(_target(r[0]), r[0]) for r in rows_ia if _target(r[0]) and _target(r[0]) != r[0]]
+        for new_v, old_v in cambios_ia:
+            cur.execute(f"UPDATE TRANSCRIPCION_IA SET nombre_ejecutivo = ? WHERE nombre_ejecutivo = ? {rango_ia}", (new_v, old_v))
+            cambios["transcripcion_ia"] += max(0, cur.rowcount or 0)
+    except Exception:
+        pass
+
+    try:
+        rows_g = cur.execute(f"SELECT DISTINCT NOMBRE_GESTOR FROM GESTION WHERE COALESCE(NOMBRE_GESTOR, '') != '' {rango_g}").fetchall()
+        cambios_g = [(_target(r[0]), r[0]) for r in rows_g if _target(r[0]) and _target(r[0]) != r[0]]
+        for new_v, old_v in cambios_g:
+            cur.execute(f"UPDATE GESTION SET NOMBRE_GESTOR = ? WHERE NOMBRE_GESTOR = ? {rango_g}", (new_v, old_v))
+            cambios["gestion"] += max(0, cur.rowcount or 0)
+    except Exception:
+        pass
+
+    conn.commit()
+    total_mod = sum(cambios.values())
+    if total_mod > 0 or scan_info["pendientes_subconjunto"] > 0:
+        emitir(
+            "log",
+            f"👥 Homologación Ejecutivos: {total_mod:,} registros unificados "
+            f"(Gest:{cambios['gestion']:,} | Trans:{cambios['transcripcion']:,} | Proc:{cambios['transcripcion_procesada']:,} | IA:{cambios['transcripcion_ia']:,}) "
+            f"| {len(dias_afectados)} día(s) dashboard | {scan_info['pendientes_subconjunto']} subconjunto(s) pendientes."
+        )
+    return sorted(dias_afectados)
 
 
 def asegurar_indices_bd():
@@ -627,6 +1026,12 @@ def etapa_cargar_gestiones(inicio_ymd, fin_ymd, stats):
     cnt_akros = int((df['SISTEMA_ORIGEN'] == 'AKROS').sum())
     cnt_pyme = int((df['SISTEMA_ORIGEN'] == 'PYME').sum())
     emitir("log", f"🛡️ Consolidado PYME+AKROS: {len(df):,} gestiones únicas (AKROS: {cnt_akros:,} | PYME: {cnt_pyme:,} | Duplicados removidos: {duplicados_rem:,}).")
+    try:
+        conn_ej = get_db_connection()
+        df['NOMBRE_GESTOR'] = _normalizar_serie_ejecutivos(conn_ej, df['NOMBRE_GESTOR'])
+        conn_ej.close()
+    except Exception as e_ej:
+        emitir("log", f"⚠️ Aviso normalizando ejecutivos en ingesta: {e_ej}")
 
     # Alinear columnas exactamente con tabla GESTION en SQLite (excluyendo ID autoincrement)
     cur = conn_lite.cursor()
@@ -1810,10 +2215,16 @@ def propagar_homologacion_a_tablas(conn, inicio_ymd=None, fin_ymd=None):
     except Exception:
         pass
 
-    conn.commit()
+    dias_ejec = []
+    try:
+        dias_ejec = unificar_ejecutivos_en_bd(conn, inicio_ymd, fin_ymd, escanear=True)
+    except Exception as e_ue:
+        emitir("log", f"⚠️ Aviso unificando ejecutivos: {e_ue}")
+
+    todos_dias = sorted(set(dias_afectados) | set(dias_ejec))
     if upd_t > 0 or dias_afectados:
         emitir("log", f"🏷️ Homologación propagada a transcripciones/análisis ({upd_t} transcripciones actualizadas, {len(dias_afectados)} día(s) afectados).")
-    return dias_afectados
+    return todos_dias
 
 
 def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
@@ -2563,7 +2974,7 @@ def auto_sanar_y_sincronizar_dashboard(stats=None, inicio_filtro=None, fin_filtr
 # -----------------------------------------------------------------------------
 # MAIN CLI RUNNER
 # -----------------------------------------------------------------------------
-def sincronizar_railway_automatico():
+def sincronizar_railway_automatico(ymds_forzar=None):
     """Sube incrementalmente días faltantes/actualizados de resumen_maestro y snapshots hacia Railway."""
     if not os.path.exists(SYNC_RAILWAY_PATH):
         emitir("log", f"⚠️ No se encontró {SYNC_RAILWAY_PATH}; omitiendo subida automática a Railway.")
@@ -2574,8 +2985,13 @@ def sincronizar_railway_automatico():
     try:
         env_sub = os.environ.copy()
         env_sub["SQLITE_DB_PATH"] = DB_PATH.replace("\\", "/")
+        cmd_sync = [node_exe, SYNC_RAILWAY_PATH]
+        if ymds_forzar:
+            ymds_str = ",".join(str(int(y)) for y in sorted(set(ymds_forzar)) if y)
+            if ymds_str:
+                cmd_sync.append(f"--ymds={ymds_str}")
         proc = subprocess.run(
-            [node_exe, SYNC_RAILWAY_PATH],
+            cmd_sync,
             cwd=os.path.dirname(SCRIPT_DIR),
             env=env_sub,
             capture_output=True,
@@ -2606,6 +3022,7 @@ def main():
     parser.add_argument("--etapas", type=str, default="all", help="Etapas separadas por comas (gestiones,descarga,match,transcripcion,analisis,resumen,ia)")
     parser.add_argument("--ia-mode", type=str, default="selectivo", choices=["selectivo", "completo"], help="Modo Capa 3 LLM: selectivo (solo riesgos/discrepancias/muestra) o completo (100%)")
     parser.add_argument("--auto-sync", action="store_true", help="Ejecutar únicamente chequeo y auto-sincronización de llamadas huérfanas")
+    parser.add_argument("--sync-ejecutivos", action="store_true", help="Escanear, unificar ejecutivos duplicados en SQLite y actualizar Dashboard/Railway")
     args = parser.parse_args()
 
     stats = {
@@ -2624,6 +3041,22 @@ def main():
         auto_sanar_y_sincronizar_dashboard(stats, inicio_filtro=args.inicio if args.inicio > 0 else None, fin_filtro=args.fin if args.fin > 0 else None)
         sincronizar_railway_automatico()
         emitir("fin", "Auto-sincronización finalizada exitosamente.", porcentaje=100, stats=stats)
+        return
+
+    if args.sync_ejecutivos:
+        emitir("inicio", "Iniciando unificación general de ejecutivos en toda la BD...", porcentaje=20, stats=stats)
+        conn_ej = get_db_connection()
+        dias_ej = unificar_ejecutivos_en_bd(
+            conn_ej,
+            inicio_ymd=args.inicio if args.inicio > 0 else None,
+            fin_ymd=args.fin if args.fin > 0 else None,
+            escanear=True,
+        )
+        conn_ej.close()
+        if dias_ej:
+            etapa_actualizar_resumen(min(dias_ej), max(dias_ej), stats)
+            sincronizar_railway_automatico(ymds_forzar=dias_ej)
+        emitir("fin", f"Unificación general de ejecutivos completada ({len(dias_ej)} día(s) recalculados).", porcentaje=100, stats=stats)
         return
 
     if not args.inicio or not args.fin:

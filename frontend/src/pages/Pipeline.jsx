@@ -113,6 +113,21 @@ const Pipeline = () => {
   const [homologMsg, setHomologMsg] = useState("");
   const [nuevaRegla, setNuevaRegla] = useState({ bd_origen: "invercard_banco_itau", empresa_origen: "", cedente_origen: "", cedente_homologado: "" });
 
+  // Homologación General de Ejecutivos
+  const [tabHomolog, setTabHomolog] = useState("cedentes");
+  const [ejecHomData, setEjecHomData] = useState({
+    local_only: false,
+    items: [],
+    canonicos_oficiales: [],
+    resumen: { total: 0, pendientes: 0, homologados: 0, independientes: 0, ejecutivos_unicos: 0 },
+  });
+  const [ejecHomEdits, setEjecHomEdits] = useState({});
+  const [savingEjecId, setSavingEjecId] = useState(null);
+  const [escaneandoEjec, setEscaneandoEjec] = useState(false);
+  const [ejecFiltroTexto, setEjecFiltroTexto] = useState("");
+  const [ejecFiltroEstado, setEjecFiltroEstado] = useState("TODOS");
+  const [nuevaReglaEjec, setNuevaReglaEjec] = useState({ nombre_origen: "", nombre_canonico: "" });
+
   const fetchConfig = async () => {
     try {
       const res = await api.get('/pipeline/config');
@@ -148,9 +163,29 @@ const Pipeline = () => {
     }
   };
 
+  const fetchEjecutivosHomologacion = async () => {
+    try {
+      const res = await api.get('/pipeline/ejecutivos-homologacion');
+      if (res.data) {
+        setEjecHomData(res.data);
+        const edits = {};
+        for (const it of res.data.items || []) {
+          edits[it.id] = it.nombre_canonico || "";
+        }
+        setEjecHomEdits(edits);
+        if ((res.data.items || []).some((it) => it.estado === 'PENDIENTE')) {
+          setMostrarHomolog(true);
+        }
+      }
+    } catch (e) {
+      console.warn("Error cargando homologación de ejecutivos:", e);
+    }
+  };
+
   useEffect(() => {
     fetchConfig();
     fetchHomologacion();
+    fetchEjecutivosHomologacion();
   }, []);
 
   const guardarConfig = async () => {
@@ -218,6 +253,66 @@ const Pipeline = () => {
       alert("Error creando regla manual: " + (e.response?.data?.error || e.message));
     } finally {
       setSavingHomologId(null);
+    }
+  };
+
+  const guardarEjecutivoHomologItem = async (item, estadoForzado = 'HOMOLOGADO') => {
+    const canon = String(ejecHomEdits[item.id] ?? item.nombre_canonico ?? "").trim().toUpperCase();
+    if (estadoForzado === 'HOMOLOGADO' && !canon) {
+      alert("Ingresa el nombre canónico oficial antes de unificar.");
+      return;
+    }
+    setSavingEjecId(item.id);
+    try {
+      const res = await api.post('/pipeline/ejecutivos-homologacion', {
+        id: item.id,
+        nombre_canonico: canon,
+        estado: estadoForzado,
+      });
+      setHomologMsg(`✅ ${res.data?.message || 'Regla de ejecutivo aplicada.'}`);
+      setTimeout(() => setHomologMsg(""), 6000);
+      await fetchEjecutivosHomologacion();
+    } catch (e) {
+      alert("Error guardando regla de ejecutivo: " + (e.response?.data?.error || e.message));
+    } finally {
+      setSavingEjecId(null);
+    }
+  };
+
+  const agregarReglaEjecutivoManual = async () => {
+    if (!nuevaReglaEjec.nombre_origen.trim() || !nuevaReglaEjec.nombre_canonico.trim()) {
+      alert("Completa tanto la variante origen como el nombre canónico oficial.");
+      return;
+    }
+    setSavingEjecId('new');
+    try {
+      const res = await api.post('/pipeline/ejecutivos-homologacion', {
+        nombre_origen: nuevaReglaEjec.nombre_origen.trim().toUpperCase(),
+        nombre_canonico: nuevaReglaEjec.nombre_canonico.trim().toUpperCase(),
+        estado: 'HOMOLOGADO',
+      });
+      setNuevaReglaEjec({ nombre_origen: "", nombre_canonico: "" });
+      setHomologMsg(`✅ ${res.data?.message || 'Ejecutivo unificado correctamente.'}`);
+      setTimeout(() => setHomologMsg(""), 6000);
+      await fetchEjecutivosHomologacion();
+    } catch (e) {
+      alert("Error creando regla manual de ejecutivo: " + (e.response?.data?.error || e.message));
+    } finally {
+      setSavingEjecId(null);
+    }
+  };
+
+  const escanearBaseEjecutivos = async () => {
+    setEscaneandoEjec(true);
+    try {
+      const res = await api.post('/pipeline/ejecutivos-escanear');
+      setHomologMsg(`✅ ${res.data?.message || 'Escaneo completado.'}`);
+      setTimeout(() => setHomologMsg(""), 6000);
+      await fetchEjecutivosHomologacion();
+    } catch (e) {
+      alert("Error escaneando ejecutivos: " + (e.response?.data?.error || e.message));
+    } finally {
+      setEscaneandoEjec(false);
     }
   };
 
@@ -1246,15 +1341,20 @@ const Pipeline = () => {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xs sm:text-sm font-black uppercase tracking-[0.2em] text-amber-400">
-                  Homologación Cedentes (PYME → AKROS)
+                  Homologación Cedentes &amp; Ejecutivos (TODA LA BD)
                 </h2>
-                {(homologData.items || []).filter((i) => i.estado === 'PENDIENTE').length > 0 ? (
+                {((homologData.items || []).filter((i) => i.estado === 'PENDIENTE').length + (ejecHomData.resumen?.pendientes || 0)) > 0 ? (
                   <span className="text-[10px] bg-amber-500/20 text-amber-200 px-2.5 py-0.5 rounded-full font-black uppercase tracking-wider border border-amber-400/50 animate-pulse">
-                    {(homologData.items || []).filter((i) => i.estado === 'PENDIENTE').length} pendiente(s) ({homologData.pendientes_en_gestion.toLocaleString('es-CL')} gest.)
+                    {(homologData.items || []).filter((i) => i.estado === 'PENDIENTE').length} ced. / {ejecHomData.resumen?.pendientes || 0} ejec. pendiente(s)
                   </span>
                 ) : (
                   <span className="text-[10px] bg-emerald-500/15 text-emerald-300 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider border border-emerald-500/30">
                     Sin pendientes ✓
+                  </span>
+                )}
+                {!ejecHomData.local_only && (
+                  <span className="text-[10px] bg-cyan-500/15 text-cyan-200 px-2.5 py-0.5 rounded-full font-mono border border-cyan-500/30">
+                    Ejecutivos únicos: {ejecHomData.resumen?.ejecutivos_unicos || 0} ({ejecHomData.resumen?.homologados || 0} reglas unificadas)
                   </span>
                 )}
                 {!homologData.local_only && (
@@ -1264,7 +1364,7 @@ const Pipeline = () => {
                 )}
               </div>
               <p className="text-[11px] text-gray-400 font-medium mt-1">
-                Solo los productos/subproductos homologados manualmente viajan con su Cedente oficial al Match, Audio y Dashboard. Nunca escribe en la BD de AKROS.
+                Homologación de cedentes AKROS y unificación automática de ejecutivos duplicados (orden Apellidos↔Nombres, acentos/Ñ, espacios dobles y alertas de subconjuntos).
               </p>
             </div>
           </div>
@@ -1273,7 +1373,10 @@ const Pipeline = () => {
             onClick={() => {
               const next = !mostrarHomolog;
               setMostrarHomolog(next);
-              if (next) fetchHomologacion();
+              if (next) {
+                fetchHomologacion();
+                fetchEjecutivosHomologacion();
+              }
             }}
             className="text-[10px] font-black uppercase tracking-wider text-amber-300 hover:text-white bg-[#0B0F19] hover:bg-amber-500/15 px-4 py-2.5 rounded-xl border border-amber-500/30 transition-all shrink-0 self-end sm:self-auto cursor-pointer"
           >
@@ -1283,6 +1386,45 @@ const Pipeline = () => {
 
         {mostrarHomolog && (
           <div className="mt-5 pt-5 border-t border-white/10 space-y-5">
+            {/* Pestañas: Cedentes AKROS vs Ejecutivos General */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTabHomolog('cedentes')}
+                className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                  tabHomolog === 'cedentes'
+                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 shadow-sm'
+                    : 'bg-[#0B0F19]/70 text-gray-400 border-white/10 hover:text-white'
+                }`}
+              >
+                🏷️ Cedentes AKROS ({(homologData.items || []).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTabHomolog('ejecutivos')}
+                className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider border transition-all cursor-pointer flex items-center gap-2 ${
+                  tabHomolog === 'ejecutivos'
+                    ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/60 shadow-sm'
+                    : 'bg-[#0B0F19]/70 text-gray-400 border-white/10 hover:text-white'
+                }`}
+              >
+                <span>👥 Ejecutivos (Toda la BD) ({(ejecHomData.items || []).length})</span>
+                {(ejecHomData.resumen?.pendientes || 0) > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-500 text-black font-black">
+                    {ejecHomData.resumen.pendientes}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {homologMsg && (
+              <div className="text-xs font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-4 py-2">
+                {homologMsg}
+              </div>
+            )}
+
+            {tabHomolog === 'cedentes' ? (
+              <>
             {/* Config BDs AKROS */}
             <div className="bg-[#0B0F19]/80 border border-white/10 rounded-2xl p-4 flex flex-col lg:flex-row items-start lg:items-end gap-4">
               <label className="flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer shrink-0 pb-2">
@@ -1324,7 +1466,7 @@ const Pipeline = () => {
               </button>
             </div>
 
-            {homologMsg && (
+            {homologMsg && tabHomolog === 'cedentes' && false && (
               <div className="text-xs font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-4 py-2">
                 {homologMsg}
               </div>
@@ -1472,6 +1614,194 @@ const Pipeline = () => {
                   </button>
                 </div>
               </>
+            )}
+              </>
+            ) : (
+              /* PESTAÑA EJECUTIVOS (UNIFICACIÓN GENERAL BD) */
+              <div className="space-y-4">
+                <div className="bg-[#0B0F19]/80 border border-white/10 rounded-2xl p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-cyan-200">
+                      Normalización Automática Bag-of-Words + Limpieza ASCII/Espacios + Subconjuntos &ge; 3 tokens
+                    </p>
+                    <p className="text-[11px] text-gray-400">
+                      Unifica en formato <code className="text-cyan-300">APELLIDOS NOMBRES</code> sin fusionar hermanos u homónimos con menos de 3 palabras compartidas.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={escanearBaseEjecutivos}
+                    disabled={escaneandoEjec || status.isRunning || ejecHomData.local_only}
+                    className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-black text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {escaneandoEjec ? 'Escaneando y Unificando...' : '🔍 Escanear Base y Unificar'}
+                  </button>
+                </div>
+
+                {ejecHomData.local_only ? (
+                  <div className="text-xs text-slate-400 bg-[#0B0F19]/60 border border-white/10 rounded-2xl p-4">
+                    La unificación de ejecutivos consulta y actualiza <code className="text-cyan-300">TOKEM.db</code>, por lo que solo se gestiona desde el entorno local donde corre el pipeline.
+                  </div>
+                ) : (
+                  <>
+                    <datalist id="ejecutivos-canonicos-list">
+                      {(ejecHomData.canonicos_oficiales || []).map((nom) => (
+                        <option key={nom} value={nom} />
+                      ))}
+                    </datalist>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <input
+                        type="text"
+                        value={ejecFiltroTexto}
+                        onChange={(e) => setEjecFiltroTexto(e.target.value)}
+                        placeholder="Buscar ejecutivo origen o canónico..."
+                        className="flex-1 min-w-[220px] bg-[#0B0F19] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                      />
+                      <select
+                        value={ejecFiltroEstado}
+                        onChange={(e) => setEjecFiltroEstado(e.target.value)}
+                        className="bg-[#0B0F19] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-200 focus:outline-none focus:border-cyan-400"
+                      >
+                        <option value="TODOS">Todos los estados ({(ejecHomData.items || []).length})</option>
+                        <option value="PENDIENTE">Pendientes ({ejecHomData.resumen?.pendientes || 0})</option>
+                        <option value="HOMOLOGADO">Unificados ({ejecHomData.resumen?.homologados || 0})</option>
+                        <option value="INDEPENDIENTE">Personas distintas ({ejecHomData.resumen?.independientes || 0})</option>
+                      </select>
+                    </div>
+
+                    <div className="overflow-x-auto border border-white/10 rounded-2xl max-h-[380px] overflow-y-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#0B0F19] text-[10px] uppercase tracking-wider text-gray-400 sticky top-0 z-10">
+                          <tr>
+                            <th className="py-2.5 px-3">Variante Detectada (Origen)</th>
+                            <th className="py-2.5 px-3">Método</th>
+                            <th className="py-2.5 px-3 text-right">Peso Reg.</th>
+                            <th className="py-2.5 px-3">Estado</th>
+                            <th className="py-2.5 px-3 min-w-[240px]">Nombre Canónico Oficial</th>
+                            <th className="py-2.5 px-3 text-right">Acciones</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/5">
+                          {((ejecHomData.items || []).filter((it) => {
+                            if (ejecFiltroEstado !== 'TODOS' && it.estado !== ejecFiltroEstado) return false;
+                            if (ejecFiltroTexto.trim()) {
+                              const q = ejecFiltroTexto.trim().toUpperCase();
+                              return (
+                                String(it.nombre_origen || '').toUpperCase().includes(q) ||
+                                String(it.nombre_canonico || '').toUpperCase().includes(q)
+                              );
+                            }
+                            return true;
+                          })).length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="py-6 text-center text-gray-400">
+                                Sin registros para el filtro seleccionado. Presiona "Escanear Base y Unificar" para auditar toda la base.
+                              </td>
+                            </tr>
+                          ) : (ejecHomData.items || [])
+                            .filter((it) => {
+                              if (ejecFiltroEstado !== 'TODOS' && it.estado !== ejecFiltroEstado) return false;
+                              if (ejecFiltroTexto.trim()) {
+                                const q = ejecFiltroTexto.trim().toUpperCase();
+                                return (
+                                  String(it.nombre_origen || '').toUpperCase().includes(q) ||
+                                  String(it.nombre_canonico || '').toUpperCase().includes(q)
+                                );
+                              }
+                              return true;
+                            })
+                            .map((item) => (
+                              <tr key={item.id} className="hover:bg-white/5">
+                                <td className="py-2.5 px-3 font-mono text-[11px] text-slate-200">{item.nombre_origen}</td>
+                                <td className="py-2.5 px-3">
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-slate-800 text-cyan-300 border border-slate-700">
+                                    {item.metodo}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono text-gray-300">
+                                  {Number(item.total_registros || 0).toLocaleString('es-CL')}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${
+                                    item.estado === 'HOMOLOGADO'
+                                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                                      : item.estado === 'INDEPENDIENTE'
+                                        ? 'bg-slate-700/60 text-slate-300 border-slate-600'
+                                        : 'bg-amber-500/20 text-amber-300 border-amber-400/50 animate-pulse'
+                                  }`}>
+                                    {item.estado}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  <input
+                                    type="text"
+                                    list="ejecutivos-canonicos-list"
+                                    value={ejecHomEdits[item.id] ?? ''}
+                                    onChange={(e) => setEjecHomEdits((prev) => ({ ...prev, [item.id]: e.target.value.toUpperCase() }))}
+                                    placeholder="APELLIDOS NOMBRES"
+                                    className="w-full bg-[#0B0F19] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white focus:outline-none focus:border-cyan-400"
+                                  />
+                                </td>
+                                <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => guardarEjecutivoHomologItem(item, 'HOMOLOGADO')}
+                                    disabled={savingEjecId === item.id}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-500/40 font-bold text-[11px] cursor-pointer"
+                                  >
+                                    {savingEjecId === item.id ? '...' : 'Unificar'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => guardarEjecutivoHomologItem(item, 'INDEPENDIENTE')}
+                                    disabled={savingEjecId === item.id}
+                                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-bold text-[11px] cursor-pointer"
+                                  >
+                                    Distinta Persona
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Alta manual de variante de ejecutivo */}
+                    <div className="bg-[#0B0F19]/60 border border-white/10 rounded-2xl p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                      <div>
+                        <label className="text-[9px] font-black uppercase text-gray-400 block mb-1">Variante Origen</label>
+                        <input
+                          type="text"
+                          value={nuevaReglaEjec.nombre_origen}
+                          onChange={(e) => setNuevaReglaEjec((p) => ({ ...p, nombre_origen: e.target.value.toUpperCase() }))}
+                          placeholder="Ej: VALERIA ABARCA MUNOZ"
+                          className="w-full bg-[#141d2f] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[9px] font-black uppercase text-gray-400 block mb-1">Nombre Canónico Oficial</label>
+                        <input
+                          type="text"
+                          list="ejecutivos-canonicos-list"
+                          value={nuevaReglaEjec.nombre_canonico}
+                          onChange={(e) => setNuevaReglaEjec((p) => ({ ...p, nombre_canonico: e.target.value.toUpperCase() }))}
+                          placeholder="Ej: ABARCA MUNOZ VALERIA ANGELICA"
+                          className="w-full bg-[#141d2f] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={agregarReglaEjecutivoManual}
+                        disabled={savingEjecId === 'new'}
+                        className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 border border-cyan-500/40 font-black text-xs uppercase cursor-pointer"
+                      >
+                        + Agregar Regla Manual
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             )}
           </div>
         )}

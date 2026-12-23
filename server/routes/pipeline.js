@@ -424,6 +424,39 @@ async function ensureHomologacionTable(db) {
             UNIQUE(sistema_origen, bd_origen, empresa_origen, cedente_origen)
         )
     `);
+    await sqlRun(db, `
+        CREATE TABLE IF NOT EXISTS HOMOLOGACION_EJECUTIVO (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre_origen TEXT NOT NULL UNIQUE,
+            nombre_canonico TEXT,
+            huella_tokens TEXT NOT NULL DEFAULT '',
+            metodo TEXT NOT NULL DEFAULT 'AUTO_BAG',
+            estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+            total_registros INTEGER DEFAULT 0,
+            ultima_vez_visto INTEGER DEFAULT 0,
+            actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+    await sqlRun(db, `CREATE INDEX IF NOT EXISTS idx_homolog_ejec_estado ON HOMOLOGACION_EJECUTIVO(estado, huella_tokens)`).catch(() => {});
+}
+
+const STOPWORDS_EJECUTIVO_JS = new Set(['DE', 'DEL', 'LA', 'LAS', 'LOS', 'Y']);
+function limpiarNombreEjecutivo(str) {
+    if (!str) return '';
+    return String(str)
+        .trim()
+        .toUpperCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^A-Z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+function huellaEjecutivo(str) {
+    const limpio = limpiarNombreEjecutivo(str);
+    if (!limpio) return '';
+    const toks = limpio.split(' ').filter((t) => t && !STOPWORDS_EJECUTIVO_JS.has(t));
+    return (toks.length ? toks : limpio.split(' ')).sort().join(' ');
 }
 
 router.get('/homologacion', async (req, res) => {
@@ -673,6 +706,236 @@ router.post('/homologacion', async (req, res) => {
         res.status(500).json({ error: e.message });
     } finally {
         if (db) db.close();
+    }
+});
+
+// =========================================================================
+// HOMOLOGACIÓN GENERAL DE EJECUTIVOS (Toda la BD: Bag-of-Words + Subconjuntos)
+// =========================================================================
+router.get('/ejecutivos-homologacion', async (req, res) => {
+    if (!fs.existsSync(DB_PATH)) {
+        return res.json({
+            local_only: true,
+            items: [],
+            canonicos_oficiales: [],
+            resumen: { total: 0, pendientes: 0, homologados: 0, independientes: 0, ejecutivos_unicos: 0 },
+        });
+    }
+    let db;
+    try {
+        db = await openLocalSqliteRW();
+        await ensureHomologacionTable(db);
+
+        const items = await sqlAll(db, `
+            SELECT id, nombre_origen, nombre_canonico, huella_tokens, metodo, estado,
+                   total_registros, ultima_vez_visto, actualizado_en
+            FROM HOMOLOGACION_EJECUTIVO
+            ORDER BY CASE estado WHEN 'PENDIENTE' THEN 0 WHEN 'HOMOLOGADO' THEN 1 ELSE 2 END,
+                     total_registros DESC, id ASC
+        `);
+
+        const canonRows = await sqlAll(db, `
+            SELECT DISTINCT nombre_ejecutivo AS nom
+            FROM resumen_maestro
+            WHERE nombre_ejecutivo IS NOT NULL AND TRIM(nombre_ejecutivo) != ''
+            ORDER BY nombre_ejecutivo ASC
+        `).catch(() => []);
+
+        const pend = items.filter((r) => r.estado === 'PENDIENTE').length;
+        const hom = items.filter((r) => r.estado === 'HOMOLOGADO').length;
+        const ind = items.filter((r) => r.estado === 'INDEPENDIENTE').length;
+
+        res.json({
+            local_only: false,
+            items,
+            canonicos_oficiales: canonRows.map((r) => r.nom),
+            resumen: {
+                total: items.length,
+                pendientes: pend,
+                homologados: hom,
+                independientes: ind,
+                ejecutivos_unicos: canonRows.length,
+            },
+        });
+    } catch (e) {
+        console.error('Error listando homologación de ejecutivos:', e);
+        res.status(500).json({ error: e.message });
+    } finally {
+        if (db) db.close();
+    }
+});
+
+router.post('/ejecutivos-homologacion', async (req, res) => {
+    if (!fs.existsSync(DB_PATH)) {
+        return res.status(400).json({ error: 'Solo disponible en entorno local con TOKEM.db.' });
+    }
+    const body = req.body || {};
+    const updates = Array.isArray(body.items) ? body.items : [body];
+    if (!updates.length) {
+        return res.status(400).json({ error: 'No se recibieron registros para actualizar.' });
+    }
+
+    let db;
+    try {
+        db = await openLocalSqliteRW();
+        await ensureHomologacionTable(db);
+
+        let registrosActualizados = 0;
+        const ymdsAfectados = new Set();
+
+        for (const u of updates) {
+            const id = Number(u.id);
+            const rawEstado = String(u.estado || '').trim().toUpperCase();
+            const canonLimpio = limpiarNombreEjecutivo(u.nombre_canonico || '');
+            let estado = ['HOMOLOGADO', 'PENDIENTE', 'INDEPENDIENTE'].includes(rawEstado)
+                ? rawEstado
+                : (canonLimpio ? 'HOMOLOGADO' : 'PENDIENTE');
+            if (estado === 'HOMOLOGADO' && !canonLimpio) {
+                estado = 'PENDIENTE';
+            }
+
+            let nombreOrigen = '';
+            if (id > 0) {
+                const rowMeta = await sqlGet(db, `SELECT * FROM HOMOLOGACION_EJECUTIVO WHERE id = ?`, [id]);
+                if (!rowMeta || !rowMeta.id) continue;
+                nombreOrigen = String(rowMeta.nombre_origen || '').trim().toUpperCase();
+                await sqlRun(
+                    db,
+                    `UPDATE HOMOLOGACION_EJECUTIVO
+                     SET nombre_canonico = ?, estado = ?,
+                         metodo = CASE WHEN ? IN ('HOMOLOGADO', 'INDEPENDIENTE') THEN 'MANUAL' ELSE metodo END,
+                         actualizado_en = CURRENT_TIMESTAMP
+                     WHERE id = ?`,
+                    [canonLimpio || rowMeta.nombre_canonico || null, estado, estado, id]
+                );
+            } else if (u.nombre_origen) {
+                nombreOrigen = String(u.nombre_origen || '').trim().toUpperCase();
+                if (!nombreOrigen) continue;
+                const huella = huellaEjecutivo(nombreOrigen);
+                await sqlRun(
+                    db,
+                    `INSERT INTO HOMOLOGACION_EJECUTIVO
+                        (nombre_origen, nombre_canonico, huella_tokens, metodo, estado, total_registros, ultima_vez_visto, actualizado_en)
+                     VALUES (?, ?, ?, 'MANUAL', ?, 0, 0, CURRENT_TIMESTAMP)
+                     ON CONFLICT(nombre_origen) DO UPDATE SET
+                        nombre_canonico = excluded.nombre_canonico,
+                        huella_tokens = excluded.huella_tokens,
+                        metodo = 'MANUAL',
+                        estado = excluded.estado,
+                        actualizado_en = CURRENT_TIMESTAMP`,
+                    [nombreOrigen, canonLimpio || null, huella, estado]
+                );
+            }
+
+            if (nombreOrigen && estado === 'HOMOLOGADO' && canonLimpio) {
+                const ymdRows = await sqlAll(
+                    db,
+                    `SELECT DISTINCT YMD AS ymd FROM TRANSCRIPCION_PROCESADA
+                     WHERE UPPER(TRIM([NOMBRE EJECUTIVO])) = ?
+                     UNION
+                     SELECT DISTINCT ymd FROM resumen_maestro
+                     WHERE UPPER(TRIM(nombre_ejecutivo)) = ?`,
+                    [nombreOrigen, nombreOrigen]
+                ).catch(() => []);
+                for (const yr of ymdRows) {
+                    if (yr?.ymd) ymdsAfectados.add(Number(yr.ymd));
+                }
+
+                const rTP = await sqlRun(
+                    db,
+                    `UPDATE TRANSCRIPCION_PROCESADA SET [NOMBRE EJECUTIVO] = ? WHERE UPPER(TRIM([NOMBRE EJECUTIVO])) = ?`,
+                    [canonLimpio, nombreOrigen]
+                ).catch(() => ({ changes: 0 }));
+                const rT = await sqlRun(
+                    db,
+                    `UPDATE TRANSCRIPCION SET NOMBRE_EJECUTIVO = ? WHERE UPPER(TRIM(NOMBRE_EJECUTIVO)) = ?`,
+                    [canonLimpio, nombreOrigen]
+                ).catch(() => ({ changes: 0 }));
+                const rIA = await sqlRun(
+                    db,
+                    `UPDATE TRANSCRIPCION_IA SET nombre_ejecutivo = ? WHERE UPPER(TRIM(nombre_ejecutivo)) = ?`,
+                    [canonLimpio, nombreOrigen]
+                ).catch(() => ({ changes: 0 }));
+                const rG = await sqlRun(
+                    db,
+                    `UPDATE GESTION SET NOMBRE_GESTOR = ? WHERE UPPER(TRIM(NOMBRE_GESTOR)) = ?`,
+                    [canonLimpio, nombreOrigen]
+                ).catch(() => ({ changes: 0 }));
+
+                registrosActualizados +=
+                    Number(rTP?.changes || 0) +
+                    Number(rT?.changes || 0) +
+                    Number(rIA?.changes || 0) +
+                    Number(rG?.changes || 0);
+            }
+        }
+
+        let resyncStarted = false;
+        if (ymdsAfectados.size > 0 && !pipelineState.isRunning) {
+            const sortedYmds = [...ymdsAfectados].sort((a, b) => a - b);
+            const minYmd = String(sortedYmds[0]);
+            const maxYmd = String(sortedYmds[sortedYmds.length - 1]);
+            const scriptPath = path.resolve(__dirname, '..', '..', 'pipeline', 'runner.py');
+            const pythonExe = process.platform === 'win32' && fs.existsSync('C:\\Python\\python.exe')
+                ? 'C:\\Python\\python.exe'
+                : 'python3';
+            try {
+                const syncProc = spawn(
+                    pythonExe,
+                    [scriptPath, '--sync-ejecutivos', '--inicio', minYmd, '--fin', maxYmd],
+                    { cwd: path.dirname(scriptPath), env: { ...process.env, PYTHONUNBUFFERED: '1' }, windowsHide: true, detached: true, stdio: 'ignore' }
+                );
+                syncProc.unref();
+                resyncStarted = true;
+            } catch (_) {}
+        }
+
+        res.json({
+            ok: true,
+            registros_actualizados: registrosActualizados,
+            dias_afectados: ymdsAfectados.size,
+            resync_started: resyncStarted,
+            message: `Regla de ejecutivo guardada (${registrosActualizados.toLocaleString('es-CL')} registros actualizados${resyncStarted ? '; recalculando Dashboard y Railway en segundo plano' : ''}).`,
+        });
+    } catch (e) {
+        console.error('Error guardando homologación de ejecutivos:', e);
+        res.status(500).json({ error: e.message });
+    } finally {
+        if (db) db.close();
+    }
+});
+
+router.post('/ejecutivos-escanear', async (req, res) => {
+    if (!fs.existsSync(DB_PATH)) {
+        return res.status(400).json({ error: 'Solo disponible en entorno local con TOKEM.db.' });
+    }
+    if (pipelineState.isRunning) {
+        return res.status(409).json({ error: 'Hay un pipeline ejecutándose. Espera a que finalice para escanear.' });
+    }
+    const scriptPath = path.resolve(__dirname, '..', '..', 'pipeline', 'runner.py');
+    const pythonExe = process.platform === 'win32' && fs.existsSync('C:\\Python\\python.exe')
+        ? 'C:\\Python\\python.exe'
+        : 'python3';
+
+    try {
+        await new Promise((resolve, reject) => {
+            const proc = spawn(
+                pythonExe,
+                [scriptPath, '--sync-ejecutivos'],
+                { cwd: path.dirname(scriptPath), env: { ...process.env, PYTHONUNBUFFERED: '1' }, windowsHide: true }
+            );
+            let errOut = '';
+            proc.stderr.on('data', (d) => { errOut += d.toString(); });
+            proc.on('error', reject);
+            proc.on('close', (code) => {
+                if (code === 0) resolve();
+                else reject(new Error(errOut || `runner.py finalizó con código ${code}`));
+            });
+        });
+        res.json({ ok: true, message: 'Escaneo general de ejecutivos, limpieza y sincronización completados.' });
+    } catch (e) {
+        console.error('Error escaneando ejecutivos:', e);
+        res.status(500).json({ error: e.message });
     }
 });
 
