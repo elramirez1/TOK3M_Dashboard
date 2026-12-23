@@ -415,6 +415,7 @@ router.get('/variable-detalle', async (req, res) => {
                 serie_diaria: [],
                 serie_mensual: [],
                 ejecutivos: [],
+                ejecutivo_series: { diaria: {}, mensual: {} },
                 empresas: [],
                 contactos: [],
                 durationMs: Date.now() - t0
@@ -450,13 +451,15 @@ router.get('/variable-detalle', async (req, res) => {
         const wCol = spec.weightExpr || 'total_gestiones';
         const valExpr = spec.expr('total_gestiones');
 
-        const [qGlobal, qDiaria, qMensual, qEjec, qEmp, qCont] = await Promise.all([
+        const [qGlobal, qDiaria, qMensual, qEjec, qEmp, qCont, qExecDiaria, qExecMensual] = await Promise.all([
             pool.query(`SELECT SUM(${wCol}) as total_gestiones, ${valExpr} as valor FROM resumen_maestro ${whereClause}`, params),
             pool.query(`SELECT ymd as fecha_id, SUM(${wCol}) as total_gestiones, ${valExpr} as valor FROM resumen_maestro ${whereClause} GROUP BY ymd ORDER BY ymd ASC`, params),
             pool.query(`SELECT CAST(ymd / 100 AS INTEGER) as mes_id, SUM(${wCol}) as total_gestiones, ${valExpr} as valor FROM resumen_maestro ${whereClause} GROUP BY CAST(ymd / 100 AS INTEGER) ORDER BY 1 ASC`, params),
             pool.query(`SELECT COALESCE(nombre_ejecutivo, 'SIN NOMBRE') as entidad, SUM(${wCol}) as total_gestiones, ${valExpr} as valor FROM resumen_maestro ${whereClause} GROUP BY nombre_ejecutivo HAVING SUM(${wCol}) > 0 ORDER BY 2 DESC`, params),
             pool.query(`SELECT COALESCE(empresa, 'SIN EMPRESA') as entidad, SUM(${wCol}) as total_gestiones, ${valExpr} as valor FROM resumen_maestro ${whereClause} GROUP BY empresa HAVING SUM(${wCol}) > 0 ORDER BY 2 DESC`, params),
             pool.query(`SELECT COALESCE(codigo_contacto, 'N/A') as entidad, SUM(${wCol}) as total_gestiones, ${valExpr} as valor FROM resumen_maestro ${whereClause} GROUP BY codigo_contacto HAVING SUM(${wCol}) > 0 ORDER BY 2 DESC`, params),
+            pool.query(`SELECT COALESCE(nombre_ejecutivo, 'SIN NOMBRE') as entidad, ymd as fecha_id, SUM(${wCol}) as total_gestiones, ${valExpr} as valor FROM resumen_maestro ${whereClause} GROUP BY nombre_ejecutivo, ymd HAVING SUM(${wCol}) > 0 ORDER BY 1 ASC, 2 ASC`, params),
+            pool.query(`SELECT COALESCE(nombre_ejecutivo, 'SIN NOMBRE') as entidad, CAST(ymd / 100 AS INTEGER) as mes_id, SUM(${wCol}) as total_gestiones, ${valExpr} as valor FROM resumen_maestro ${whereClause} GROUP BY nombre_ejecutivo, CAST(ymd / 100 AS INTEGER) HAVING SUM(${wCol}) > 0 ORDER BY 1 ASC, 2 ASC`, params),
         ]);
 
         const gRow = qGlobal.rows[0] || {};
@@ -560,6 +563,40 @@ router.get('/variable-detalle', async (req, res) => {
         const contactosList = enrichGroup(qCont.rows);
         const totalEventos = empresasList.reduce((acc, x) => acc + x.casos_evento, 0);
 
+        const execDiariaMap = {};
+        for (const r of qExecDiaria.rows || []) {
+            if (!r.fecha_id || Number(r.total_gestiones || 0) <= 0) continue;
+            const ent = r.entidad || 'SIN NOMBRE';
+            const s = String(r.fecha_id);
+            const val = round2(r.valor || 0);
+            const gest = Number(r.total_gestiones || 0);
+            if (!execDiariaMap[ent]) execDiariaMap[ent] = [];
+            execDiariaMap[ent].push({
+                fecha_id: Number(r.fecha_id),
+                fecha: s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : s,
+                total_gestiones: gest,
+                valor: val,
+                casos_evento: calcEventos(val, gest)
+            });
+        }
+
+        const execMensualMap = {};
+        for (const r of qExecMensual.rows || []) {
+            if (!r.mes_id || Number(r.total_gestiones || 0) <= 0) continue;
+            const ent = r.entidad || 'SIN NOMBRE';
+            const s = String(r.mes_id);
+            const val = round2(r.valor || 0);
+            const gest = Number(r.total_gestiones || 0);
+            if (!execMensualMap[ent]) execMensualMap[ent] = [];
+            execMensualMap[ent].push({
+                mes_id: Number(r.mes_id),
+                fecha: s.length === 6 ? `${s.slice(0, 4)}-${s.slice(4, 6)}` : s,
+                total_gestiones: gest,
+                valor: val,
+                casos_evento: calcEventos(val, gest)
+            });
+        }
+
         res.json({
             variable: varKey,
             label: spec.label,
@@ -585,6 +622,7 @@ router.get('/variable-detalle', async (req, res) => {
             serie_diaria: serieDiaria,
             serie_mensual: serieMensual,
             ejecutivos: ejecutivosList,
+            ejecutivo_series: { diaria: execDiariaMap, mensual: execMensualMap },
             empresas: empresasList,
             contactos: contactosList,
             durationMs: Date.now() - t0

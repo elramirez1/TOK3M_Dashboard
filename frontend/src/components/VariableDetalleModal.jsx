@@ -5,6 +5,8 @@ import {
   ResponsiveContainer,
   AreaChart,
   Area,
+  LineChart,
+  Line,
   BarChart,
   Bar,
   XAxis,
@@ -13,6 +15,7 @@ import {
   Tooltip,
   ReferenceLine,
   Cell,
+  LabelList,
 } from 'recharts';
 import AppleEmoji from './AppleEmoji';
 import { SERVER_URL } from '../utils/apiUrl';
@@ -59,6 +62,64 @@ const TrendBadge = ({ veredicto, delta, unit }) => {
   );
 };
 
+const EXEC_LINE_COLORS = [
+  '#22d3ee',
+  '#f43f5e',
+  '#10b981',
+  '#f59e0b',
+  '#a855f7',
+  '#3b82f6',
+  '#ec4899',
+  '#84cc16',
+];
+
+const ExecEvolTooltip = ({ active, payload, label, unit, execNames = [], promedioGlobal }) => {
+  if (!active || !payload || !payload.length) return null;
+  const row = payload[0]?.payload || {};
+  const suffix = unit === 'ppm' ? ' ppm' : '%';
+  const items = execNames
+    .map((name, idx) => {
+      const k = `__EX_${idx}__`;
+      const val = row[k];
+      if (val === null || val === undefined) return null;
+      return {
+        name,
+        val: Number(val),
+        gest: Number(row[`__EX_G_${idx}__`] || 0),
+        color: EXEC_LINE_COLORS[idx % EXEC_LINE_COLORS.length],
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.val - a.val);
+
+  if (!items.length) return null;
+
+  return (
+    <div className="bg-[#0B0F19]/95 border border-white/15 rounded-2xl p-3 shadow-2xl text-xs min-w-[230px]">
+      <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-1.5 mb-2">
+        <span className="font-mono font-bold text-slate-300">{label}</span>
+        <span className="text-[10px] font-mono text-slate-400">
+          Prom: <b className="text-white">{Number(promedioGlobal || 0).toFixed(unit === 'ppm' ? 0 : 1)}{suffix}</b>
+        </span>
+      </div>
+      <div className="space-y-1.5">
+        {items.map((it) => (
+          <div key={it.name} className="flex items-center justify-between gap-3 text-[11px]">
+            <span className="flex items-center gap-1.5 font-bold text-slate-200 max-w-[200px] truncate">
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: it.color }} />
+              <span className="truncate">{it.name}</span>
+            </span>
+            <span className="font-mono font-black shrink-0" style={{ color: it.color }}>
+              {it.val.toFixed(unit === 'ppm' ? 0 : 1)}{suffix}
+              <span className="text-[9px] text-slate-400 font-normal ml-1">({it.gest})</span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 const EvolTooltip = ({ active, payload, unit, accentColor, eventLabel }) => {
   if (!active || !payload || !payload.length) return null;
   const d = payload[0].payload;
@@ -101,13 +162,14 @@ export default function VariableDetalleModal({
   const [execOrder, setExecOrder] = useState('peores'); // 'peores' | 'mejores' | 'aporte'
   const [execSearch, setExecSearch] = useState('');
   const [minGestExec, setMinGestExec] = useState(10);
+  const [selectedExecs, setSelectedExecs] = useState([]);
   const [empOrder, setEmpOrder] = useState('aporte'); // 'aporte' | 'peores' | 'mejores'
   const [exportingType, setExportingType] = useState(null); // null | 'png' | 'pdf'
 
   const fullCardRef = useRef(null);
   const topSectionRef = useRef(null);
   const empSectionRef = useRef(null);
-  const execSectionRef = useRef(null);
+  const execChartsRef = useRef(null);
 
   const empsKey = Array.isArray(empsSel) ? empsSel.join(',') : '';
   const ejesKey = Array.isArray(ejesSel) ? ejesSel.join(',') : '';
@@ -181,12 +243,63 @@ export default function VariableDetalleModal({
     });
   }, [data, empOrder, polarity]);
 
+  useEffect(() => {
+    setSelectedExecs([]);
+  }, [variable, modulo, fechaInicio, fechaFin, empsKey, ejesKey, contKey]);
+
   const chartSeries = useMemo(() => {
     if (!data) return [];
     return evolModo === 'mensual' && (data.serie_mensual?.length || 0) > 1
       ? data.serie_mensual
       : (data.serie_diaria || []);
   }, [data, evolModo]);
+
+  const execChartData = useMemo(() => {
+    return ejecutivosFiltrados.slice(0, 25).map((e) => {
+      const isBad = polarity === 'higher_better' ? e.delta_vs_promedio < -4 : polarity === 'lower_better' ? e.delta_vs_promedio > 1 : false;
+      const isGood = polarity === 'higher_better' ? e.delta_vs_promedio > 4 : polarity === 'lower_better' ? e.delta_vs_promedio < -1 : false;
+      return {
+        ...e,
+        barColor: isBad ? '#f43f5e' : isGood ? '#10b981' : accentColor,
+      };
+    });
+  }, [ejecutivosFiltrados, polarity, accentColor]);
+
+  const activeExecNamesForEvol = useMemo(() => {
+    const filteredSet = new Set(ejecutivosFiltrados.map((e) => e.entidad));
+    const validSelected = selectedExecs.filter((n) => filteredSet.has(n));
+    if (validSelected.length > 0) return validSelected.slice(0, 8);
+    if (ejecutivosFiltrados.length <= 6) return ejecutivosFiltrados.map((e) => e.entidad);
+    return ejecutivosFiltrados.slice(0, 5).map((e) => e.entidad);
+  }, [ejecutivosFiltrados, selectedExecs]);
+
+  const execEvolChartData = useMemo(() => {
+    if (!data || !activeExecNamesForEvol.length) return [];
+    const useMonthly = evolModo === 'mensual' && (data.serie_mensual?.length || 0) > 1;
+    const rawMap = useMonthly ? (data.ejecutivo_series?.mensual || {}) : (data.ejecutivo_series?.diaria || {});
+    const baseDates = chartSeries.map((d) => d.fecha);
+    const byDate = {};
+    baseDates.forEach((f) => { byDate[f] = { fecha: f }; });
+
+    activeExecNamesForEvol.forEach((name, idx) => {
+      const arr = rawMap[name] || [];
+      arr.forEach((pt) => {
+        if (!byDate[pt.fecha]) byDate[pt.fecha] = { fecha: pt.fecha };
+        byDate[pt.fecha][`__EX_${idx}__`] = pt.valor;
+        byDate[pt.fecha][`__EX_G_${idx}__`] = pt.total_gestiones;
+      });
+    });
+
+    return Object.values(byDate).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+  }, [data, activeExecNamesForEvol, evolModo, chartSeries]);
+
+  const toggleExecSelection = (name) => {
+    setSelectedExecs((prev) => {
+      if (prev.includes(name)) return prev.filter((x) => x !== name);
+      if (prev.length >= 8) return [...prev.slice(1), name];
+      return [...prev, name];
+    });
+  };
 
   if (!isOpen) return null;
 
@@ -196,7 +309,7 @@ export default function VariableDetalleModal({
 
   const waitLayout = () =>
     new Promise((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100)));
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 220)));
     });
 
   const scopeResumen = [
@@ -218,7 +331,11 @@ export default function VariableDetalleModal({
         await exportVariableDetallePdf({
           topEl: topSectionRef.current,
           empEl: empSectionRef.current,
-          execEl: execSectionRef.current,
+          execChartsEl: execChartsRef.current,
+          ejecutivos: ejecutivosFiltrados,
+          unit,
+          polarity,
+          eventLabel,
           title: title || data?.label || variable,
           modulo: modulo || data?.modulo || '',
           scopeText: scopeResumen,
@@ -342,7 +459,7 @@ export default function VariableDetalleModal({
           ) : (
             <>
               {/* BLOQUE 1 PARA PDF: KPIs + EVOLUCIÓN */}
-              <div ref={topSectionRef} className="space-y-5 bg-[#0F172A] rounded-2xl">
+              <div ref={topSectionRef} className={`space-y-5 rounded-2xl ${exportingType === 'pdf' ? 'bg-transparent' : 'bg-[#0F172A]'}`}>
               {/* Cabecera resumen visible dentro del bloque superior del PDF */}
               {exportingType === 'pdf' && (
                 <div className="bg-[#141D2F] border border-white/10 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
@@ -475,7 +592,7 @@ export default function VariableDetalleModal({
               </div>
 
               {/* BLOQUE 2 PARA PDF: Empresas + Contactos */}
-              <div ref={empSectionRef} className="grid grid-cols-1 lg:grid-cols-3 gap-5 bg-[#0F172A] rounded-2xl">
+              <div ref={empSectionRef} className={`grid grid-cols-1 lg:grid-cols-3 gap-5 rounded-2xl ${exportingType === 'pdf' ? 'bg-transparent' : 'bg-[#0F172A]'}`}>
                 {/* Empresas / Carteras */}
                 <div className="lg:col-span-2 bg-[#141D2F]/80 border border-white/10 rounded-3xl p-5 flex flex-col">
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
@@ -527,7 +644,7 @@ export default function VariableDetalleModal({
                     </div>
                   )}
 
-                  <div className={`overflow-x-auto border border-white/10 rounded-2xl ${isExporting ? 'max-h-none overflow-visible' : 'max-h-[260px] overflow-y-auto'}`}>
+                  <div className={`border border-white/10 rounded-2xl ${isExporting ? 'max-h-none overflow-visible' : 'overflow-x-auto max-h-[260px] overflow-y-auto'}`}>
                     <table className="w-full text-left text-xs">
                       <thead className="bg-[#0B0F19] text-[10px] uppercase text-slate-400 sticky top-0">
                         <tr>
@@ -610,7 +727,7 @@ export default function VariableDetalleModal({
               </div>
 
               {/* BLOQUE 3 PARA PDF: Ejecutivos Peores vs Mejores */}
-              <div ref={execSectionRef} className="bg-[#141D2F]/80 border border-white/10 rounded-3xl p-5">
+              <div className="bg-[#141D2F]/80 border border-white/10 rounded-3xl p-5">
                 <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 mb-4">
                   <div>
                     <h4 className="text-xs font-black uppercase tracking-widest text-white flex items-center gap-2">
@@ -659,6 +776,200 @@ export default function VariableDetalleModal({
                   </div>
                 </div>
 
+                {/* GRÁFICOS DE APOYO: GENERAL DE EJECUTIVOS FILTRADOS + EVOLUCIÓN DE CADA EJECUTIVO FILTRADO */}
+                {ejecutivosFiltrados.length > 0 && (
+                  <div ref={execChartsRef} className="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-5">
+                    {/* Subgráfico 1: Comparativa General de Ejecutivos Filtrados */}
+                    <div className="bg-[#0B0F19]/75 border border-white/10 rounded-2xl p-4 flex flex-col">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                          <h5 className="text-[11px] font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                            <AppleEmoji emoji="📊" className="w-3.5 h-3.5" />
+                            <span>Comparativa General ({execChartData.length} de {ejecutivosFiltrados.length} filtrados)</span>
+                          </h5>
+                          <p className="text-[10px] text-slate-400">
+                            {execOrder === 'aporte' && eventLabel
+                              ? `Aporte % de ${eventLabel} · Línea en ${formatVal(promedioGlobal)}`
+                              : `Resultado vs Promedio del equipo (${formatVal(promedioGlobal)}) · Clic en barra para aislar evolución`}
+                          </p>
+                        </div>
+                      </div>
+                      <div
+                        className="w-full"
+                        style={{ height: `${Math.min(520, Math.max(240, execChartData.length * 24 + 34))}px` }}
+                      >
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart
+                            data={execChartData}
+                            layout="vertical"
+                            margin={{ top: 4, right: 54, left: 6, bottom: 4 }}
+                          >
+                            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" horizontal={false} />
+                            <XAxis
+                              type="number"
+                              tick={{ fill: '#94a3b8', fontSize: 10 }}
+                              domain={execOrder === 'aporte' && eventLabel ? [0, 'auto'] : (unit === 'ppm' ? [0, 'auto'] : [0, 100])}
+                              tickFormatter={(v) => `${v}${execOrder === 'aporte' && eventLabel ? '%' : (unit === 'ppm' ? '' : '%')}`}
+                            />
+                            <YAxis
+                              type="category"
+                              dataKey="entidad"
+                              width={195}
+                              tick={{ fill: '#e2e8f0', fontSize: 10, fontWeight: 700 }}
+                              interval={0}
+                            />
+                            <Tooltip
+                              formatter={(val, _name, props) => {
+                                const row = props?.payload || {};
+                                if (execOrder === 'aporte' && eventLabel) {
+                                  return [`${Number(val).toFixed(1)}% (${row.casos_evento} casos · Nota ${formatVal(row.valor)})`, `Aporte ${eventLabel}`];
+                                }
+                                return [`${formatVal(val)} (${Number(row.total_gestiones || 0).toLocaleString('es-CL')} gest.)`, title || data.label];
+                              }}
+                              contentStyle={{ backgroundColor: '#0B0F19', borderColor: 'rgba(255,255,255,0.15)', borderRadius: 12, fontSize: 11 }}
+                            />
+                            {!(execOrder === 'aporte' && eventLabel) && (
+                              <ReferenceLine
+                                x={promedioGlobal}
+                                stroke="#22d3ee"
+                                strokeDasharray="4 4"
+                                strokeWidth={1.5}
+                              />
+                            )}
+                            <Bar
+                              dataKey={execOrder === 'aporte' && eventLabel ? 'aporte_pct' : 'valor'}
+                              radius={[0, 6, 6, 0]}
+                              isAnimationActive={false}
+                              className="cursor-pointer"
+                              onClick={(barData) => {
+                                if (barData?.entidad) toggleExecSelection(barData.entidad);
+                              }}
+                            >
+                              {execChartData.map((entry) => {
+                                const isSel = activeExecNamesForEvol.includes(entry.entidad);
+                                return (
+                                  <Cell
+                                    key={entry.entidad}
+                                    fill={entry.barColor}
+                                    fillOpacity={selectedExecs.length > 0 && !isSel ? 0.35 : 0.92}
+                                    stroke={isSel && selectedExecs.length > 0 ? '#ffffff' : 'none'}
+                                    strokeWidth={isSel && selectedExecs.length > 0 ? 1.5 : 0}
+                                  />
+                                );
+                              })}
+                              <LabelList
+                                dataKey={execOrder === 'aporte' && eventLabel ? 'aporte_pct' : 'valor'}
+                                position="right"
+                                formatter={(v) => execOrder === 'aporte' && eventLabel ? `${Number(v).toFixed(1)}%` : formatVal(v)}
+                                style={{ fill: '#e2e8f0', fontSize: 10, fontWeight: 800, fontFamily: 'monospace' }}
+                              />
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+
+                    {/* Subgráfico 2: Evolución Temporal de Cada Ejecutivo Filtrado */}
+                    <div className="bg-[#0B0F19]/75 border border-white/10 rounded-2xl p-4 flex flex-col">
+                      <div className="flex flex-wrap items-start justify-between gap-2 mb-2.5">
+                        <div>
+                          <h5 className="text-[11px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                            <AppleEmoji emoji="📈" className="w-3.5 h-3.5" />
+                            <span>
+                              Evolución por Ejecutivo ({evolModo === 'mensual' && (data.serie_mensual?.length || 0) > 1 ? 'Mensual' : 'Diaria'})
+                            </span>
+                          </h5>
+                          <p className="text-[10px] text-slate-400">
+                            {selectedExecs.length > 0
+                              ? `Mostrando ${activeExecNamesForEvol.length} seleccionado(s) vs promedio (${formatVal(promedioGlobal)})`
+                              : `Mostrando ${activeExecNamesForEvol.length} de ${ejecutivosFiltrados.length} filtrado(s) · clic en un ejecutivo para alternar`}
+                          </p>
+                        </div>
+                        {selectedExecs.length > 0 && (
+                          <button
+                            type="button"
+                            data-no-export="true"
+                            onClick={() => setSelectedExecs([])}
+                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer border border-white/10"
+                          >
+                            Volver a Auto ({Math.min(ejecutivosFiltrados.length, ejecutivosFiltrados.length <= 6 ? 6 : 5)})
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Chips selectores de ejecutivos filtrados */}
+                      <div className="flex flex-wrap gap-1.5 mb-3 max-h-[76px] overflow-y-auto pr-1">
+                        {ejecutivosFiltrados.slice(0, 20).map((e) => {
+                          const activeIdx = activeExecNamesForEvol.indexOf(e.entidad);
+                          const isActive = activeIdx !== -1;
+                          const color = isActive ? EXEC_LINE_COLORS[activeIdx % EXEC_LINE_COLORS.length] : '#64748b';
+                          return (
+                            <button
+                              key={e.entidad}
+                              type="button"
+                              onClick={() => toggleExecSelection(e.entidad)}
+                              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                isActive
+                                  ? 'bg-white/10 text-white border-white/30'
+                                  : 'bg-[#141D2F]/70 text-slate-400 border-white/5 hover:text-slate-200 hover:border-white/20'
+                              }`}
+                              title="Clic para mostrar u ocultar su curva de evolución"
+                            >
+                              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
+                              <span className="truncate max-w-[165px]">{e.entidad}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex-1 min-h-[240px] w-full">
+                        {execEvolChartData.length > 0 ? (
+                          <ResponsiveContainer width="100%" height="100%">
+                            <LineChart data={execEvolChartData} margin={{ top: 8, right: 14, left: -10, bottom: 4 }}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                              <XAxis dataKey="fecha" tick={{ fill: '#94a3b8', fontSize: 10 }} minTickGap={22} />
+                              <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} domain={['auto', 'auto']} />
+                              <Tooltip
+                                content={
+                                  <ExecEvolTooltip
+                                    unit={unit}
+                                    execNames={activeExecNamesForEvol}
+                                    promedioGlobal={promedioGlobal}
+                                  />
+                                }
+                              />
+                              <ReferenceLine
+                                y={promedioGlobal}
+                                stroke="#94a3b8"
+                                strokeDasharray="4 4"
+                                label={{ value: `Prom ${formatVal(promedioGlobal)}`, fill: '#94a3b8', fontSize: 9.5, position: 'insideTopRight' }}
+                              />
+                              {activeExecNamesForEvol.map((name, idx) => (
+                                <Line
+                                  key={name}
+                                  type="monotone"
+                                  dataKey={`__EX_${idx}__`}
+                                  name={name}
+                                  stroke={EXEC_LINE_COLORS[idx % EXEC_LINE_COLORS.length]}
+                                  strokeWidth={2.2}
+                                  dot={execEvolChartData.length <= 28 ? { r: 2.5 } : false}
+                                  activeDot={{ r: 5 }}
+                                  connectNulls
+                                  isAnimationActive={false}
+                                />
+                              ))}
+                            </LineChart>
+                          </ResponsiveContainer>
+                        ) : (
+                          <div className="h-full flex items-center justify-center text-xs text-slate-500">
+                            Sin serie temporal disponible para la selección actual.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className={`overflow-x-auto border border-white/10 rounded-2xl ${isExporting ? 'max-h-none overflow-visible' : 'max-h-[340px] overflow-y-auto'}`}>
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#0B0F19] text-[10px] uppercase text-slate-400 sticky top-0 z-10">
@@ -677,10 +988,27 @@ export default function VariableDetalleModal({
                       {ejecutivosFiltrados.map((e, i) => {
                         const isBad = polarity === 'higher_better' ? e.delta_vs_promedio < -4 : polarity === 'lower_better' ? e.delta_vs_promedio > 1 : false;
                         const isGood = polarity === 'higher_better' ? e.delta_vs_promedio > 4 : polarity === 'lower_better' ? e.delta_vs_promedio < -1 : false;
+                        const activeEvolIdx = activeExecNamesForEvol.indexOf(e.entidad);
+                        const isInEvol = activeEvolIdx !== -1;
                         return (
-                          <tr key={e.entidad} className="hover:bg-white/5">
+                          <tr
+                            key={e.entidad}
+                            onClick={() => toggleExecSelection(e.entidad)}
+                            className={`hover:bg-white/5 cursor-pointer transition-colors ${isInEvol && selectedExecs.length > 0 ? 'bg-cyan-500/5' : ''}`}
+                            title="Clic para destacar o comparar su evolución en el gráfico"
+                          >
                             <td className="py-2 px-3 font-mono text-slate-500">{i + 1}</td>
-                            <td className="py-2 px-3 font-bold text-white whitespace-normal break-words max-w-[240px]">{e.entidad}</td>
+                            <td className="py-2 px-3 font-bold text-white whitespace-normal break-words max-w-[240px]">
+                              <span className="inline-flex items-center gap-1.5">
+                                {isInEvol && (
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: EXEC_LINE_COLORS[activeEvolIdx % EXEC_LINE_COLORS.length] }}
+                                  />
+                                )}
+                                <span>{e.entidad}</span>
+                              </span>
+                            </td>
                             <td className="py-2 px-3 text-right font-mono text-slate-300">{e.total_gestiones.toLocaleString('es-CL')}</td>
                             <td className="py-2 px-3">
                               <div className="flex items-center gap-2">
@@ -707,13 +1035,16 @@ export default function VariableDetalleModal({
                               <td className="py-2 px-3 text-right">
                                 <button
                                   type="button"
-                                  onClick={() => onOpenEvidencia({
-                                    tipo: variable,
-                                    title: `${title || data.label} — ${e.entidad}`,
-                                    subtitle: `Ejecutivo: ${e.entidad}`,
-                                    emps: null,
-                                    ejes: [e.entidad],
-                                  })}
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    onOpenEvidencia({
+                                      tipo: variable,
+                                      title: `${title || data.label} — ${e.entidad}`,
+                                      subtitle: `Ejecutivo: ${e.entidad}`,
+                                      emps: null,
+                                      ejes: [e.entidad],
+                                    });
+                                  }}
                                   className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 border border-rose-500/30 text-[10px] font-bold cursor-pointer"
                                 >
                                   Ver casos
