@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
 import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
+import VariableDetalleModal from '../components/VariableDetalleModal';
 import { exportMotivosPdf } from '../utils/motivosPdf';
 import { formatFilterList } from '../utils/pdfTheme';
 import { SERVER_URL } from '../utils/apiUrl';
@@ -293,7 +294,8 @@ const Motivos = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], ej
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
-  const [evidenciaModal, setEvidenciaModal] = useState({ open: false, tipo: 'FINAL', title: '', subtitle: '' });
+  const [evidenciaModal, setEvidenciaModal] = useState({ open: false, tipo: 'FINAL', title: '', subtitle: '', emps: null, ejes: null });
+  const [varDetalleModal, setVarDetalleModal] = useState({ open: false, variable: '', title: '', subtitle: '', color: '#f59e0b' });
 
   const kpisRef = useRef(null);
   const matrizRef = useRef(null);
@@ -1111,19 +1113,35 @@ ${topMotivos.map(m => `  • ${m.name}: ${m.val}%`).join('\n')}
                         </ResponsiveContainer>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setEvidenciaModal({
-                          open: true,
-                          tipo: variable.item,
-                          title: `Evidencia: ${meta.name}`,
-                          subtitle: meta.desc
-                        })}
-                        className="mt-3 w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/25 text-[10px] font-black uppercase tracking-wider text-gray-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
-                      >
-                        <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
-                        <span>Ver Casos Reales</span>
-                      </button>
+                      <div className="mt-3 grid grid-cols-1 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setVarDetalleModal({
+                            open: true,
+                            variable: variable.item,
+                            title: meta.name,
+                            subtitle: meta.desc,
+                            color: meta.color || '#f59e0b'
+                          })}
+                          className="w-full py-2 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 hover:border-cyan-400/60 text-[10px] font-black uppercase tracking-wider text-cyan-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                        >
+                          <AppleEmoji emoji="📊" className="w-3.5 h-3.5" />
+                          <span>Inspeccionar a Fondo</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEvidenciaModal({
+                            open: true,
+                            tipo: variable.item,
+                            title: `Evidencia: ${meta.name}`,
+                            subtitle: meta.desc
+                          })}
+                          className="w-full py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/25 text-[10px] font-black uppercase tracking-wider text-gray-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                        >
+                          <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
+                          <span>Ver Casos Reales</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1653,9 +1671,32 @@ ${topMotivos.map(m => `  • ${m.name}: ${m.val}%`).join('\n')}
         accentColor="#f59e0b"
         fechaInicio={fechaInicio}
         fechaFin={fechaFin}
+        empsSel={evidenciaModal.emps || empsSel}
+        ejesSel={evidenciaModal.ejes || ejesSel}
+        contSel={contSel}
+      />
+
+      <VariableDetalleModal
+        isOpen={varDetalleModal.open}
+        onClose={() => setVarDetalleModal(prev => ({ ...prev, open: false }))}
+        variable={varDetalleModal.variable}
+        modulo="motivos"
+        title={varDetalleModal.title}
+        subtitle={varDetalleModal.subtitle}
+        accentColor={varDetalleModal.color}
+        fechaInicio={fechaInicio}
+        fechaFin={fechaFin}
         empsSel={empsSel}
         ejesSel={ejesSel}
         contSel={contSel}
+        onOpenEvidencia={(ev) => setEvidenciaModal({
+          open: true,
+          tipo: ev.tipo,
+          title: ev.title,
+          subtitle: ev.subtitle,
+          emps: ev.emps,
+          ejes: ev.ejes,
+        })}
       />
     </div>
   );

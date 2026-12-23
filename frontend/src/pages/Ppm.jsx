@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import AppleEmoji from '../components/AppleEmoji';
+import VariableDetalleModal from '../components/VariableDetalleModal';
 import { exportPpmPdf } from '../utils/ppmPdf';
 import { formatFilterList } from '../utils/pdfTheme';
 import {
@@ -215,6 +216,7 @@ const Ppm = ({ data = {}, evolucion: propEvolucion, isFetching = false, minDur =
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [showPpmDetalle, setShowPpmDetalle] = useState(false);
 
   const kpisRef = useRef(null);
   const matrizRef = useRef(null);
@@ -690,6 +692,14 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                 <span className="text-emerald-300 font-mono">Óptimo: {pctOptimo.toFixed(1)}%</span>
                 <span className="text-gray-400 font-mono">&lt;130: {pctLento.toFixed(0)}% · &gt;165: {pctRapido.toFixed(0)}%</span>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowPpmDetalle(true)}
+                className="mt-3 w-full py-1.5 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-[10px] font-black uppercase tracking-wider text-cyan-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <AppleEmoji emoji="📊" className="w-3.5 h-3.5" />
+                <span>Inspeccionar PPM a Fondo</span>
+              </button>
             </div>
 
             {/* KPI 2: CASOS AUDITADOS & LECTURA VÁLIDA */}
@@ -1629,6 +1639,21 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
         </div>,
         document.body
       )}
+
+      <VariableDetalleModal
+        isOpen={showPpmDetalle}
+        onClose={() => setShowPpmDetalle(false)}
+        variable="PPM_PROMEDIO"
+        modulo="ppm"
+        title="Ritmo de Habla (PPM)"
+        subtitle="Palabras por minuto promedio, evolución, ejecutivos y carteras"
+        accentColor="#06b6d4"
+        fechaInicio={fechaInicio}
+        fechaFin={fechaFin}
+        empsSel={empsSel}
+        ejesSel={ejesSel}
+        contSel={contSel}
+      />
     </div>
   );
 };

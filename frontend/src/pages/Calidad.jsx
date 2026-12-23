@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import AppleEmoji from '../components/AppleEmoji';
 import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
+import VariableDetalleModal from '../components/VariableDetalleModal';
 import { exportCalidadPdf } from '../utils/calidadPdf';
 import { formatFilterList } from '../utils/pdfTheme';
 import { SERVER_URL } from '../utils/apiUrl';
@@ -510,6 +511,7 @@ const Calidad = ({
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [evidenciaModal, setEvidenciaModal] = useState({ open: false, tipo: 'FINAL', title: '', subtitle: '', emps: null, ejes: null });
+  const [varDetalleModal, setVarDetalleModal] = useState({ open: false, variable: '', title: '', subtitle: '', color: '#38bdf8' });
   const [aporteGroupBy, setAporteGroupBy] = useState('ejecutivo'); // 'ejecutivo' | 'empresa'
   const [aporteFase, setAporteFase] = useState('todas'); // 'todas' | '1' | '2' | '3' | '4'
   const [aporteData, setAporteData] = useState({ totales_fase: {}, rows: [] });
@@ -1850,19 +1852,35 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                             </ResponsiveContainer>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => setEvidenciaModal({
-                              open: true,
-                              tipo: variable.item,
-                              title: `Casos que No Cumplen: ${meta.name}`,
-                              subtitle: `${meta.fase} · Aplica en ${meta.appliesLabel} · ${meta.desc}`
-                            })}
-                            className="mt-3 w-full py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 hover:border-rose-400/50 text-[10px] font-black uppercase tracking-wider text-rose-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
-                          >
-                            <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
-                            <span>Ver Casos que No Cumplen</span>
-                          </button>
+                          <div className="mt-3 grid grid-cols-1 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setVarDetalleModal({
+                                open: true,
+                                variable: variable.item,
+                                title: meta.name,
+                                subtitle: `${meta.fase} · Aplica en ${meta.appliesLabel} · ${meta.desc}`,
+                                color: meta.color || '#38bdf8'
+                              })}
+                              className="w-full py-2 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 hover:border-cyan-400/60 text-[10px] font-black uppercase tracking-wider text-cyan-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                            >
+                              <AppleEmoji emoji="📊" className="w-3.5 h-3.5" />
+                              <span>Inspeccionar a Fondo</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEvidenciaModal({
+                                open: true,
+                                tipo: variable.item,
+                                title: `Casos que No Cumplen: ${meta.name}`,
+                                subtitle: `${meta.fase} · Aplica en ${meta.appliesLabel} · ${meta.desc}`
+                              })}
+                              className="w-full py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 hover:border-rose-400/50 text-[10px] font-black uppercase tracking-wider text-rose-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                            >
+                              <AppleEmoji emoji="🔍" className="w-3.5 h-3.5" />
+                              <span>Ver Casos que No Cumplen</span>
+                            </button>
+                          </div>
                         </>
                       )}
                     </div>
@@ -3220,6 +3238,29 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
         ejesSel={evidenciaModal.ejes || ejesSel}
         contSel={contSel}
         excluirVars={excludedVars}
+      />
+
+      <VariableDetalleModal
+        isOpen={varDetalleModal.open}
+        onClose={() => setVarDetalleModal(prev => ({ ...prev, open: false }))}
+        variable={varDetalleModal.variable}
+        modulo="calidad"
+        title={varDetalleModal.title}
+        subtitle={varDetalleModal.subtitle}
+        accentColor={varDetalleModal.color}
+        fechaInicio={fechaInicio}
+        fechaFin={fechaFin}
+        empsSel={empsSel}
+        ejesSel={ejesSel}
+        contSel={contSel}
+        onOpenEvidencia={(ev) => setEvidenciaModal({
+          open: true,
+          tipo: ev.tipo,
+          title: ev.title,
+          subtitle: ev.subtitle,
+          emps: ev.emps,
+          ejes: ev.ejes,
+        })}
       />
 
     </div>

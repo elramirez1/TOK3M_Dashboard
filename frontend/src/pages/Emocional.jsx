@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
+import VariableDetalleModal from '../components/VariableDetalleModal';
 import { exportEmocionPdf } from '../utils/emocionPdf';
 import { formatFilterList } from '../utils/pdfTheme';
 import { SERVER_URL } from '../utils/apiUrl';
@@ -297,6 +298,7 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [varDetalleModal, setVarDetalleModal] = useState({ open: false, variable: '', title: '', subtitle: '', color: '#a855f7' });
 
   const kpisRef = useRef(null);
   const posturasRef = useRef(null);
@@ -1226,6 +1228,21 @@ BALANCE NETO: ${Number(exec.BALANCE || 0) >= 0 ? '+' : ''}${Number(exec.BALANCE 
                           </AreaChart>
                         </ResponsiveContainer>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setVarDetalleModal({
+                          open: true,
+                          variable: variable.item,
+                          title: meta.name,
+                          subtitle: meta.desc,
+                          color: meta.color || '#a855f7'
+                        })}
+                        className="mt-3 w-full py-2 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 hover:border-cyan-400/60 text-[10px] font-black uppercase tracking-wider text-cyan-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <AppleEmoji emoji="📊" className="w-3.5 h-3.5" />
+                        <span>Inspeccionar a Fondo</span>
+                      </button>
                     </div>
                   </div>
                 );
@@ -1821,6 +1838,21 @@ BALANCE NETO: ${Number(exec.BALANCE || 0) >= 0 ? '+' : ''}${Number(exec.BALANCE 
         </div>,
         document.body
       )}
+
+      <VariableDetalleModal
+        isOpen={varDetalleModal.open}
+        onClose={() => setVarDetalleModal(prev => ({ ...prev, open: false }))}
+        variable={varDetalleModal.variable}
+        modulo="emocion"
+        title={varDetalleModal.title}
+        subtitle={varDetalleModal.subtitle}
+        accentColor={varDetalleModal.color}
+        fechaInicio={fechaInicio}
+        fechaFin={fechaFin}
+        empsSel={empsSel}
+        ejesSel={ejesSel}
+        contSel={contSel}
+      />
     </div>
   );
 };
