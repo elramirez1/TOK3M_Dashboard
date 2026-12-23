@@ -1669,10 +1669,158 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
 # -----------------------------------------------------------------------------
 # ETAPA 6: ACTUALIZAR RESUMEN PARA DASHBOARD
 # -----------------------------------------------------------------------------
+def propagar_homologacion_a_tablas(conn, inicio_ymd=None, fin_ymd=None):
+    """Propaga cedentes homologados AKROS hacia TRANSCRIPCION, TRANSCRIPCION_PROCESADA y TRANSCRIPCION_IA."""
+    cur = conn.cursor()
+    range_g = ""
+    if inicio_ymd and fin_ymd:
+        range_g = f" AND g.FECHA_GESTION BETWEEN {int(inicio_ymd)} AND {int(fin_ymd)}"
+
+    # Asegurar que GESTION refleje la tabla HOMOLOGACION_CEDENTE vigente
+    try:
+        cur.execute(f"""
+            UPDATE GESTION
+            SET NOMBRE_CEDENTE = (
+                SELECT UPPER(TRIM(h.cedente_homologado))
+                FROM HOMOLOGACION_CEDENTE h
+                WHERE h.sistema_origen = 'AKROS'
+                  AND h.estado = 'HOMOLOGADO'
+                  AND COALESCE(TRIM(h.cedente_homologado), '') != ''
+                  AND h.bd_origen = COALESCE(GESTION.BD_ORIGEN, '')
+                  AND h.empresa_origen = COALESCE(GESTION.EMPRESA_RAW, '')
+                  AND h.cedente_origen = COALESCE(GESTION.CEDENTE_RAW, '')
+                LIMIT 1
+            ),
+            EMPRESA = (
+                SELECT UPPER(TRIM(h.cedente_homologado))
+                FROM HOMOLOGACION_CEDENTE h
+                WHERE h.sistema_origen = 'AKROS'
+                  AND h.estado = 'HOMOLOGADO'
+                  AND COALESCE(TRIM(h.cedente_homologado), '') != ''
+                  AND h.bd_origen = COALESCE(GESTION.BD_ORIGEN, '')
+                  AND h.empresa_origen = COALESCE(GESTION.EMPRESA_RAW, '')
+                  AND h.cedente_origen = COALESCE(GESTION.CEDENTE_RAW, '')
+                LIMIT 1
+            )
+            WHERE GESTION.SISTEMA_ORIGEN = 'AKROS'
+              {range_g.replace('g.', 'GESTION.')}
+              AND EXISTS (
+                SELECT 1 FROM HOMOLOGACION_CEDENTE h
+                WHERE h.sistema_origen = 'AKROS'
+                  AND h.estado = 'HOMOLOGADO'
+                  AND COALESCE(TRIM(h.cedente_homologado), '') != ''
+                  AND h.bd_origen = COALESCE(GESTION.BD_ORIGEN, '')
+                  AND h.empresa_origen = COALESCE(GESTION.EMPRESA_RAW, '')
+                  AND h.cedente_origen = COALESCE(GESTION.CEDENTE_RAW, '')
+                  AND UPPER(TRIM(h.cedente_homologado)) != COALESCE(GESTION.NOMBRE_CEDENTE, '')
+              )
+        """)
+    except Exception:
+        pass
+
+    range_t = f" AND TRANSCRIPCION.FECHA_GESTION BETWEEN {int(inicio_ymd)} AND {int(fin_ymd)}" if (inicio_ymd and fin_ymd) else ""
+    cur.execute(f"""
+        UPDATE TRANSCRIPCION
+        SET EMPRESA = (
+            SELECT g.NOMBRE_CEDENTE
+            FROM GESTION g
+            WHERE g.SISTEMA_ORIGEN = 'AKROS'
+              AND COALESCE(g.NOMBRE_CEDENTE, '') NOT IN ('', '{PENDIENTE_CEDENTE_TAG}', '{IGNORAR_CEDENTE_TAG}')
+              AND g.FECHA_GESTION = TRANSCRIPCION.FECHA_GESTION
+              AND g.TELEFONO = TRANSCRIPCION.TELEFONO
+              AND g.COD_TIPO_CONTACTO = TRANSCRIPCION.CODIGO_CONTACTO
+              AND g.HORA_GESTION = TRANSCRIPCION.HORA_GESTION
+            LIMIT 1
+        )
+        WHERE 1=1 {range_t}
+          AND EXISTS (
+            SELECT 1 FROM GESTION g
+            WHERE g.SISTEMA_ORIGEN = 'AKROS'
+              AND COALESCE(g.NOMBRE_CEDENTE, '') NOT IN ('', '{PENDIENTE_CEDENTE_TAG}', '{IGNORAR_CEDENTE_TAG}')
+              AND g.FECHA_GESTION = TRANSCRIPCION.FECHA_GESTION
+              AND g.TELEFONO = TRANSCRIPCION.TELEFONO
+              AND g.COD_TIPO_CONTACTO = TRANSCRIPCION.CODIGO_CONTACTO
+              AND g.HORA_GESTION = TRANSCRIPCION.HORA_GESTION
+              AND COALESCE(g.NOMBRE_CEDENTE, '') != COALESCE(TRANSCRIPCION.EMPRESA, '')
+          )
+    """)
+    upd_t = cur.rowcount
+
+    range_tp = f" AND TRANSCRIPCION_PROCESADA.YMD BETWEEN {int(inicio_ymd)} AND {int(fin_ymd)}" if (inicio_ymd and fin_ymd) else ""
+    dias_afectados = []
+    try:
+        dias_rows = cur.execute(f"""
+            SELECT DISTINCT TRANSCRIPCION_PROCESADA.YMD
+            FROM TRANSCRIPCION_PROCESADA
+            WHERE 1=1 {range_tp}
+              AND EXISTS (
+                SELECT 1 FROM GESTION g
+                WHERE g.SISTEMA_ORIGEN = 'AKROS'
+                  AND COALESCE(g.NOMBRE_CEDENTE, '') NOT IN ('', '{PENDIENTE_CEDENTE_TAG}', '{IGNORAR_CEDENTE_TAG}')
+                  AND g.FECHA_GESTION = TRANSCRIPCION_PROCESADA.YMD
+                  AND g.TELEFONO = TRANSCRIPCION_PROCESADA.TELEFONO
+                  AND g.COD_TIPO_CONTACTO = TRANSCRIPCION_PROCESADA.[CODIGO CONTACTO]
+                  AND g.HORA_GESTION = TRANSCRIPCION_PROCESADA.HORA
+                  AND COALESCE(g.NOMBRE_CEDENTE, '') != COALESCE(TRANSCRIPCION_PROCESADA.EMPRESA, '')
+              )
+        """).fetchall()
+        dias_afectados = sorted([int(r[0]) for r in dias_rows if r[0]])
+
+        if dias_afectados:
+            cur.execute(f"""
+                UPDATE TRANSCRIPCION_PROCESADA
+                SET EMPRESA = (
+                    SELECT g.NOMBRE_CEDENTE
+                    FROM GESTION g
+                    WHERE g.SISTEMA_ORIGEN = 'AKROS'
+                      AND COALESCE(g.NOMBRE_CEDENTE, '') NOT IN ('', '{PENDIENTE_CEDENTE_TAG}', '{IGNORAR_CEDENTE_TAG}')
+                      AND g.FECHA_GESTION = TRANSCRIPCION_PROCESADA.YMD
+                      AND g.TELEFONO = TRANSCRIPCION_PROCESADA.TELEFONO
+                      AND g.COD_TIPO_CONTACTO = TRANSCRIPCION_PROCESADA.[CODIGO CONTACTO]
+                      AND g.HORA_GESTION = TRANSCRIPCION_PROCESADA.HORA
+                    LIMIT 1
+                )
+                WHERE 1=1 {range_tp}
+                  AND EXISTS (
+                    SELECT 1 FROM GESTION g
+                    WHERE g.SISTEMA_ORIGEN = 'AKROS'
+                      AND COALESCE(g.NOMBRE_CEDENTE, '') NOT IN ('', '{PENDIENTE_CEDENTE_TAG}', '{IGNORAR_CEDENTE_TAG}')
+                      AND g.FECHA_GESTION = TRANSCRIPCION_PROCESADA.YMD
+                      AND g.TELEFONO = TRANSCRIPCION_PROCESADA.TELEFONO
+                      AND g.COD_TIPO_CONTACTO = TRANSCRIPCION_PROCESADA.[CODIGO CONTACTO]
+                      AND g.HORA_GESTION = TRANSCRIPCION_PROCESADA.HORA
+                      AND COALESCE(g.NOMBRE_CEDENTE, '') != COALESCE(TRANSCRIPCION_PROCESADA.EMPRESA, '')
+                  )
+            """)
+    except Exception:
+        pass
+
+    try:
+        cur.execute("""
+            UPDATE TRANSCRIPCION_IA
+            SET empresa = (
+                SELECT t.EMPRESA FROM TRANSCRIPCION t WHERE t.rowid = TRANSCRIPCION_IA.rowid_transcripcion
+            )
+            WHERE EXISTS (
+                SELECT 1 FROM TRANSCRIPCION t
+                WHERE t.rowid = TRANSCRIPCION_IA.rowid_transcripcion
+                  AND COALESCE(t.EMPRESA, '') != COALESCE(TRANSCRIPCION_IA.empresa, '')
+            )
+        """)
+    except Exception:
+        pass
+
+    conn.commit()
+    if upd_t > 0 or dias_afectados:
+        emitir("log", f"🏷️ Homologación propagada a transcripciones/análisis ({upd_t} transcripciones actualizadas, {len(dias_afectados)} día(s) afectados).")
+    return dias_afectados
+
+
 def etapa_actualizar_resumen(inicio_ymd, fin_ymd, stats):
     t0_etapa = time.perf_counter()
     emitir("progreso", "Actualizando métricas para el Dashboard...", porcentaje=95, etapa="resumen", stats=stats)
     conn = get_db_connection()
+    propagar_homologacion_a_tablas(conn, inicio_ymd, fin_ymd)
     cur = conn.cursor()
 
     # Recrear vista Analisis_tok3m si no existe
@@ -2345,6 +2493,7 @@ def auto_sanar_y_sincronizar_dashboard(stats=None, inicio_filtro=None, fin_filtr
     """
     try:
         conn = get_db_connection()
+        dias_homolog = set(propagar_homologacion_a_tablas(conn, inicio_filtro, fin_filtro))
         cur = conn.cursor()
 
         # 1. Asegurar esquema básico
@@ -2380,12 +2529,18 @@ def auto_sanar_y_sincronizar_dashboard(stats=None, inicio_filtro=None, fin_filtr
         dias_maestro = {row[0]: row[1] for row in cur.fetchall()}
         conn.close()
 
-        # 4. Detectar días faltantes o con descalce
+        # 4. Detectar días faltantes o con descalce (incluyendo cambios de homologación)
         dias_a_reparar = []
+        vistos_ymd = set()
         for ymd, cant_trans in dias_transcritos.items():
             cant_mae = dias_maestro.get(ymd, 0)
-            if cant_mae == 0 or cant_mae < cant_trans:
+            if cant_mae == 0 or cant_mae < cant_trans or ymd in dias_homolog:
                 dias_a_reparar.append((ymd, cant_trans, cant_mae))
+                vistos_ymd.add(ymd)
+        for ymd in dias_homolog:
+            if ymd not in vistos_ymd:
+                cant_t = dias_transcritos.get(ymd, dias_maestro.get(ymd, 0))
+                dias_a_reparar.append((ymd, cant_t, dias_maestro.get(ymd, 0)))
 
         # Ordenar de más reciente a más antiguo
         dias_a_reparar.sort(key=lambda x: x[0], reverse=True)

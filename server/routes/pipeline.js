@@ -502,6 +502,8 @@ router.post('/homologacion', async (req, res) => {
         await ensureHomologacionTable(db);
 
         let gestionesActualizadas = 0;
+        let transcripcionesActualizadas = 0;
+        const ymdsAfectados = new Set();
         for (const u of updates) {
             const id = Number(u.id);
             const rawEstado = String(u.estado || '').trim().toUpperCase();
@@ -563,13 +565,108 @@ router.post('/homologacion', async (req, res) => {
                 ).catch(() => ({ changes: 0 }));
 
                 gestionesActualizadas += Number(upd?.changes || 0);
+
+                if (estado === 'HOMOLOGADO' && cedHom) {
+                    const ymdRows = await sqlAll(
+                        db,
+                        `SELECT DISTINCT tp.YMD AS ymd
+                         FROM TRANSCRIPCION_PROCESADA tp
+                         WHERE EXISTS (
+                             SELECT 1 FROM GESTION g
+                             WHERE g.SISTEMA_ORIGEN = 'AKROS'
+                               AND COALESCE(g.BD_ORIGEN, '') = ?
+                               AND COALESCE(g.EMPRESA_RAW, '') = ?
+                               AND COALESCE(g.CEDENTE_RAW, '') = ?
+                               AND g.FECHA_GESTION = tp.YMD
+                               AND g.TELEFONO = tp.TELEFONO
+                               AND g.COD_TIPO_CONTACTO = tp.[CODIGO CONTACTO]
+                               AND g.HORA_GESTION = tp.HORA
+                               AND COALESCE(tp.EMPRESA, '') != ?
+                         )`,
+                        [rowMeta.bd_origen, rowMeta.empresa_origen || '', rowMeta.cedente_origen || '', cedHom]
+                    ).catch(() => []);
+                    for (const yr of ymdRows) {
+                        if (yr?.ymd) ymdsAfectados.add(Number(yr.ymd));
+                    }
+
+                    const updT = await sqlRun(
+                        db,
+                        `UPDATE TRANSCRIPCION
+                         SET EMPRESA = ?
+                         WHERE EXISTS (
+                             SELECT 1 FROM GESTION g
+                             WHERE g.SISTEMA_ORIGEN = 'AKROS'
+                               AND COALESCE(g.BD_ORIGEN, '') = ?
+                               AND COALESCE(g.EMPRESA_RAW, '') = ?
+                               AND COALESCE(g.CEDENTE_RAW, '') = ?
+                               AND g.FECHA_GESTION = TRANSCRIPCION.FECHA_GESTION
+                               AND g.TELEFONO = TRANSCRIPCION.TELEFONO
+                               AND g.COD_TIPO_CONTACTO = TRANSCRIPCION.CODIGO_CONTACTO
+                               AND g.HORA_GESTION = TRANSCRIPCION.HORA_GESTION
+                               AND COALESCE(TRANSCRIPCION.EMPRESA, '') != ?
+                         )`,
+                        [cedHom, rowMeta.bd_origen, rowMeta.empresa_origen || '', rowMeta.cedente_origen || '', cedHom]
+                    ).catch(() => ({ changes: 0 }));
+
+                    const updTP = await sqlRun(
+                        db,
+                        `UPDATE TRANSCRIPCION_PROCESADA
+                         SET EMPRESA = ?
+                         WHERE EXISTS (
+                             SELECT 1 FROM GESTION g
+                             WHERE g.SISTEMA_ORIGEN = 'AKROS'
+                               AND COALESCE(g.BD_ORIGEN, '') = ?
+                               AND COALESCE(g.EMPRESA_RAW, '') = ?
+                               AND COALESCE(g.CEDENTE_RAW, '') = ?
+                               AND g.FECHA_GESTION = TRANSCRIPCION_PROCESADA.YMD
+                               AND g.TELEFONO = TRANSCRIPCION_PROCESADA.TELEFONO
+                               AND g.COD_TIPO_CONTACTO = TRANSCRIPCION_PROCESADA.[CODIGO CONTACTO]
+                               AND g.HORA_GESTION = TRANSCRIPCION_PROCESADA.HORA
+                               AND COALESCE(TRANSCRIPCION_PROCESADA.EMPRESA, '') != ?
+                         )`,
+                        [cedHom, rowMeta.bd_origen, rowMeta.empresa_origen || '', rowMeta.cedente_origen || '', cedHom]
+                    ).catch(() => ({ changes: 0 }));
+
+                    await sqlRun(
+                        db,
+                        `UPDATE TRANSCRIPCION_IA
+                         SET empresa = (SELECT t.EMPRESA FROM TRANSCRIPCION t WHERE t.rowid = TRANSCRIPCION_IA.rowid_transcripcion)
+                         WHERE EXISTS (
+                             SELECT 1 FROM TRANSCRIPCION t
+                             WHERE t.rowid = TRANSCRIPCION_IA.rowid_transcripcion
+                               AND COALESCE(t.EMPRESA, '') != COALESCE(TRANSCRIPCION_IA.empresa, '')
+                         )`
+                    ).catch(() => ({ changes: 0 }));
+
+                    transcripcionesActualizadas += Math.max(Number(updT?.changes || 0), Number(updTP?.changes || 0));
+                }
             }
+        }
+
+        let resyncStarted = false;
+        if (ymdsAfectados.size > 0 && !pipelineState.isRunning) {
+            const sortedYmds = [...ymdsAfectados].sort((a, b) => a - b);
+            const minYmd = String(sortedYmds[0]);
+            const maxYmd = String(sortedYmds[sortedYmds.length - 1]);
+            const scriptPath = path.resolve(__dirname, '..', '..', 'pipeline', 'runner.py');
+            const pythonExe = 'C:\\Python\\python.exe';
+            try {
+                const syncProc = spawn(
+                    pythonExe,
+                    [scriptPath, '--auto-sync', '--inicio', minYmd, '--fin', maxYmd],
+                    { cwd: path.dirname(scriptPath), env: { ...process.env, PYTHONUNBUFFERED: '1' }, windowsHide: true, detached: true, stdio: 'ignore' }
+                );
+                syncProc.unref();
+                resyncStarted = true;
+            } catch (_) {}
         }
 
         res.json({
             ok: true,
             gestiones_actualizadas: gestionesActualizadas,
-            message: `Homologación guardada (${gestionesActualizadas.toLocaleString('es-CL')} gestiones actualizadas en GESTION).`
+            transcripciones_actualizadas: transcripcionesActualizadas,
+            resync_started: resyncStarted,
+            message: `Homologación guardada (${gestionesActualizadas.toLocaleString('es-CL')} gestiones y ${transcripcionesActualizadas.toLocaleString('es-CL')} análisis actualizados${resyncStarted ? '; reconstruyendo Dashboard y Railway en segundo plano' : ''}).`
         });
     } catch (e) {
         console.error('Error guardando homologación AKROS:', e);

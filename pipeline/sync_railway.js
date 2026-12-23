@@ -42,6 +42,10 @@ const sqliteGet = (db, sql, params = []) => new Promise((resolve, reject) => {
 async function main() {
     const fullSync = process.argv.includes('--full');
     const syncTmOnly = process.argv.includes('--textmining');
+    const ymdsArg = process.argv.find((a) => a.startsWith('--ymds='));
+    const forcedYmds = new Set(
+        ymdsArg ? ymdsArg.replace('--ymds=', '').split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => !Number.isNaN(n)) : []
+    );
     const t0 = Date.now();
     const pool = new Pool({
         connectionString: PG_URL,
@@ -53,18 +57,18 @@ async function main() {
     try {
         console.log('Conectando a Railway PostgreSQL y SQLite local...');
         const rwDays = await pool.query(
-            'SELECT ymd::int AS ymd, COUNT(*)::int AS rows, SUM(total_gestiones)::bigint AS calls FROM resumen_maestro GROUP BY ymd'
+            "SELECT ymd::int AS ymd, COUNT(*)::int AS rows, SUM(total_gestiones)::bigint AS calls, COALESCE(SUM(total_gestiones * LENGTH(COALESCE(empresa, ''))), 0)::bigint AS sig FROM resumen_maestro GROUP BY ymd"
         );
         const sqDays = await sqliteAll(
             db,
-            'SELECT ymd, COUNT(*) AS rows, SUM(total_gestiones) AS calls FROM resumen_maestro WHERE ymd IS NOT NULL GROUP BY ymd ORDER BY ymd'
+            "SELECT ymd, COUNT(*) AS rows, SUM(total_gestiones) AS calls, COALESCE(SUM(total_gestiones * LENGTH(COALESCE(empresa, ''))), 0) AS sig FROM resumen_maestro WHERE ymd IS NOT NULL GROUP BY ymd ORDER BY ymd"
         );
 
-        const rwMap = new Map(rwDays.rows.map(r => [r.ymd, { rows: r.rows, calls: Number(r.calls) }]));
+        const rwMap = new Map(rwDays.rows.map(r => [r.ymd, { rows: r.rows, calls: Number(r.calls), sig: Number(r.sig) }]));
         const targetYmds = [];
         for (const d of sqDays) {
             const rw = rwMap.get(d.ymd);
-            if (fullSync || !rw || rw.rows !== d.rows || rw.calls !== Number(d.calls)) {
+            if (fullSync || forcedYmds.has(d.ymd) || !rw || rw.rows !== d.rows || rw.calls !== Number(d.calls) || rw.sig !== Number(d.sig)) {
                 targetYmds.push(d.ymd);
             }
         }
