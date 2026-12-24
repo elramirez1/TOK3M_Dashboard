@@ -736,66 +736,253 @@ e_empatia_exclusion = ["no comprendo", "no lo entiendo", "no la entiendo"]
 # ---------------------------------------------------------------------
 
 m_cesante = [
-    "cesante", "sin trabajo", "sin pega", "no tengo pega", "no tengo trabajo",
-    "desempleado", "desempleada", "desocupado", "despedido", "despidieron",
-    "me echaron", "finiquito", "sin ingresos", "perdi el trabajo", "perdi la pega",
-    "quede sin pega", "no estoy trabajando", "sin fuente laboral", "trabajos esporadicos"
+    "cesante", "cesantes", "cesantia", "sesantia", "sesante", "asesante",
+    "sin trabajo", "sin pega", "sin empleo", "no tengo pega", "no tengo trabajo",
+    "no estoy trabajando", "no estoy con trabajo", "sin fuente laboral",
+    "desempleado", "desempleada", "despedido", "despedida", "despidieron",
+    "me echaron", "mi despido", "por despido", "finiquito", "sin ingresos",
+    "perdi el trabajo", "perdi mi trabajo", "perdi la pega", "perdi mi empleo",
+    "quede sin pega", "quede sin trabajo", "me quede sin pega", "me quede sin trabajo",
+    "trabajos esporadicos"
+]
+m_cesante_exclusion = [
+    "no estoy cesante", "no esta cesante", "no me encuentro cesante", "no se encuentra cesante",
+    "no es por cesantia", "no esta sin trabajo", "no estoy sin trabajo",
+    "no tengo trabajo fijo", "ya encontre trabajo", "ya encontre pega", "ya estoy trabajando",
+    "no estoy trabajando, estamos haciendo doble pool", "no estoy trabajando estamos haciendo doble pool",
+    "usted habia asignado un proceso de cesantia tambien", "pero eso fue hace anos"
 ]
 
 m_iliquidez = [
-    "no tengo plata", "no tengo dinero", "sin plata", "sin lucas",
-    "no me han pagado", "no me ha llegado el pago", "esperando el sueldo", "espero el sueldo",
+    "no tengo plata", "no tengo la plata", "no tengo dinero", "no tengo el dinero",
+    "no tengo los fondos", "no tengo los recursos", "no tengo lucas", "no tengo como pagar",
+    "no cuento con el dinero", "no cuento con la plata", "no cuento con los recursos",
+    "sin plata", "sin dinero", "sin lucas", "sin liquidez", "sin recursos", "falta de liquidez",
+    "no hay plata", "no hay dinero", "no hay lucas",
+    "no me han pagado", "no me ha llegado el pago", "no me han depositado",
+    "todavia no me pagan", "aun no me pagan", "no me pagan todavia", "no me pagan hasta",
+    "esperando el sueldo", "espero el sueldo", "esperando que me paguen", "espero que me paguen",
+    "esperando el pago", "espero el pago", "espero la quincena", "esperando la quincena", "esperando la pension",
     "espero fin de mes", "me pagan a fin de mes", "cuando me paguen", "esperar que me paguen",
-    "no llego a fin de mes", "sin liquidez", "corto de plata", "corto de lucas",
-    "complicado de lucas", "no tengo para pagar hoy", "me pagan la quincena", "a fin de mes pago"
+    "cuando me depositen", "cuando cobre", "cuando reciba el sueldo", "recibo mi sueldo", "recibo el sueldo",
+    "me pagan la quincena", "me pagan el sueldo", "me pagan la pension", "me pagan la jubilacion", "me pagan el aguinaldo",
+    "a fin de mes pago", "no llego a fin de mes", "no me alcanza la plata",
+    "corto de plata", "corto de lucas", "complicado de lucas", "ando corto", "estoy corto",
+    "apretado de plata", "apretada de plata", "no tengo para pagar hoy",
+    "problema economico", "problemas economicos", "dificultad economica", "dificultades economicas",
+    "situacion economica", "complicado economicamente", "inconveniente economico", "bajos ingresos"
+]
+m_iliquidez_regex = [
+    r"\b(?:me\s+pagan|me\s+depositan)\s+(?:el|los)\s+(?:[1-9]|[12]\d|3[01])\b"
+]
+m_iliquidez_exclusion = [
+    "no hay inconveniente economico", "no tengo problema economico", "sin problemas economicos",
+    "buena situacion economica", "no es por falta de plata"
 ]
 
 m_sobreendeudado = [
-    "sobreendeudado", "endeudado", "endeudada", "muchas deudas", "otras deudas",
-    "otras cuentas", "no me alcanza", "no alcanzo", "tarjetas", "prestamo",
-    "hipoteca", "quiebra", "insolvencia", "bicicleta", "apretado", "apretada", "colapsado"
+    "sobreendeudado", "sobreendeudada", "sobreendeudamiento", "endeudado", "endeudada",
+    "muchas deudas", "otras deudas", "hartas deudas", "demasiadas deudas",
+    "otras cuentas", "muchas cuentas", "muchos gastos", "exceso de gastos", "hartos gastos",
+    "demasiados gastos", "gastos inesperados", "gastos imprevistos",
+    "no me alcanza", "no alcanzo a pagar", "no alcanzo a cubrir",
+    "quiebra", "ley de quiebra", "insolvencia", "liquidacion voluntaria",
+    "haciendo bicicleta", "estoy apretado", "estoy apretada"
+]
+m_sobreendeudado_exclusion = [
+    "no estoy sobreendeudado", "no estoy endeudado", "no tengo otras deudas"
 ]
 
 m_enfermo = [
-    "enfermedad", "enfermo", "enferma", "hospital", "hospitalizado", "hospitalizada",
-    "clinica", "tratamiento", "diagnostico", "cirugia", "operacion", "operaron",
-    "rehabilitacion", "licencia medica", "con licencia", "medico", "doctor", "cancer", "salud"
+    "enfermedad", "enfermo", "enferma", "me enferme", "se enfermo",
+    "hospitalizado", "hospitalizada", "hospitalizacion", "internado", "internada",
+    "en el hospital", "al hospital", "del hospital", "pagos del hospital",
+    "en la clinica", "fui a la clinica", "la clinica", "urgencia medica", "urgencias",
+    "tratamiento medico", "estoy con tratamiento", "en tratamiento",
+    "diagnostico", "cirugia", "operaron", "rehabilitacion", "quimioterapia", "quimio", "dialisis",
+    "licencia medica", "con licencia", "tengo licencia", "mi licencia", "la licencia", "pago de licencia",
+    "licencia maternal", "licencia postnatal", "reposo medico", "en reposo",
+    "problema de salud", "problemas de salud", "motivo de salud", "motivos de salud",
+    "tema de salud", "temas de salud", "delicado de salud", "delicada de salud",
+    "mal de salud", "estado de salud", "situacion de salud", "condicion de salud", "por salud",
+    "gastos medicos", "medicamentos", "remedios", "psiquiatrica", "psiquiatrico", "depresion",
+    "fui al medico", "ir al medico", "al medico", "del medico", "horas del medico", "hora al medico",
+    "estoy en el doctor", "fui al doctor", "ir al doctor", "me dijo el doctor", "me dice el doctor",
+    "tengo cancer", "tenia el cancer", "tenia un cancer", "de un cancer", "un cancer",
+    "cancer de", "enfermo de cancer", "enferma de cancer", "operaron de cancer", "enfermedad del cancer",
+    "empezaron cancer", "su operacion", "mi operacion"
+]
+m_enfermo_exclusion = [
+    "operacion renta", "trabajo en el hospital", "soy medico", "licencia de conducir",
+    "no estoy enfermo", "no estoy enferma", "no es por enfermedad", "por la licencia no",
+    "estan tratando de la licencia", "aun no me pagan la licencia", "cuando me paguen mi licencia"
 ]
 
 m_desconoce = [
-    "desconoce", "desconozco", "no reconozco", "no es mia", "no saque", "nunca saque",
-    "fraude", "suplantacion", "estafa", "error del banco",
-    "equivocacion del banco", "equivocacion de cobro", "equivocacion de ustedes", "hubo una equivocacion"
+    "no reconozco", "no es mia", "no es mio", "no saque", "nunca saque",
+    "suplantacion", "falsificaron", "error del banco",
+    "equivocacion del banco", "equivocacion de cobro", "equivocacion de ustedes", "hubo una equivocacion",
+    "desconozco cualquier deuda", "desconozco esa deuda", "desconozco la deuda", "desconozco el contrato",
+    "desconoce haber", "desconoce esa deuda", "desconoce la deuda",
+    "intento de fraude", "denuncia por fraude", "fraude del banco", "sujeta de una estafa",
+    "no tengo nada con el banco", "no tengo nada con ustedes",
+]
+m_desconoce_regex = [
+    r"\bdesconozco\s+(?:cualquier|esa|la|esta)?\s*(?:deuda|credito|cuenta|contrato|compra|sepultura|cobro)\b",
+    r"\bcuota(?:\s+de)?\s+vencida.{0,25}\blo\s+desconozco\b",
+    r"\b(?:me\s+hicieron|sufri)\s+una\s+estafa\b[^\.]{0,50}\b(?:credito|deuda|banco|cuenta|nombre)\b",
+    r"\b(?:tengo\s+un|hubo\s+un\s+intento\s+de|denuncia\s+por)\s+fraude\b(?!.{0,30}\bfalabella\b)",
+    r"\bno\s+(?:tengo|mantengo)\s+(?:ningun|ninguna)?\s*(?:deuda|credito|producto)\s+(?:con\s+(?:el\s+)?(?:banco|itau|ustedes)|en\s+(?:el\s+)?(?:itau|ninguna\s+parte))\b",
+    r"\byo\s+no\s+tengo\s+(?:ningun|ninguna)?\s*(?:credito|deuda|cuenta)\b(?!.{0,35}\b(?:para\s+pagar|hay\s+que\s+tener|estoy\s+al\s+dia|ya\s+(?:lo|la)\s+pague))",
+    r"\bno\s+tengo\s+credito\s+de\s+itau\b",
+    r"\bnunca\s+(?:he\s+tenido|tuve|pedi|solicite|contrate|firme)\s+(?:un|una|ningun|ninguna)?\s*(?:credito|deuda|sepultura|contrato)\b",
+]
+m_desconoce_exclusion_regex = [
+    r"\bla\s+culpa\s+no\s+es\s+mia\b",
+    r"\bno\s+(?:tengo|poseo)\s+(?:ninguna?\s+)?deuda\b.{0,40}\b(?:al\s+dia|ya\s+(?:la|lo)\s+pague|sencillito|cancelad[oa])\b",
+    r"\bhay\s+que\s+tener\s+una\s+cuenta.{0,25}no\s+tengo\s+cuenta\b",
 ]
 
 m_siniestro = [
-    "siniestro", "accidente", "choque", "robo", "me robaron", "asaltaron",
-    "desastre", "terremoto", "inundacion", "incendio", "se quemo"
+    "tuve un accidente", "sufri un accidente", "por un accidente", "tuvo un accidente", "accidente de transito", "accidente laboral",
+    "tuve un choque", "por un choque", "un choque", "me chocaron", "me choque", "chocaron",
+    "me robaron", "me lo robaron", "me la robaron", "me los robaron", "me las robaron",
+    "se me robaron", "le robaron", "nos robaron", "sufri un robo", "por un robo", "por robo", "robo del", "robo de",
+    "asaltaron", "un asalto", "por asalto", "portonazo", "encerrona",
+    "me hackearon", "me sacaron plata", "me sacaron el dinero",
+    "desastre natural", "terremoto", "inundacion", "se quemo", "me quemo la casa", "se me quemo",
+]
+m_siniestro_regex = [
+    r"\baccidente\b(?!\s*(?:cerebro)?vascular|\.cl\b)",
+    r"\b(?:yo\s+)?choque\s+(?:en\s+el|el\s+(?:auto|vehiculo|carro|bus)|con\s+un)\b",
+    r"\b(?:en\s+el|hubo\s+un|por\s+un|un)\s+incendio\b",
+    r"\bincendio\s+(?:en|de\s+mi\s+casa|mi\s+casa|forestal)\b",
+    r"\b(?:mi|el|se)\s+negocio\s+se\s+siniestro\b",
+    r"\bsiniestro\s+(?:automotriz|vehicular|del\s+auto|de\s+incendio|por\s+robo)\b",
+]
+m_siniestro_exclusion_regex = [
+    r"\baccidente\.cl\b",
+    r"\baccidente\s+(?:cerebro)?vascular\b",
+    r"\bpor\s+accidente\s+(?:marque|aprete|llame|toque)\b",
+    r"\bseguro\s+(?:que\s+tenia\s+)?de\s+accidente\b",
+    r"\binformar\s+(?:de|del)\s+incendio\b",
+    r"\b(?:proximo(?:\s+de)?|fecha\s+(?:de|del))\s+incendio\b",
+    r"\b(?:esta|estaria)\s+incendio\b",
+    r"\bincendio\s+de\s+(?:la|las)\s+cuotas?\b",
+    r"\b(?:la\s+)?afp\s+me\s+robo\b",
+    r"\brobo\s+(?:y\s+punto\s+cl|a\s+\w*\.cl|del\s+sistema)\b",
+    r"\bes(?:o)?\s+(?:es|sos|son|un)\s+(?:tremendo\s+)?robo\b",
+    r"\btengo\s+(?:un\s+)?seguro\s+contra\s+robo\b",
+    r"\bsiniestro.{0,40}(?:cesantia|cardif+|seguro\s+de\s+cesantia)\b",
+    r"\b(?:cesantia|cardif+|seguro\s+de\s+cesantia).{0,40}siniestro\b",
 ]
 
 m_fuerapais = [
-    "extranjero", "exterior", "fuera del pais", "fuera de chile", "de viaje",
-    "otro pais", "no estoy en chile", "en el extranjero"
+    "extranjero", "en el extranjero", "desde el extranjero",
+    "en el exterior", "desde el exterior",
+    "fuera del pais", "fuera de chile", "de viaje", "estoy viajando",
+    "otro pais", "no estoy en chile", "no estoy en el pais",
+    "no me encuentro en chile", "no me encuentro en el pais",
+    "me fui del pais", "me fui de chile", "viviendo fuera",
 ]
 
 m_olvido = [
-    "olvido", "se me olvido", "me olvide", "se me paso", "se me fue",
-    "despiste", "descuido", "paso por alto", "no me acorde", "no recordaba",
-    "no me llego la boleta", "no me llego el estado de cuenta", "pense que estaba pagado", "no sabia cuando vencia"
+    "olvido", "se me olvido", "me olvide", "se me olvida", "me olvido",
+    "se me habia olvidado", "me habia olvidado", "se me ha olvidado", "me he olvidado",
+    "se le habia olvidado", "se le olvido", "lo habia olvidado", "habia olvidado",
+    "se me paso", "despiste", "descuido", "paso por alto", "no me acorde", "no recordaba",
+    "no me llego la boleta", "no me llego el estado de cuenta",
+    "no me ha llegado notificacion", "no me llego notificacion", "no me llego nada mi correo", "no me llego el correo",
+    "pense que estaba pagado", "pense que estaba al dia", "pense que habia pagado", "pense que lo habia pagado",
+    "crei que estaba pagado", "crei que lo habia pagado", "crei que habia pagado",
+    "no sabia cuando vencia", "no sabia que debia",
+]
+m_olvido_regex = [
+    r"\b(?:se\s+me\s+|me\s+)?(?:ha|habia|he)\s+olvidado\b",
+    r"\bno\s+(?:me\s+|lo\s+)?habia\s+olvidado\b",
+    r"\b(?:se\s+me|siempre\s+se\s+me|a\s+mi\s+se\s+me)\s+olvida\b",
+    r"\bse\s+me\s+fue\b(?!\s+(?:la\s+pantalla|el\s+audio|la\s+senal|el\s+internet|la\s+voz))",
+    r"\b(?:pense|pensaba|crei|creia)\s+que\s+(?:estaba|habia|lo\s+habia|se\s+habia)\s+(?:pagad[oa]|cancelad[oa]|al\s+dia|descontad[oa])\b",
+]
+m_olvido_exclusion_regex = [
+    r"\bdisculp[ae]\s+(?:la\s+consulta\s+|la\s+pregunta\s+)?(?:se\s+me\s+olvido|me\s+olvide)\b",
+    r"\b(?:es|fue|por|algun)\s+olvido\b[^?\.]{0,40}\?\s*(?:no\b|por\s+otra)",
+    r"\b(?:estuvo\s+cesante\s+o\s+por|o\s+por)\s+olvido\b\??\s*no\b",
+    r"\bse\s+me\s+fue\s+(?:la\s+pantalla|el\s+audio|la\s+senal|el\s+internet|la\s+voz)\b",
 ]
 
 m_fallecido = [
-    "fallecimiento", "fallecio", "fallecido", "fallecida", "murio", "muerte",
-    "deceso", "defuncion", "finado", "finada", "difunto"
+    "fallecimiento", "fallecio", "fallecido", "fallecida", "fallecieron",
+    "defuncion", "difunto", "difunta",
+    "se murio", "ya murio", "el murio", "ella murio", "murio ayer", "murio hace",
+    "caballero murio", "senor murio", "senora murio", "titular murio",
+    "papa murio", "padre murio", "hermano murio", "hermana murio",
+]
+m_fallecido_regex = [
+    r"\bno,\s*(?:se\s+)?murio\b",
+    r"\bmurio\s+(?:el\s+\d|en\s+(?:el\s+)?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|20\d\d))\b",
+    r"\b(?:don|dona)\s+\w+(?:\s+\w+)?\s+(?:se\s+)?murio\b",
+    r"\b(?:hermano|hermana|papa|padre|marido|esposo|esposa|senor|senora|caballero)\s+(?:se\s+|habia\s+)?murio\b",
+]
+m_fallecido_exclusion_regex = [
+    r"\bel\s+murio\s+mi\s+llamado\b",
+    r"\balguien\s+se\s+murio\b",
+    r"\bcaja\s+los\s+andes\s+(?:se\s+)?murio\b",
+    r"\b(?:la\s+)?letra\s+(?:ya\s+)?(?:se\s+)?murio\b",
+    r"\bme\s+murio\s+(?:un|dos|tres|cuatro|cinco|seis)\s+meses\b",
+    r"\bmurio\s+para\s+nosotros\b",
+    r"\bmicroempresa.{0,40}no,\s*murio\b",
+    r"\b(?:se\s+me\s+|se\s+)?murio\s+(?:un\s+|mi\s+)?(?:perrito|perro|gato|mascota)\b",
+    r"\bunica\s+persona\s+que\s+tengo\s+fallecid[oa]\b",
+    r"\bamiga\s+que\s+estaba\s+fallecid[oa]\b",
+    r"\balgun\s+fallecimiento\??\s*no\b",
+    r"\bfallecimiento\s+de\s+un\s+familiar\b",
+    r"\bfallecimiento\s+de\s+su\s+(?:mama|madre|papa|padre|espos[oa]|marido|hij[oa]|abuel[oa]|hermano|hermana)\b",
+    r"\b(?:proceso|luto|tramite)\s+(?:de|del|con\s+el)\s+fallecimiento\b",
 ]
 
 m_noquiere = [
-    "no quiero pagar", "no voy a pagar", "no pagare", "no pienso pagar",
-    "me niego a pagar", "decidi no pagar", "no les voy a pagar", "no pago nada"
+    "no quiero pagar", "no voy a pagar", "no le voy a pagar", "no les voy a pagar",
+    "no lo voy a pagar", "no la voy a pagar", "no voy a seguir pagando",
+    "no pagare", "no pienso pagar", "no pienso pagarlo", "no me interesa pagar",
+    "no tengo intencion de pagar", "me niego a pagar", "decidi no pagar",
+    "no voy a pagar nada", "no voy a pagar ni un peso", "no voy a pagar ni una huea",
+    "no le voy a cancelar", "no les voy a cancelar", "no voy a cancelar",
+]
+m_noquiere_regex = [
+    r"\bno\s+(?:le|les|lo|la)?\s*(?:voy\s+a|pienso|quiero)\s+(?:seguir\s+)?(?:pagar(?:lo|la)?|cancelar(?:lo|la)?)\b",
+    r"\bme\s+aburri\w*,\s*no\s+pago\s+nada\b",
+]
+m_noquiere_exclusion_regex = [
+    # Whisper "no" por "lo" o aplazamiento con fecha / compromiso
+    r"\bno\s+(?:le|les|lo|la)?\s*(?:voy\s+a|pienso)\s+(?:pagar|cancelar)\s+(?:hoy(?:\s+dia)?|manana|el\s+tiro|al\s+tiro|esta\s+semana|la\s+otra(?:\s+semana)?|en\s+la\s+tarde|pronto|el\s+\d{1,2}\b|la\s+mas\s+atrasada|eso\b|solo\s+lo\s+olvide)\b",
+    r"\b(?:ahora|en\s+este\s+momento|en\s+estos\s+momentos|ahora\s+mismo|este\s+mes|antes|hasta\s+fin(?:al)?\s+de\s+mes)\s+no\s+(?:le|les|lo|la)?\s*(?:voy\s+a|puedo)\s+(?:pagar|cancelar)\b",
+    r"\bno\s+(?:le|les|lo|la)?\s*(?:voy\s+a|pienso)\s+(?:pagar|cancelar)\s+(?:ahora|antes|todavia|en\s+estos\s+(?:dias|momentos)|la\s+totalidad|todas\b|una\s+mas\s+hasta|hasta\s+(?:fin(?:al)?\s+de\s+mes|el\s+\d{1,2}|el\s+proximo))\b",
+    r"\bsi\s+no\s+voy\s+a\s+pagar\b",
+    r"\bcomo\s+no\s+voy\s+a\s+pagar\b",
+    r"\bno\s+quiero\s+pagar\s+lo\s+desfasado\b",
+    r"\bno\s+voy\s+a\s+pagar\s+(?:si\s+estoy\s+cesante|porque\s+no\s+tengo\s+como)\b",
+    r"\b(?:desde|hace|que)\s+no\s+pago\s+nada\b",
+    r"\bse\s+(?:des)?conta\s+solo.{0,30}no\s+pago\s+nada\b",
 ]
 
 m_catastrofe = [
-    "catastrofe", "tormenta", "huracan", "tornado", "evacuacion", "aluvion", "temporal"
+    "catastrofe", "aluvion", "tormenta electrica", "fuerte tormenta",
+    "temporal de lluvia", "temporal de viento", "fuerte temporal", "sistema frontal",
+    "zona de catastrofe", "estado de catastrofe", "emergencia climatica",
+    "orden de evacuacion", "evacuacion por",
+]
+m_catastrofe_regex = [
+    r"\b(?:en\s+la|por\s+la|cuestion\s+de\s+la)\s+tormenta\b",
+    r"\b(?:se\s+armo|hubo|por\s+el)\s+(?:un\s+)?temporal\b(?!\s+de\s+(?:fruta|trabajo|pago|empleo|salud))",
+    r"\bhubo\s+un\s+(?:medio\s+)?tornado\b",
+]
+m_catastrofe_exclusion_regex = [
+    r"\b(?:seguro|empresa)\s+de\s+catastrofe\b",
+    r"\benfermedad\s+catastrof\w*\b",
+    r"\b(?:trabajo|contrato|suspension|licencia|de\s+forma|algo)\s+temporal\b",
+    r"\btemporal\s+(?:de\s+fruta|del\s+cae|nomas)\b",
+    r"\b(?:alarma|haciendo\s+una)\s+evacuacion\b",
 ]
 
 # ---------------------------------------------------------------------

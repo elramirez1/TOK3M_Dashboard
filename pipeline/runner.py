@@ -2041,17 +2041,200 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     df['YA_PAGO'] = df['TRANSCRIPCION'].apply(check_yapago)
 
     # Motivos No Pago
-    df['CESANTE']        = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_cesante))
-    df['ILIQUIDEZ']      = df['TRANSCRIPCION'].apply(make_matcher(getattr(dvar, 'm_iliquidez', [])))
-    df['SOBREENDEUDADO'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_sobreendeudado))
-    df['ENFERMEDAD']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_enfermo))
-    df['DESCONOCE']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_desconoce))
-    df['SINIESTRO']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_siniestro))
+    pat_ces_base = compile_union_regex(dvar.m_cesante)
+    pat_ces_excl = compile_union_regex(getattr(dvar, 'm_cesante_exclusion', []))
+    pat_ces_preg_neg = re.compile(
+        r'\b(?:se encuentre|se encuentra(?: actualmente)?|esta(?:s|ria)?|estuvo|es|fue)\s+'
+        r'(?:actualmente\s+)?(?:por\s+)?(?:cesant[ea]|cesantia|sesant[ea]|sesantia|asesante|sin trabajo|sin pega)\b'
+        r'(?:\s*[,o]\s*[^?\.]{1,45})?(?:\.\.\.|\?)?\s*(?:no\b|trabajando\b)'
+    )
+    pat_ces_preg_alt = re.compile(
+        r'\b(?:se encuentre|se encuentra|esta(?:s)?|fue|estuvo)\s+(?:actualmente\s+)?'
+        r'(?:por\s+)?(?:cesant[ea]|cesantia|sesant[ea]|sesantia|asesante|sin trabajo)\s+(?:o|y|,)\s+'
+        r'(?:tiene|cambio|simplemente|algo|licencia|por\b)[^?\.]{0,35}(?:\.\.\.|\?)'
+    )
+
+    def check_cesante(t):
+        if not t or not pat_ces_base:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_ces_excl:
+            t_clean = pat_ces_excl.sub(' ', t_clean)
+        t_clean = pat_ces_preg_neg.sub(' ', t_clean)
+        t_clean = pat_ces_preg_alt.sub(' ', t_clean)
+        return int(bool(pat_ces_base.search(t_clean)))
+
+    df['CESANTE']        = df['TRANSCRIPCION'].apply(check_cesante)
+
+    pat_ilq_base = compile_union_regex(getattr(dvar, 'm_iliquidez', []))
+    pat_ilq_rx = re.compile("|".join(getattr(dvar, 'm_iliquidez_regex', []))) if getattr(dvar, 'm_iliquidez_regex', []) else None
+    pat_ilq_excl = compile_union_regex(getattr(dvar, 'm_iliquidez_exclusion', []))
+
+    def check_iliquidez(t):
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_ilq_excl:
+            t_clean = pat_ilq_excl.sub(' ', t_clean)
+        if pat_ilq_base and pat_ilq_base.search(t_clean):
+            return 1
+        if pat_ilq_rx and pat_ilq_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['ILIQUIDEZ']      = df['TRANSCRIPCION'].apply(check_iliquidez)
+    df['SOBREENDEUDADO'] = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.m_sobreendeudado, getattr(dvar, 'm_sobreendeudado_exclusion', [])))
+
+    pat_enf_base = compile_union_regex(dvar.m_enfermo)
+    pat_enf_excl = compile_union_regex(getattr(dvar, 'm_enfermo_exclusion', []))
+    pat_enf_preg_neg = re.compile(
+        r'\b(?:esta(?:ba)?|estuvo|se encuentra|fue)\s+(?:con\s+)?(?:enferm[oa]|licencia|hospitalizad[oa]|en\s+tratamiento)\b'
+        r'(?:\s+o\s+[^?\.]{1,35})?\??\s*(?:no\b)'
+    )
+    pat_enf_ctx_excl = re.compile(r'\b(?:asesante,\s+licencia|no\s+(?:tengo|hay)\s+urgencia)\b')
+
+    def check_enfermedad(t):
+        if not t or not pat_enf_base:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_enf_excl:
+            t_clean = pat_enf_excl.sub(' ', t_clean)
+        t_clean = pat_enf_ctx_excl.sub(' ', t_clean)
+        t_clean = pat_enf_preg_neg.sub(' ', t_clean)
+        return int(bool(pat_enf_base.search(t_clean)))
+
+    df['ENFERMEDAD']     = df['TRANSCRIPCION'].apply(check_enfermedad)
+    pat_des_base = compile_union_regex(getattr(dvar, 'm_desconoce', []))
+    pat_des_rx = re.compile("|".join(getattr(dvar, 'm_desconoce_regex', []))) if getattr(dvar, 'm_desconoce_regex', []) else None
+    pat_des_excl_rx = re.compile("|".join(getattr(dvar, 'm_desconoce_exclusion_regex', []))) if getattr(dvar, 'm_desconoce_exclusion_regex', []) else None
+
+    def check_desconoce(t):
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_des_excl_rx:
+            t_clean = pat_des_excl_rx.sub(' ', t_clean)
+        if pat_des_base and pat_des_base.search(t_clean):
+            return 1
+        if pat_des_rx and pat_des_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['DESCONOCE']      = df['TRANSCRIPCION'].apply(check_desconoce)
+
+    pat_sin_base = compile_union_regex(getattr(dvar, 'm_siniestro', []))
+    pat_sin_rx = re.compile("|".join(getattr(dvar, 'm_siniestro_regex', []))) if getattr(dvar, 'm_siniestro_regex', []) else None
+    pat_sin_excl_rx = re.compile("|".join(getattr(dvar, 'm_siniestro_exclusion_regex', []))) if getattr(dvar, 'm_siniestro_exclusion_regex', []) else None
+
+    def check_siniestro(t):
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_sin_excl_rx:
+            t_clean = pat_sin_excl_rx.sub(' ', t_clean)
+        if pat_sin_base and pat_sin_base.search(t_clean):
+            return 1
+        if pat_sin_rx and pat_sin_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['SINIESTRO']      = df['TRANSCRIPCION'].apply(check_siniestro)
     df['FUERA_PAIS']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_fuerapais))
-    df['OLVIDO']         = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_olvido))
-    df['FALLECIDO']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_fallecido))
-    df['CATASTROFE']     = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_catastrofe))
-    df['NO_QUIERE']      = df['TRANSCRIPCION'].apply(make_matcher(dvar.m_noquiere))
+    pat_olv_base = compile_union_regex(getattr(dvar, 'm_olvido', []))
+    pat_olv_rx = re.compile("|".join(getattr(dvar, 'm_olvido_regex', []))) if getattr(dvar, 'm_olvido_regex', []) else None
+    pat_olv_excl_rx = re.compile("|".join(getattr(dvar, 'm_olvido_exclusion_regex', []))) if getattr(dvar, 'm_olvido_exclusion_regex', []) else None
+
+    def check_olvido(t):
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_olv_excl_rx:
+            t_clean = pat_olv_excl_rx.sub(' ', t_clean)
+        if pat_olv_base and pat_olv_base.search(t_clean):
+            return 1
+        if pat_olv_rx and pat_olv_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['OLVIDO']         = df['TRANSCRIPCION'].apply(check_olvido)
+
+    pat_fal_base = compile_union_regex(getattr(dvar, 'm_fallecido', []))
+    pat_fal_rx = re.compile("|".join(getattr(dvar, 'm_fallecido_regex', []))) if getattr(dvar, 'm_fallecido_regex', []) else None
+    pat_fal_excl_rx = re.compile("|".join(getattr(dvar, 'm_fallecido_exclusion_regex', []))) if getattr(dvar, 'm_fallecido_exclusion_regex', []) else None
+    pat_fal_rel_cdcp = re.compile(
+        r'\b(?:'
+        r'(?:fallecimiento\s+de|fallecio|fallecida|fallecido|(?:se\s+|habia\s+)?murio)\s+mi\s+(?:mama|mamita|madre|marido|esposo|esposa|senora|hijo|hija|abuel[oa]|ti[oa]|suegr[oa]|cunad[oa]|prima|primo)|'
+        r'mi\s+(?:mama|mamita|madre|marido|esposo|esposa|senora|hijo|hija|abuel[oa]|ti[oa]|suegr[oa]|cunad[oa]|prima|primo)\s+(?:se\s+|habia\s+)?(?:fallecio|fallecida|fallecido|murio)|'
+        r'(?:cuando\s+(?:murio|fallecio)|fallecimiento\s+de)\s+mi\s+(?:papa|padre|hermano|hermana)'
+        r')\b'
+    )
+    pat_fal_papa_cdcp = re.compile(
+        r'\b(?:'
+        r'mi\s+(?:papa|padre)\s+(?:se\s+|habia\s+)?(?:fallecio|murio)|'
+        r'(?:fallecio|(?:se\s+)?murio)\s+mi\s+(?:papa|padre)'
+        r')\b'
+    )
+    pat_fal_tercero = re.compile(r'\b(?:hablas\s+con\s+(?:la\s+hija|el\s+hijo|un\s+familiar)|soy\s+(?:la\s+hija|el\s+hijo)|ya\s+no\s+existe)\b')
+
+    def check_fallecido(row):
+        t = row['TRANSCRIPCION']
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_fal_excl_rx:
+            t_clean = pat_fal_excl_rx.sub(' ', t_clean)
+        # En CD/CP el titular vivo suele explicar el atraso o una sepultura por fallecimiento de un familiar;
+        # en CI quien contesta es un tercero y "mi mama/papa fallecio" sí reporta al titular fallecido.
+        if row['CODIGO CONTACTO'] != 'CI':
+            t_clean = pat_fal_rel_cdcp.sub(' ', t_clean)
+            if 'vive en' in t_clean or (row['TITULAR'] == 1 and not pat_fal_tercero.search(t_clean)):
+                t_clean = pat_fal_papa_cdcp.sub(' ', t_clean)
+        if pat_fal_base and pat_fal_base.search(t_clean):
+            return 1
+        if pat_fal_rx and pat_fal_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['FALLECIDO']      = df.apply(check_fallecido, axis=1)
+    pat_cat_base = compile_union_regex(getattr(dvar, 'm_catastrofe', []))
+    pat_cat_rx = re.compile("|".join(getattr(dvar, 'm_catastrofe_regex', []))) if getattr(dvar, 'm_catastrofe_regex', []) else None
+    pat_cat_excl_rx = re.compile("|".join(getattr(dvar, 'm_catastrofe_exclusion_regex', []))) if getattr(dvar, 'm_catastrofe_exclusion_regex', []) else None
+
+    def check_catastrofe(t):
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_cat_excl_rx:
+            t_clean = pat_cat_excl_rx.sub(' ', t_clean)
+        if pat_cat_base and pat_cat_base.search(t_clean):
+            return 1
+        if pat_cat_rx and pat_cat_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['CATASTROFE']     = df['TRANSCRIPCION'].apply(check_catastrofe)
+    pat_nq_base = compile_union_regex(getattr(dvar, 'm_noquiere', []))
+    pat_nq_rx = re.compile("|".join(getattr(dvar, 'm_noquiere_regex', []))) if getattr(dvar, 'm_noquiere_regex', []) else None
+    pat_nq_excl_rx = re.compile("|".join(getattr(dvar, 'm_noquiere_exclusion_regex', []))) if getattr(dvar, 'm_noquiere_exclusion_regex', []) else None
+    pat_nq_cp_strong = re.compile(r'\b(?:me\s+niego|decidi\s+no|ni\s+una\s+huea|ni\s+un\s+peso|no\s+(?:les|le)?\s*voy\s+a\s+pagar\s+(?:nada|mas|nunca)|no\s+pienso\s+pagar|no\s+me\s+interesa\s+pagar)\b')
+
+    def check_noquiere(row):
+        t = row['TRANSCRIPCION']
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_nq_excl_rx:
+            t_clean = pat_nq_excl_rx.sub(' ', t_clean)
+        # En Compromiso de Pago (CP), "no voy a pagar" suele ser "lo voy a pagar" mal transcrito salvo negativa tajante
+        if row['CODIGO CONTACTO'] == 'CP':
+            return int(bool(pat_nq_cp_strong.search(t_clean)))
+        if pat_nq_base and pat_nq_base.search(t_clean):
+            return 1
+        if pat_nq_rx and pat_nq_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['NO_QUIERE']      = df.apply(check_noquiere, axis=1)
 
     # MOTIVO (fase): indagación explícita (sin condicional de rellamado en cierre) OR detección de al menos un motivo real
     mot_indag = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.k_motivo, getattr(dvar, 'k_motivo_exclusion', [])))
