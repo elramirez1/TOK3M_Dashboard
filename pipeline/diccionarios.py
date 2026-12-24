@@ -35,43 +35,119 @@ palabras_negativas = [
 # ---------------------------------------------------------------------
 
 r_groserias = [
-    "hueon", "hueona", "hueones", "huea", "hueas", "hueando", "hueado", "mamahueo",
-    "weon", "weona", "weones", "wea", "weas", "wear", "weando",
+    "hueon", "hueona", "hueones", "huevon", "huevona", "huevones", "huea", "hueas", "hueando", "hueado", "mamahueo",
+    "weon", "weona", "weones", "wevon", "wevona", "wevones", "wea", "weas", "wear", "weando",
     "concha tu madre", "concha de tu madre", "concha su madre", "concha de su madre", "la concha", "concha la lora",
-    "conchetumadre", "conchesumadre", "ctm", "chucha", "chuchado", "culiao", "culiado", "culiados",
-    "puta", "putas", "mierda", "carajo", "estupido", "estupida", "idiota", "imbecil",
-    "tonta", "tonto", "callate", "andate a la", "andate a la mierda", "andate a la cresta",
-    "ladrones", "estafadores", "sinverguenza", "miserable"
+    "conchetumadre", "conchesumadre", "conchetumare", "conchesumare", "ctm", "csm",
+    "chucha", "chuchado", "culiao", "culiado", "culiados", "culiada",
+    "puta", "putas", "hijo de puta", "hija de puta", "hdp",
+    "mierda", "carajo", "estupido", "estupida", "idiota", "imbecil",
+    "eres tonto", "eres tonta", "es un tonto", "es una tonta", "callate hueon", "callate weon", "callese",
+    "andate a la", "andate a la mierda", "andate a la cresta", "vayanse a la mierda", "se vaya a la mierda",
+    "ladrones", "estafadores", "estafador", "estafadora", "sinverguenza", "sinverguenzas", "delincuentes", "miserable", "miserables",
+    "maricon", "maricones", "maraca", "maracas",
+    "maldito", "maldita", "malditos", "malditas"
+]
+r_groserias_exclusion = [
+    "tan hueona que estoy", "tan hueon que estoy", "ladron de guevara"
 ]
 
 r_reclamos = [
-    "sernac", "superintendencia", "cmf",
+    # Entidades reguladoras y denuncias (incl. variantes fonéticas Whisper)
+    "sernac", "cernac", "cermac", "sernak", "superintendencia", "cmf", "subtel",
+    "fiscalia", "carabineros", "constancia en carabineros", "dejar constancia en",
+    # Reclamos, demandas y denuncias
     "reclamo", "reclamos", "reclamar", "reclamando", "reclame", "reclamacion", "voy a reclamar",
-    "denuncia", "denunciar", "demanda", "demandar", "abogado", "juicio", "constancia",
-    "acoso", "acosando", "hostigamiento", "hostigando",
-    "me llaman todos los dias", "llaman todos los dias", "dejen de llamar", "no me llamen mas",
-    "no quiero que me llamen", "hasta cuando llaman", "aburrido de que llamen", "aburrida de que llamen",
-    "aburro", "aburrido", "aburrida", "aburre", "me tiene aburrido", "me tienen aburrido"
+    "denuncia", "denunciar", "demanda", "demandar", "abogado", "juicio",
+    # Acoso y hostigamiento
+    "acoso", "acosando", "acosar", "acosador", "acosadora", "acosada", "acosado",
+    "hostigamiento", "hostigando", "hostigan", "hostigar", "hostigarme", "hostigandome",
+    # Cese de llamados e insistencia reiterada (singular y plural)
+    "me llaman todos los dias", "todos los dias me llaman", "llaman todos los dias",
+    "llaman a cada rato", "me llaman a cada rato", "me llaman demasiado", "me llaman todo el dia",
+    "dejen de llamar", "no me llamen mas", "no me llame mas", "no llamen mas",
+    "para que no llamen", "no me llamen", "no llamen",
+    "no quiero que me llamen", "hasta cuando llaman",
+    "dejen de molestar", "no me molesten", "no me moleste mas",
+    "aburrido de que llamen", "aburrida de que llamen", "aburrida de contestar",
+    "me tiene aburrido", "me tienen aburrido", "me tiene aburrida", "me tienen aburrida",
+    "estoy aburrido de", "estoy aburrida de", "me he aburrido de decir",
+    "me tienen chato", "me tienen chata", "me tiene chato", "me tiene chata"
+]
+r_reclamos_exclusion = [
+    "este demanda es para",
+    "ultimo abogado refleja",
+    "carta de reclamo",
+    "colocar su reclamo a traves de",
+    "no es queja",
+    "sin reclamo",
+    "ningun reclamo",
+    "no me llamen hasta",
+    "no llamen hasta",
+    "si no lo revisan, no me llamen",
+    "si no lo revisan no me llamen"
 ]
 
 r_equivocados = [
-    "equivocado", "equivocada", "equivocacion", "equivocados", "numero equivocado",
-    "se equivoco de numero", "no es el numero", "no es el titular",
-    "no conozco a esa persona", "no conozco a nadie con ese nombre",
-    "no vive aca", "no vive aqui", "este numero es nuevo", "compre este chip",
-    "marcaste mal", "se equivoco", "se equivocaron", "telefono equivocado", "no corresponde"
+    "numero equivocado", "telefono equivocado", "equivocado de numero", "equivocada de numero",
+    "se equivoco de numero", "esta equivocado de numero", "se equivocaron de numero",
+    "no corresponde el numero", "este numero no corresponde", "no corresponde ese numero",
+    "no es el numero de telefono", "este no es el numero", "no es su numero",
+    "no conozco a esa persona", "no conozco a nadie con ese nombre", "no conozco a nadie",
+    "ya no vive aca", "ya no vive aqui", "no vive aca", "no vive aqui",
+    "este numero es nuevo", "compre este chip", "marcaste mal", "marco mal", "marcaron mal"
+]
+r_equivocados_corto = [
+    r"(?<!\?)\bno[,\s]+(?:se\s+equivoco|equivocad[oa]|estoy\s+equivocad[oa]|he\s+equivocad[oa])\b",
+    r"\bse\s+equivoco\s*(?:\.|$)"
+]
+r_equivocados_exclusion = [
+    r"\bno\s+vive\s+aca\s+en\s+chile\b",
+    r"\bo\s+(?:es\s+|algun\s+familiar\s+o\s+)?equivocad[oa]\b",
+    r"\bequivocad[oa]\s+o\s+(?:familiar|no\s+se\s+encuentra|de\s+algun\s+familiar)\b",
+    r"\bno\s+se\s+encuentra\s+o\s+es\s+equivocad[oa]\b",
+    r"\busted\s+esta\s+(?:muy\s+)?equivocad[oa]\b",
+    r"\besta\s+(?:muy\s+|totalmente\s+)?equivocad[oa]\b",
+    r"\bsi\s+no\s+estoy\s+equivocad[oa]\b",
+    r"\bno\s+me\s+(?:lo\s+)?he\s+equivocad[oa]\b",
+    r"\bsi\s+hablo\s+con\s+el\s+o\s+has\s+equivocado\b",
+    r"[¿?]\s*(?:esta\s+|habeis\s+|os\s+|es\s+|se\s+)?equivocad[oa]s?\s*\??"
+]
+r_equivocados_neg_ctx = [
+    "cuota", "deuda", "credito", "cae", "mantencion", "yo pago", "ya pague",
+    "esta pagado", "esta cancelado", "hoy dia la cancelo", "lo pago los dias",
+    "soy la mama", "soy su mama", "es mi hija", "mi senora", "con ella", "con el",
+    "puede ser", "a la 1"
 ]
 
 r_yapago = [
-    "ya pague", "ya cancele", "pague ayer", "pague hoy", "esta pagado", "esta pagada",
-    "quedo pagado", "quedo pagada", "listo el pago", "ya transferi", "hice la transferencia",
-    "ya deposite", "comprobante de pago", "descuento por planilla", "me descontaron por planilla"
+    "ya pague", "ya la pague", "ya lo pague", "ya las pague", "ya los pague",
+    "ya cancele", "ya la cancele", "ya lo cancele", "ya las cancele", "ya los cancele",
+    "ya lo pagamos", "ya la cancelamos", "ya cancelamos",
+    "pague ayer", "pague hoy", "cancele ayer", "cancele hoy", "pague hace", "cancele hace",
+    "esta pagado", "esta pagada", "ya esta pagado", "ya esta pagada",
+    "quedo pagado", "quedo pagada", "ya quedo pagado", "ya quedo pagada",
+    "esta cancelado", "esta cancelada", "ya esta cancelado", "ya esta cancelada",
+    "ya fue pagado", "ya fue pagada", "ya fue cancelado", "ya fue cancelada",
+    "listo el pago", "ya hice el pago", "ya realice el pago", "yo realice el pago",
+    "ya transferi", "hice la transferencia", "ya deposite",
+    "comprobante de pago", "descuento por planilla", "me descontaron por planilla",
+    # Estado al día confirmado (excluyendo condicionales de oferta en r_yapago_negacion)
+    "estoy al dia", "veo que esta al dia", "aparece al dia", "figura al dia",
+    "cliente al dia", "el cae esta al dia", "que esta al dia", "que usted esta al dia",
+    "no tengo ninguna deuda", "no debo nada"
 ]
 
 r_yapago_negacion = [
     "no esta pagado", "no esta pagada", "no ha sido pagado", "no ha sido pagada",
-    "no he pagado", "aun no pago", "todavia no pago", "no pude pagar",
-    "no cancele", "no transferi", "no hice la transferencia", "no tengo comprobante"
+    "no esta cancelado", "no esta cancelada", "no ha sido cancelado", "no ha sido cancelada",
+    "no he pagado", "aun no pago", "todavia no pago", "no pude pagar", "no he podido pagar",
+    "no cancele", "no lo he cancelado", "no la he cancelado", "no transferi", "no hice la transferencia",
+    "no tengo comprobante", "no estoy al dia", "no esta al dia",
+    "si usted esta al dia", "solo si esta al dia", "si esta al dia", "como usted esta al dia",
+    "para estar al dia", "quedar al dia", "ponerme al dia", "ponerse al dia",
+    "recuerde su comprobante de pago", "resguardo su comprobante de pago", "no le hayan hecho el descuento por planilla",
+    "como sabe si ya esta pagada", "si ya esta pagada"
 ]
 
 # ---------------------------------------------------------------------
@@ -720,4 +796,92 @@ m_noquiere = [
 
 m_catastrofe = [
     "catastrofe", "tormenta", "huracan", "tornado", "evacuacion", "aluvion", "temporal"
+]
+
+# ---------------------------------------------------------------------
+# VULNERACION LEY DE COBRANZA EN CI (Ley 19.496 Art. 37 - Revelacion a Terceros)
+# ---------------------------------------------------------------------
+r_incumplimiento_revelacion = [
+    r"motivo del llamado es por (?:la )?(?:cuota|deuda|mora|pago)",
+    r"motivo de llamado(?:s)? (?:es )?por (?:la )?(?:cuota|deuda|mora|pago)",
+    r"le informo que.{0,40}(?:pago pendiente|deuda|en mora|cuota)",
+    r"registra (?:un )?(?:pago pendiente|deuda|mora|cuota)",
+    r"(?:estamos )?llamando.{0,70}(?:con referencia|con respecto|respecto|para consultar).{0,25}(?:cuota|deuda|credito universitario)",
+    r"es con respecto al credito universitario",
+    r"(?:para consultar|saber si logro cancelar|si pudo realizar).{0,35}cuota",
+    r"cuota(?:s)? (?:vencida|vencidas|pendiente|pendientes|atrasada|atrasadas|en atraso|en mora)",
+    r"mantiene en atraso",
+    r"pago pendiente",
+    r"es una empresa de cobranza",
+    r"somos (?:una )?empresa de cobranza",
+    r"cuando hay alguien que tiene una deuda",
+    r"tiene una deuda de",
+    r"es por una deuda de",
+    r"deuda (?:total|vigente|pendiente|atrasada|de su)",
+    r"(?:en mora|dias de mora|dias de atraso|mora vigente|presenta mora|morosidad)",
+    r"saldo pendiente",
+    r"monto adeudado",
+    r"de \d+(?:\s+\d+)* pesos",
+]
+
+r_incumplimiento_exec_directo = [
+    r"motivo del llamado es por (?:la )?(?:cuota|deuda)",
+    r"motivo de llamado(?:s)? (?:es )?por (?:la )?(?:cuota|deuda)",
+    r"le informo que.{0,30}pago pendiente",
+    r"(?:estamos )?llamando.{0,70}(?:con referencia|con respecto|para consultar).{0,25}(?:cuota|credito universitario)",
+    r"es con respecto al credito universitario",
+    r"consultar la cuota",
+    r"por la cuota (?:del|de|de credito) ca[ei]",
+    r"cuota que mantiene en atraso",
+    r"me aparece la cuota",
+    r"es una empresa de cobranza",
+    r"cuando hay alguien que tiene una deuda",
+]
+
+r_incumplimiento_proteccion = [
+    r"no puedo darle esa informacion",
+    r"no le puedo dar esa informacion",
+    r"no puedo indicar informacion",
+    r"no le puedo indicar informacion",
+    r"no puedo entregar esa informacion",
+    r"no puedo dar mayor informacion",
+    r"no tenemos permitido hablar con terceros",
+    r"informacion confidencial",
+    r"es privada para el",
+    r"no somos una empresa de cobranza",
+]
+
+r_incumplimiento_tercero = [
+    r"debe ser por la deuda",
+    r"sera por alguna deuda",
+    r"pero ves por alguna deuda",
+    r"pero es por alguna deuda",
+    r"esta morosa",
+    r"cancele la linea",
+    r"cancele \d+",
+    r"yo pague",
+    r"yo cancele",
+    r"nosotros pagamos",
+    r"el pago la cuota",
+    r"ya cancelamos la cuota",
+    r"tiene dos cuotas atrasadas",
+    r"esta al dia con los pagos",
+    r"debe solamente un mes",
+    r"por el tema de una tarjeta",
+]
+
+r_incumplimiento_titular_confirma = [
+    r"(?:es usted(?:\s+(?:el|la)\s+(?:senor|senora|sr|sra))?(?:\s+[a-z]+){0,6}|hablo con\s+(?:el|la)\s+(?:senor|senora)\s+(?:[a-z]+\s+){1,5})\s+(?:a ver\s+)?si\b(?!\s+(?:pero|no|es\s+mi|con\s+(?:la|el|su)|o\s+sea|habla\s+con|soy\s+(?:la|el|su)|lo\s+que|esta\s+(?:en|trabajando)))",
+    r"(?:si|alo)\s+con el\b",
+    r"(?:si|alo)\s+con ella\b",
+    r"\bsi soy yo\b",
+    r"\bhabla el mismo\b",
+    r"\bhabla ella misma\b",
+]
+
+r_incumplimiento_tercero_explicito = [
+    r"\b(?:con su|con la|con el|soy la|soy el|habla con la|habla con el|hablo con la|hablo con el)\s+(?:mama|papa|madre|padre|esposa|esposo|marido|pareja|hijo|hija|hermano|hermana)\b",
+    r"\bfalleci[oó]\b",
+    r"\bno se encuentra\b",
+    r"\bno esta\b",
 ]

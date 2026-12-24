@@ -1960,15 +1960,62 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
         df['CORDIALIDAD'] = np.where((df['CORDIALIDAD'] == 1) | (df['EMPATIA_EJEC'] == 1), 1, 0)
 
     # Riesgos y Ya Pagó
-    df['INSULTO']    = df['TRANSCRIPCION'].apply(make_matcher(dvar.r_groserias))
-    df['RECLAMO']    = df['TRANSCRIPCION'].apply(make_matcher(dvar.r_reclamos))
-    df['EQUIVOCADO'] = df['TRANSCRIPCION'].apply(make_matcher(dvar.r_equivocados))
+    pat_puta_whisper = re.compile(
+        r'\b(?:cancelar\s+la|monto\s+de\s+la|por\s+la|con\s+respecto\s+a\s+la|de\s+la\s+primera|de\s+la|tenemos\s+en\s+el\s+sistema\s+la|se\s+le\s+recibe\s+una|para\s+cancelar\s+la)\s+puta\b'
+        r'|\bputa\s+(?:del\s+credito|del\s+cae|de\s+credito|pendiente|vencida|diciembre|noviembre|octubre|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre)\b'
+        r'|\bde\s+que\s+puta\b'
+        r'|\bputa,?\s+lo\s+siento\b'
+    )
+    insulto_matcher = make_matcher_excl(dvar.r_groserias, getattr(dvar, 'r_groserias_exclusion', []))
+    df['INSULTO']    = df['TRANSCRIPCION'].apply(lambda t: insulto_matcher(pat_puta_whisper.sub(' ', t)))
+    df['RECLAMO']    = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.r_reclamos, getattr(dvar, 'r_reclamos_exclusion', [])))
+    # EQUIVOCADO (excluye disputas de deuda "no corresponde el cobro" y preguntas del ejecutivo "¿equivocado o familiar?")
+    pat_eq_expl = compile_union_regex(dvar.r_equivocados)
+    pat_eq_corto = re.compile("|".join(getattr(dvar, 'r_equivocados_corto', []))) if getattr(dvar, 'r_equivocados_corto', []) else None
+    pat_eq_excl = re.compile("|".join(getattr(dvar, 'r_equivocados_exclusion', []))) if getattr(dvar, 'r_equivocados_exclusion', []) else None
+    pat_eq_neg = compile_union_regex(getattr(dvar, 'r_equivocados_neg_ctx', []))
 
-    # INCUMPLIMIENTO (CI con revelación de deuda/mora/monto ante un tercero, protegido ante cambios en INFORMACION)
-    pat_deuda_ci = compile_union_regex(['deuda', 'mora', 'morosidad', 'cuota vencida', 'cuotas vencidas', 'cuota pendiente', 'cuotas pendientes', 'cuota atrasada', 'pesos', 'monto', 'saldo pendiente', 'credito cae', 'mantencion'])
+    def check_equivocado(t):
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_eq_excl:
+            t_clean = pat_eq_excl.sub(' ', t_clean)
+        if pat_eq_expl and pat_eq_expl.search(t_clean):
+            return 1
+        if pat_eq_corto and pat_eq_corto.search(t_clean):
+            if len(t_clean) <= 220 and (not pat_eq_neg or not pat_eq_neg.search(t_clean)):
+                return 1
+        return 0
+
+    df['EQUIVOCADO'] = df['TRANSCRIPCION'].apply(check_equivocado)
+
+    # INCUMPLIMIENTO (CI con revelación efectiva de deuda/cuota/mora/cobranza ante un tercero;
+    # evita falsos positivos por apellido "Mora", negativa legal del ejecutivo o comentarios del familiar)
+    pat_inc_rev = re.compile(r'\b(?:' + '|'.join(dvar.r_incumplimiento_revelacion) + r')\b')
+    pat_inc_exec = re.compile(r'\b(?:' + '|'.join(dvar.r_incumplimiento_exec_directo) + r')\b')
+    pat_inc_prot = re.compile(r'\b(?:' + '|'.join(dvar.r_incumplimiento_proteccion) + r')\b')
+    pat_inc_terc = re.compile(r'\b(?:' + '|'.join(dvar.r_incumplimiento_tercero) + r')\b')
+    pat_inc_tit_directa = re.compile(dvar.r_incumplimiento_titular_confirma[0])
+    pat_inc_tit = re.compile('|'.join(dvar.r_incumplimiento_titular_confirma[1:]))
+    pat_inc_terc_exp = re.compile('|'.join(dvar.r_incumplimiento_tercero_explicito))
+
+    def check_incumplimiento_ci(cod, txt):
+        if cod != 'CI' or not txt:
+            return 0
+        txt_clean = re.sub(r'\s+', ' ', re.sub(r'[^a-z0-9\s]', ' ', txt)).strip()
+        # Si el interlocutor respondió "sí" a "¿es usted [titular]?" o habló como titular sin mencionar tercero -> falso CI, no es vulneración del ejecutivo
+        if pat_inc_tit_directa.search(txt_clean) or (pat_inc_tit.search(txt_clean) and not pat_inc_terc_exp.search(txt_clean)):
+            return 0
+        if pat_inc_exec.search(txt_clean):
+            return 1
+        if pat_inc_rev.search(txt_clean) and not pat_inc_prot.search(txt_clean) and not pat_inc_terc.search(txt_clean):
+            return 1
+        return 0
+
     df['INCUMPLIMIENTO'] = [
-        1 if (cod == 'CI' and bool(pat_deuda_ci.search(txt)) and (inf == 1 or bool(re.search(r'\b(?:deuda|mora|morosidad|cuota(?:s)?\s+(?:vencid|pendient|atrasad)|pesos|monto|saldo)\b', txt)))) else 0
-        for cod, inf, txt in zip(df['CODIGO CONTACTO'], df['INFORMACION'], df['TRANSCRIPCION'])
+        check_incumplimiento_ci(cod, txt)
+        for cod, txt in zip(df['CODIGO CONTACTO'], df['TRANSCRIPCION'])
     ]
 
     r_yapago = getattr(dvar, 'r_yapago', [
@@ -1984,12 +2031,12 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     ]))
 
     def check_yapago(t):
-        if not pat_yapago or not pat_yapago.search(t):
+        if not t or not pat_yapago:
             return 0
-        if pat_yapago_neg and pat_yapago_neg.search(t):
-            t_sin_neg = pat_yapago_neg.sub(' ', t)
-            return int(bool(pat_yapago.search(t_sin_neg)))
-        return 1
+        t_norm = re.sub(r'\s+', ' ', t).strip()
+        if pat_yapago_neg:
+            t_norm = pat_yapago_neg.sub(' ', t_norm)
+        return int(bool(pat_yapago.search(t_norm)))
 
     df['YA_PAGO'] = df['TRANSCRIPCION'].apply(check_yapago)
 
