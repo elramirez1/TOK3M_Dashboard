@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import AppleEmoji from '../components/AppleEmoji';
+import EjecutivosComparativaChart, { useEjecutivosCompare } from '../components/EjecutivosComparativaChart';
 import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import VariableDetalleModal from '../components/VariableDetalleModal';
 import { exportCalidadPdf } from '../utils/calidadPdf';
@@ -1081,6 +1082,22 @@ const Calidad = ({
     });
     setComparePreset('custom');
   }, [comparePreset, comparedExecs]);
+
+  const {
+    comparePreset: carterasComparePreset,
+    setComparePreset: setCarterasComparePreset,
+    showTeamAvgLine: carterasShowTeamAvgLine,
+    setShowTeamAvgLine: setCarterasShowTeamAvgLine,
+    compareChartType: carterasCompareChartType,
+    setCompareChartType: setCarterasCompareChartType,
+    comparedExecs: comparedCarteras,
+    compareColorMap: carterasCompareColorMap,
+    toggleCompareExec: toggleCompareCartera
+  } = useEjecutivosCompare({
+    rankingFiltrado: carterasData,
+    entityKey: 'empresa',
+    getScore: useCallback((c) => Number(c?.FINAL || 0), [])
+  });
 
   const rankingCompareChartData = useMemo(() => {
     if (!rankingColumns.length || !comparedExecs.length) return [];
@@ -3018,15 +3035,65 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
       {/* ========================================================================= */}
       {tab === 'carteras' && (
         <div className="space-y-6">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
             <div>
               <h3 className="text-lg font-black text-white uppercase">Cumplimiento por Cartera / Mandante</h3>
               <p className="text-xs text-gray-400">Comportamiento del estándar QA segregado por cliente contratante</p>
             </div>
-            <span className="text-xs font-black text-purple-400 bg-purple-500/10 border border-purple-500/30 px-3 py-1 rounded-xl">
-              {carterasData.length} Carteras Auditadas
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 bg-[#0B0F19] p-1 rounded-xl border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setRankingViewMode('variables')}
+                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                    rankingViewMode === 'variables'
+                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
+                      : 'text-gray-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  Variables
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRankingViewMode('fases')}
+                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                    rankingViewMode === 'fases'
+                      ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40'
+                      : 'text-gray-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  Fases (4)
+                </button>
+              </div>
+              <span className="text-xs font-black text-purple-400 bg-purple-500/10 border border-purple-500/30 px-3 py-1.5 rounded-xl">
+                {carterasData.length} Carteras Auditadas
+              </span>
+            </div>
           </div>
+
+          <EjecutivosComparativaChart
+            title={`Comparativa de Carteras por ${rankingViewMode === 'fases' ? 'Fase' : 'Variable'}`}
+            subtitleNoun={rankingViewMode === 'fases' ? 'fases' : 'variables aplicables'}
+            entityKey="empresa"
+            entityPlural="carteras"
+            autoPresetLabel="Primeras"
+            hintLocationText="en cada tarjeta"
+            rankingFiltrado={carterasData}
+            rankingColumns={rankingColumns}
+            comparedExecs={comparedCarteras}
+            comparePreset={carterasComparePreset}
+            setComparePreset={setCarterasComparePreset}
+            showTeamAvgLine={carterasShowTeamAvgLine}
+            setShowTeamAvgLine={setCarterasShowTeamAvgLine}
+            compareChartType={carterasCompareChartType}
+            setCompareChartType={setCarterasCompareChartType}
+            toggleCompareExec={toggleCompareCartera}
+            topPresetLabel="Mejores 5"
+            bottomPresetLabel="Menor Nota (5)"
+            formatScore={(c) => `${Number(c?.FINAL || 0).toFixed(0)}%`}
+            decimals={1}
+            fixedDomain={[0, 100]}
+          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {carterasData.map((cartera) => {
@@ -3054,13 +3121,27 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
                           </span>
                         </div>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                        score >= 65 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' :
-                        score >= 50 ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30' :
-                        'bg-rose-500/10 text-rose-400 border border-rose-500/30'
-                      }`}>
-                        {score >= 65 ? 'En SLA' : score >= 50 ? 'Regular' : 'En Riesgo'}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleCompareCartera(cartera.empresa)}
+                          title={carterasCompareColorMap.has(cartera.empresa) ? 'Quitar del gráfico comparativo' : 'Agregar al gráfico comparativo'}
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                            carterasCompareColorMap.has(cartera.empresa)
+                              ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-400/50'
+                              : 'bg-[#0B0F19] text-gray-400 hover:text-cyan-300 border-white/10 hover:border-cyan-500/35'
+                          }`}
+                        >
+                          {carterasCompareColorMap.has(cartera.empresa) ? '✓' : '+ Comp'}
+                        </button>
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                          score >= 65 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' :
+                          score >= 50 ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30' :
+                          'bg-rose-500/10 text-rose-400 border border-rose-500/30'
+                        }`}>
+                          {score >= 65 ? 'En SLA' : score >= 50 ? 'Regular' : 'En Riesgo'}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex items-baseline justify-between mb-4 bg-[#0B0F19] p-3 rounded-xl border border-white/10">

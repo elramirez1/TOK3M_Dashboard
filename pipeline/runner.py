@@ -1937,17 +1937,136 @@ def etapa_analisis_variables(inicio_ymd, fin_ymd, stats):
     df['CIERRE'] = df['TRANSCRIPCION'].apply(check_cierre)
 
     # Emociones (v2.1 conductual con exclusión de falsos positivos contextuales)
-    df['TRISTEZA']     = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_triste, getattr(dvar, 'e_triste_exclusion', [])))
-    df['MIEDO']        = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_miedo, getattr(dvar, 'e_miedo_exclusion', [])))
-    df['ENOJO']        = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_enojo, getattr(dvar, 'e_enojo_exclusion', [])))
-    df['ALIVIO']       = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_alivio, getattr(dvar, 'e_alivio_exclusion', [])))
-    df['PREOCUPACION'] = df['TRANSCRIPCION'].apply(make_matcher_excl(dvar.e_preocupacion, getattr(dvar, 'e_preocupacion_exclusion', [])))
+    pat_tri_base = compile_union_regex(getattr(dvar, 'e_triste', []))
+    pat_tri_rx = re.compile("|".join(getattr(dvar, 'e_triste_regex', []))) if getattr(dvar, 'e_triste_regex', []) else None
+    pat_tri_excl_rx = re.compile("|".join(getattr(dvar, 'e_triste_exclusion_regex', []))) if getattr(dvar, 'e_triste_exclusion_regex', []) else None
+
+    def check_tristeza(t):
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_tri_excl_rx:
+            t_clean = pat_tri_excl_rx.sub(' ', t_clean)
+        if pat_tri_base and pat_tri_base.search(t_clean):
+            return 1
+        if pat_tri_rx and pat_tri_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['TRISTEZA']     = df['TRANSCRIPCION'].apply(check_tristeza)
+    pat_mie_base = compile_union_regex(getattr(dvar, 'e_miedo', []))
+    pat_mie_excl_rx = re.compile("|".join(getattr(dvar, 'e_miedo_exclusion_regex', []))) if getattr(dvar, 'e_miedo_exclusion_regex', []) else None
+
+    def check_miedo(t):
+        if not t or not pat_mie_base:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_mie_excl_rx:
+            t_clean = pat_mie_excl_rx.sub(' ', t_clean)
+        return int(bool(pat_mie_base.search(t_clean)))
+
+    df['MIEDO']        = df['TRANSCRIPCION'].apply(check_miedo)
+    pat_eno_base = compile_union_regex(getattr(dvar, 'e_enojo', []))
+    pat_eno_excl_rx = re.compile("|".join(getattr(dvar, 'e_enojo_exclusion_regex', []))) if getattr(dvar, 'e_enojo_exclusion_regex', []) else None
+
+    def check_enojo(t):
+        if not t or not pat_eno_base:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_eno_excl_rx:
+            t_clean = pat_eno_excl_rx.sub(' ', t_clean)
+        return int(bool(pat_eno_base.search(t_clean)))
+
+    df['ENOJO']        = df['TRANSCRIPCION'].apply(check_enojo)
+    pat_ali_base = compile_union_regex(getattr(dvar, 'e_alivio', []))
+    pat_ali_excl_rx = re.compile("|".join(getattr(dvar, 'e_alivio_exclusion_regex', []))) if getattr(dvar, 'e_alivio_exclusion_regex', []) else None
+
+    def check_alivio(t):
+        if not t or not pat_ali_base:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_ali_excl_rx:
+            t_clean = pat_ali_excl_rx.sub(' ', t_clean)
+        return int(bool(pat_ali_base.search(t_clean)))
+
+    df['ALIVIO']       = df['TRANSCRIPCION'].apply(check_alivio)
+    pat_pre_base = compile_union_regex(getattr(dvar, 'e_preocupacion', []))
+    pat_pre_excl_rx = re.compile("|".join(getattr(dvar, 'e_preocupacion_exclusion_regex', []))) if getattr(dvar, 'e_preocupacion_exclusion_regex', []) else None
+
+    def check_preocupacion(t):
+        if not t or not pat_pre_base:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_pre_excl_rx:
+            t_clean = pat_pre_excl_rx.sub(' ', t_clean)
+        return int(bool(pat_pre_base.search(t_clean)))
+
+    df['PREOCUPACION'] = df['TRANSCRIPCION'].apply(check_preocupacion)
 
     # Clima conductual y pragmático en cobranza (v2.5)
-    df['COLABORACION'] = df['TRANSCRIPCION'].apply(make_matcher_excl(getattr(dvar, 'e_colaboracion', []), getattr(dvar, 'e_colaboracion_exclusion', [])))
-    df['SATURACION']   = df['TRANSCRIPCION'].apply(make_matcher_excl(getattr(dvar, 'e_saturacion', []), getattr(dvar, 'e_saturacion_exclusion', [])))
-    df['EVASION']      = df['TRANSCRIPCION'].apply(make_matcher_excl(getattr(dvar, 'e_evasion', []), getattr(dvar, 'e_evasion_exclusion', [])))
-    df['EMPATIA_EJEC'] = df['TRANSCRIPCION'].apply(make_matcher_excl(getattr(dvar, 'e_empatia_ejecutivo', []), getattr(dvar, 'e_empatia_exclusion', [])))
+    pat_col_base = compile_union_regex(getattr(dvar, 'e_colaboracion', []))
+    pat_col_rx = re.compile("|".join(getattr(dvar, 'e_colaboracion_regex', []))) if getattr(dvar, 'e_colaboracion_regex', []) else None
+    pat_col_excl_rx = re.compile("|".join(getattr(dvar, 'e_colaboracion_exclusion_regex', []))) if getattr(dvar, 'e_colaboracion_exclusion_regex', []) else None
+
+    def check_colaboracion(t):
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_col_excl_rx:
+            t_clean = pat_col_excl_rx.sub(' ', t_clean)
+        if pat_col_base and pat_col_base.search(t_clean):
+            return 1
+        if pat_col_rx and pat_col_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['COLABORACION'] = df['TRANSCRIPCION'].apply(check_colaboracion)
+    pat_sat_base = compile_union_regex(getattr(dvar, 'e_saturacion', []))
+    pat_sat_rx = re.compile("|".join(getattr(dvar, 'e_saturacion_regex', []))) if getattr(dvar, 'e_saturacion_regex', []) else None
+    pat_sat_excl_rx = re.compile("|".join(getattr(dvar, 'e_saturacion_exclusion_regex', []))) if getattr(dvar, 'e_saturacion_exclusion_regex', []) else None
+
+    def check_saturacion(t):
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_sat_excl_rx:
+            t_clean = pat_sat_excl_rx.sub(' ', t_clean)
+        if pat_sat_base and pat_sat_base.search(t_clean):
+            return 1
+        if pat_sat_rx and pat_sat_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['SATURACION']   = df['TRANSCRIPCION'].apply(check_saturacion)
+    pat_eva_base = compile_union_regex(getattr(dvar, 'e_evasion', []))
+    pat_eva_excl_rx = re.compile("|".join(getattr(dvar, 'e_evasion_exclusion_regex', []))) if getattr(dvar, 'e_evasion_exclusion_regex', []) else None
+
+    def check_evasion(t):
+        if not t or not pat_eva_base:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_eva_excl_rx:
+            t_clean = pat_eva_excl_rx.sub(' ', t_clean)
+        return int(bool(pat_eva_base.search(t_clean)))
+
+    df['EVASION']      = df['TRANSCRIPCION'].apply(check_evasion)
+    pat_emp_base = compile_union_regex(getattr(dvar, 'e_empatia_ejecutivo', []))
+    pat_emp_rx = re.compile("|".join(getattr(dvar, 'e_empatia_regex', []))) if getattr(dvar, 'e_empatia_regex', []) else None
+    pat_emp_excl_rx = re.compile("|".join(getattr(dvar, 'e_empatia_exclusion_regex', []))) if getattr(dvar, 'e_empatia_exclusion_regex', []) else None
+
+    def check_empatia(t):
+        if not t:
+            return 0
+        t_clean = re.sub(r'\s+', ' ', t).strip()
+        if pat_emp_excl_rx:
+            t_clean = pat_emp_excl_rx.sub(' ', t_clean)
+        if pat_emp_base and pat_emp_base.search(t_clean):
+            return 1
+        if pat_emp_rx and pat_emp_rx.search(t_clean):
+            return 1
+        return 0
+
+    df['EMPATIA_EJEC'] = df['TRANSCRIPCION'].apply(check_empatia)
 
     # Consolidar CORDIALIDAD: trato respetuoso + empatía explícita, bloqueado si hay hostilidad verbal del ejecutivo
     pat_hostil_exec = compile_union_regex(getattr(dvar, 'k_cordialidad_hostilidad', []))

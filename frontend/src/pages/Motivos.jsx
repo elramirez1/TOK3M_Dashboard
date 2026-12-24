@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
+import EjecutivosComparativaChart, { useEjecutivosCompare } from '../components/EjecutivosComparativaChart';
 import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import VariableDetalleModal from '../components/VariableDetalleModal';
 import { exportMotivosPdf } from '../utils/motivosPdf';
@@ -507,6 +508,37 @@ const Motivos = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], ej
     });
     return result;
   }, [rankingData, searchEjecutivo, filtroCaptura, rankingSort]);
+
+  const {
+    comparePreset,
+    setComparePreset,
+    showTeamAvgLine,
+    setShowTeamAvgLine,
+    compareChartType,
+    setCompareChartType,
+    comparedExecs,
+    compareColorMap,
+    toggleCompareExec
+  } = useEjecutivosCompare({
+    rankingFiltrado,
+    getScore: useCallback((exec) => Number(exec?.FINAL || 0), [])
+  });
+
+  const {
+    comparePreset: carterasComparePreset,
+    setComparePreset: setCarterasComparePreset,
+    showTeamAvgLine: carterasShowTeamAvgLine,
+    setShowTeamAvgLine: setCarterasShowTeamAvgLine,
+    compareChartType: carterasCompareChartType,
+    setCompareChartType: setCarterasCompareChartType,
+    comparedExecs: comparedCarteras,
+    compareColorMap: carterasCompareColorMap,
+    toggleCompareExec: toggleCompareCartera
+  } = useEjecutivosCompare({
+    rankingFiltrado: carterasData,
+    entityKey: 'empresa',
+    getScore: useCallback((c) => Number(c?.FINAL || 0), [])
+  });
 
   const exportarCSV = useCallback(() => {
     if (!rankingData.length) return;
@@ -1375,6 +1407,25 @@ ${topMotivos.map(m => `  • ${m.name}: ${m.val}%`).join('\n')}
             </div>
           </div>
 
+          <EjecutivosComparativaChart
+            title={`Comparativa de Ejecutivos por ${rankingViewMode === 'clusters' ? 'Cluster' : 'Motivo'}`}
+            subtitleNoun={rankingViewMode === 'clusters' ? 'clusters de no pago' : 'motivos de no pago'}
+            rankingFiltrado={rankingFiltrado}
+            rankingColumns={rankingColumns}
+            comparedExecs={comparedExecs}
+            comparePreset={comparePreset}
+            setComparePreset={setComparePreset}
+            showTeamAvgLine={showTeamAvgLine}
+            setShowTeamAvgLine={setShowTeamAvgLine}
+            compareChartType={compareChartType}
+            setCompareChartType={setCompareChartType}
+            toggleCompareExec={toggleCompareExec}
+            topPresetLabel="Mayor Captura (5)"
+            bottomPresetLabel="Menor Captura (5)"
+            formatScore={(exec) => `${Number(exec?.FINAL || 0).toFixed(1)}%`}
+            decimals={1}
+          />
+
           <div className="bg-[#141d2f]/85 backdrop-blur-md rounded-3xl border border-white/10 shadow-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full table-fixed text-left text-xs">
@@ -1386,7 +1437,7 @@ ${topMotivos.map(m => `  • ${m.name}: ${m.val}%`).join('\n')}
                   {rankingColumns.map(col => (
                     <col key={`col-${col.key}`} />
                   ))}
-                  <col className="w-[88px]" />
+                  <col className="w-[138px]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-white/10 bg-[#0B0F19] text-[10px] font-black uppercase tracking-wider text-gray-400">
@@ -1487,13 +1538,27 @@ ${topMotivos.map(m => `  • ${m.name}: ${m.val}%`).join('\n')}
                           })}
 
                           <td className="py-3 px-2 text-center border-l border-white/10 whitespace-nowrap">
-                            <button
-                              onClick={() => setSelectedExecutive(exec)}
-                              className="px-2.5 py-1.5 rounded-xl bg-[#0B0F19] text-amber-400 hover:text-white hover:bg-amber-600 border border-amber-500/30 transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1"
-                            >
-                              <AppleEmoji emoji="💰" className="w-3.5 h-3.5" />
-                              <span>Ficha</span>
-                            </button>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleCompareExec(exec.nombre_ejecutivo)}
+                                title={compareColorMap.has(exec.nombre_ejecutivo) ? 'Quitar del gráfico comparativo' : 'Agregar al gráfico comparativo'}
+                                className={`px-2 py-1.5 rounded-xl border transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer ${
+                                  compareColorMap.has(exec.nombre_ejecutivo)
+                                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-400/50'
+                                    : 'bg-[#0B0F19] text-gray-400 hover:text-cyan-300 border-white/10 hover:border-cyan-500/35'
+                                }`}
+                              >
+                                {compareColorMap.has(exec.nombre_ejecutivo) ? '✓' : '+ Comp'}
+                              </button>
+                              <button
+                                onClick={() => setSelectedExecutive(exec)}
+                                className="px-2 py-1.5 rounded-xl bg-[#0B0F19] text-amber-400 hover:text-white hover:bg-amber-600 border border-amber-500/30 transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <AppleEmoji emoji="💰" className="w-3.5 h-3.5" />
+                                <span>Ficha</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1511,15 +1576,64 @@ ${topMotivos.map(m => `  • ${m.name}: ${m.val}%`).join('\n')}
       {/* ========================================================================= */}
       {tab === 'carteras' && (
         <div className="space-y-6">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
             <div>
               <h3 className="text-lg font-black text-white uppercase">Objeciones por Cartera / Mandante</h3>
               <p className="text-xs text-gray-400">Distribución de causales de no pago según cliente contratante</p>
             </div>
-            <span className="text-xs font-black text-amber-400 bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-xl">
-              {carterasData.length} Carteras Auditadas
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 bg-[#0B0F19] p-1 rounded-xl border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setRankingViewMode('variables')}
+                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                    rankingViewMode === 'variables'
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                      : 'text-gray-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  11 Motivos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRankingViewMode('clusters')}
+                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                    rankingViewMode === 'clusters'
+                      ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40'
+                      : 'text-gray-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  Clusters (4)
+                </button>
+              </div>
+              <span className="text-xs font-black text-amber-400 bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 rounded-xl">
+                {carterasData.length} Carteras Auditadas
+              </span>
+            </div>
           </div>
+
+          <EjecutivosComparativaChart
+            title={`Comparativa de Carteras por ${rankingViewMode === 'clusters' ? 'Cluster' : 'Motivo'}`}
+            subtitleNoun={rankingViewMode === 'clusters' ? 'clusters de no pago' : 'motivos de no pago'}
+            entityKey="empresa"
+            entityPlural="carteras"
+            autoPresetLabel="Primeras"
+            hintLocationText="en cada tarjeta"
+            rankingFiltrado={carterasData}
+            rankingColumns={rankingColumns}
+            comparedExecs={comparedCarteras}
+            comparePreset={carterasComparePreset}
+            setComparePreset={setCarterasComparePreset}
+            showTeamAvgLine={carterasShowTeamAvgLine}
+            setShowTeamAvgLine={setCarterasShowTeamAvgLine}
+            compareChartType={carterasCompareChartType}
+            setCompareChartType={setCarterasCompareChartType}
+            toggleCompareExec={toggleCompareCartera}
+            topPresetLabel="Mayor Captura (5)"
+            bottomPresetLabel="Menor Captura (5)"
+            formatScore={(c) => `${Number(c?.FINAL || 0).toFixed(1)}%`}
+            decimals={1}
+          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {carterasData.map((cartera) => {
@@ -1544,13 +1658,27 @@ ${topMotivos.map(m => `  • ${m.name}: ${m.val}%`).join('\n')}
                           </span>
                         </div>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                        score >= 12 ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30' :
-                        score >= 5 ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/30' :
-                        'bg-white/5 text-gray-300 border border-white/15'
-                      }`}>
-                        {score >= 12 ? 'Alta Captura' : score >= 5 ? 'Media' : 'Baja'}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleCompareCartera(cartera.empresa)}
+                          title={carterasCompareColorMap.has(cartera.empresa) ? 'Quitar del gráfico comparativo' : 'Agregar al gráfico comparativo'}
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                            carterasCompareColorMap.has(cartera.empresa)
+                              ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-400/50'
+                              : 'bg-[#0B0F19] text-gray-400 hover:text-cyan-300 border-white/10 hover:border-cyan-500/35'
+                          }`}
+                        >
+                          {carterasCompareColorMap.has(cartera.empresa) ? '✓' : '+ Comp'}
+                        </button>
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                          score >= 12 ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30' :
+                          score >= 5 ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/30' :
+                          'bg-white/5 text-gray-300 border border-white/15'
+                        }`}>
+                          {score >= 12 ? 'Alta Captura' : score >= 5 ? 'Media' : 'Baja'}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex items-baseline justify-between mb-4 bg-[#0B0F19] p-3 rounded-xl border border-white/10">

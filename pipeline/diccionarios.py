@@ -646,90 +646,181 @@ k_cierre_exclusion = [
 # ---------------------------------------------------------------------
 
 e_triste = [
-    "decepcionado", "decepcionada", "triste", "abandonado", "abandonada", "derrotado", "derrotada",
+    "decepcionado", "decepcionada", "triste", "tristeza", "abandonado", "abandonada", "derrotado", "derrotada",
     "sin esperanzas", "desanimado", "desanimada", "desesperado", "desesperada", "desmotivado",
-    "desmotivada", "abatido", "abatida", "nostalgia", "deprimido", "deprimida", "depresion",
-    "agotado", "agotada", "dolor", "llorando", "fallecio", "murio", "muerte", "luto",
-    "me da pena", "mucha pena", "da pena", "mal momento", "pasando mal"
+    "desmotivada", "abatido", "abatida", "devastado", "devastada", "nostalgia",
+    "deprimido", "deprimida", "depresion", "luto", "mal momento", "pasando mal",
 ]
-e_triste_exclusion = []
+e_triste_regex = [
+    r"\b(?:fallecio|fallecimiento\s+de|muerte\s+de|se\s+murio|murio)\s+mi\s+(?:mama|mamita|madre|papa|padre|marido|esposo|esposa|senora|hijo|hija|hermano|hermana|abuel[oa])\b",
+    r"\bmi\s+(?:mama|mamita|madre|papa|padre|marido|esposo|esposa|senora|hijo|hija|hermano|hermana|abuel[oa])\s+(?:se\s+|habia\s+)?(?:fallecio|murio)\b",
+]
+e_triste_exclusion_regex = [
+    r"\bque\s+triste\b",
+    r"\besto\s+es\s+desesperado\b",
+]
 
 e_miedo = [
-    "asustado", "asustada", "temeroso", "temerosa", "angustiado", "angustiada", "estresado", "estresada",
-    "ansioso", "ansiosa", "aterrorizado", "aterrorizada", "panico", "miedo", "temor", "embargo", "embargar",
-    "dicom", "boletin comercial", "demanda", "juicio", "amenaza", "siniestro", "accidente"
+    "tengo miedo", "me da miedo", "tengo temor", "me asusta",
+    "aterrorizado", "aterrorizada", "panico",
+    "embargo", "embargar", "remate", "dicom", "boletin comercial",
+    "demanda", "me demandaron", "demandarme", "demandado", "demandada",
+    "juicio", "accion judicial", "acciones judiciales", "cobranza judicial", "amenaza",
 ]
-e_miedo_exclusion = ["sin embargo"]
+e_miedo_exclusion_regex = [
+    r"\bsin\s+embargo\b",
+    r"\b(?:este|el)\s+demanda\b",
+    r"\b(?:ya\s+)?(?:les\s+)?(?:puse|coloco|pongo|voy\s+a\s+poner|podria\s+poner|como\s+para)\s+(?:una\s+)?demanda(?:\s+colectiva)?\b",
+    r"\b(?:banco\s+demandado|tengo\s+al\s+banco\s+demandado)\b",
+    r"\b(?:invercard?|mantencion|sendero).{0,35}miedo\b",
+    r"\bmiedo.{0,35}(?:mantencion|sendero)\b",
+]
 
 e_enojo = [
     "enojado", "enojada", "furioso", "furiosa", "molesto", "molesta", "irritado", "irritada",
     "exasperado", "exasperada", "indignado", "indignada", "rabia", "furia", "cansado de", "cansada de",
     "estoy harto", "estoy harta", "me tienen harto", "me tienen harta", "harto de", "harta de",
-    "aburrido de", "aburrida de", "acoso", "hostigamiento", "molestia", "falta de respeto",
-    "impotencia", "frustrado", "frustrada", "chato", "chata", "cabreado", "cabreada",
-    "me tiene chato", "me tienen chato", "dejen de llamar", "no me llamen mas",
-    "me llaman todos los dias", "gritar", "hueon", "weon"
+    "aburrido de", "aburrida de", "me tienen aburrido", "me tienen aburrida", "estoy aburrido", "estoy aburrida",
+    "acoso", "hostigamiento", "molestia", "falta de respeto",
+    "impotencia", "frustrado", "frustrada", "cabreado", "cabreada",
+    "me tiene chato", "me tienen chato", "me tiene chata", "me tienen chata", "estoy chato", "estoy chata", "tenes chato",
+    "dejen de llamar", "dejen de llamarme", "no me llamen mas", "no me molesten mas", "dejen de molestar",
+    "me llaman todos los dias", "gritar", "hueon", "weon", "es un asco", "que mierda",
 ]
-e_enojo_exclusion = [
-    "disculpe la molesta", "disculpe la molestia", "perdone la molesta", "perdone la molestia",
-    "mucha molesta", "mucha molestia", "no se moleste", "no le molesta", "sin falta de respeto"
+e_enojo_exclusion_regex = [
+    r"\b(?:disculp[ae]n?|perdon[ae]n?|lamento|siento|evitar(?:le|les)?|corte)\s+(?:las?\s+|toda\s+|esa\s+)?molest(?:a|ia|ias)\b",
+    r"\bdisculpas\s+(?:por\s+)?(?:la|las)\s+molest(?:a|ia|ias)\b",
+    r"\bmucha\s+molest(?:a|ia)\b",
+    r"\b(?:no\s+la|sin)\s+molest(?:a|ia)\b",
+    r"\bno\s+(?:se\s+moleste|le\s+molesta|estoy\s+molest[oa]|estoy\s+enojad[oa])\b",
+    r"\bsin\s+falta\s+de\s+respeto\b",
+    r"\bpero\s+esta\s+enojado\??\s*no\b",
 ]
 
 e_alivio = [
-    "aliviado", "aliviada", "aliviar", "que alivio", "que tranquilidad", "tranquilo", "tranquila",
-    "me quedo tranquilo", "me quedo tranquila", "mas tranquilo", "mas tranquila",
-    "relajado", "relajada", "calmado", "calmada", "super bien", "me sirve",
-    "excelente atencion", "muy buena atencion", "agradecido", "agradecida"
+    "aliviado", "aliviada", "que alivio", "que tranquilidad", "mas aliviar",
+    "me quedo tranquilo", "me quedo tranquila", "me quedo mas tranquilo", "me quedo mas tranquila",
+    "me deja tranquilo", "me deja tranquila", "me deja mas tranquilo", "me deja mas tranquila",
+    "me dejamos tranquilo", "estoy tranquilo", "estoy tranquila", "estoy mas tranquilo", "estoy mas tranquila",
+    "que bueno que me llamo", "que bueno que llamo", "menos mal que me llamo", "menos mal que llamo",
+    "menos mal que queda menos", "menos mal que ahora", "me alegra saber",
+    "agradecido", "agradecida", "muy agradecido", "muy agradecida",
+    "muchas gracias por su ayuda", "gracias por ayudarme",
+    "excelente atencion", "muy buena atencion",
+    "me sirve mucho", "eso me sirve", "a mi me sirve", "si me sirve",
 ]
-e_alivio_exclusion = [
-    "quedese tranquilo", "quedese tranquila", "este tranquilo", "este tranquila",
-    "tranquilo no mas", "tranquila no mas"
+e_alivio_exclusion_regex = [
+    r"\bquedese\s+tranquil[oa]\b",
+    r"\beste\s+tranquil[oa]\b",
+    r"\b(?:para\s+que\s+(?:se\s+)?quede|tenga\s+el\s+dia|de\s+manera\s+mas)\s+tranquil[oa]\b",
+    r"\bdejenme\s+tranquil[oa]\b",
+    r"\b(?:no|tampoco|asi\s+no|ya\s+no)\s+me\s+sirve\b",
+    r"\bpara\s+que\s+me\s+sirve\b",
 ]
 
 e_preocupacion = [
-    "preocupado", "preocupada", "preocupa", "confundido", "confundida",
-    "inseguro", "insegura", "nervioso", "nerviosa", "complicado", "complicada",
-    "apretado", "apretada", "no me alcanza", "no tengo plata", "dificil situacion",
-    "angustia", "incertidumbre"
+    "preocupado", "preocupada", "me preocupa", "le preocupa", "me preocupaba",
+    "complicado", "complicada", "apretado", "apretada",
+    "no me alcanza", "no tengo plata", "no tengo dinero", "no tengo como pagar",
+    "dificil situacion", "angustia", "angustiado", "angustiada", "incertidumbre",
+    "no se que hacer", "no se que voy a hacer",
 ]
-e_preocupacion_exclusion = [
-    "no se preocupe", "no te preocupes", "no se preocupa", "no me preocupa",
-    "ni se preocupe", "sin preocuparse"
+e_preocupacion_exclusion_regex = [
+    r"\bno\s+(?:se\s+preocupe|te\s+preocupes|se\s+preocupa|me\s+preocupa|se\s+preocupen)\b",
+    r"\b(?:ni\s+se\s+preocupe|sin\s+preocuparse)\b",
+    r"\bsiempre\s+se\s+ha\s+preocupado\s+(?:de|en|por)\s+cumplir\b",
+    r"\b(?:un\s+poco|muy)\s+complicad[oa][\.,\s]+ocupad[oa]\b",
+    r"\b(?:contestadora|llamar(?:me)?|horario|hora|trabajo|trabajando).{0,25}(?:estaba|estoy)\s+complicad[oa]\b",
+    r"\bme\s+queda\s+complicad[oa]\b",
+    r"\bse\s+que\s+le\s+preocupa\b",
 ]
 
 # Clima conductual y pragmático en cobranza (v2.5)
 e_colaboracion = [
-    "como lo hago", "como puedo pagar", "donde pago", "donde puedo pagar",
+    "como lo hago", "como puedo pagar", "donde pago", "donde puedo pagar", "donde se paga",
+    "por donde pago", "por donde cancelo", "por que pagina pago", "por que pagina cancelo",
+    "puedo pagar por", "puedo cancelar por", "puedo abonar", "puedo pagar una cuota",
     "deme los datos", "mandeme", "envieme", "enviar el link", "mandar el link",
-    "quiero pagar", "voy a pagar", "agendemos", "busquemos una solucion",
+    "me puede mandar un correo", "me puede enviar", "me puede dar un numero",
+    "quiero pagar", "voy a pagar", "lo voy a pagar", "la voy a pagar",
+    "voy a cancelar", "lo voy a cancelar", "la voy a cancelar",
+    "agendemos", "busquemos una solucion",
     "me interesa", "como pagamos", "cual es la cuenta", "datos de transferencia",
-    "codigo de pago", "quiero regularizar", "quiero ponerme al dia"
+    "codigo de pago", "quiero regularizar", "quiero ponerme al dia",
+    "quiero repactar", "quiero reordenar", "me gustaria regularizar",
 ]
-e_colaboracion_exclusion = ["no quiero pagar", "no voy a pagar"]
+e_colaboracion_regex = [
+    r"\bcomo\s+pago\b(?!\s+automatico)",
+]
+e_colaboracion_exclusion_regex = [
+    r"\bno\s+(?:quiero|voy\s+a|lo\s+voy\s+a|la\s+voy\s+a|le\s+voy\s+a|les\s+voy\s+a)\s+(?:pagar|cancelar)\b",
+    r"\bno\s+me\s+interesa\b",
+    r"\bme\s+interesa\s+mucho\s+su\s+opinion\b",
+    r"\bdigame,?\s+como\s+lo\s+hago\b",
+    r"\bno\s+(?:la|lo)\s+voy\s+a\s+poder\s+hacer.{0,25}como\s+lo\s+hago\b",
+    r"\bpor\s+donde\s+cancelo,?\s+estimad[oa]\b",
+    r"\bmandeme\s+el\s+correo.{0,25}sacarle\s+del\s+sistema\b",
+]
 
 e_saturacion = [
-    "ya me llamaron", "me han llamado", "todos los dias", "cuantas veces",
-    "otra vez", "ya di mi explicacion", "ya explique", "recien hable",
+    "ya me llamaron", "me han llamado", "siguen llamando", "no paran de llamar",
+    "cuantas veces", "otra vez", "ya di mi explicacion", "ya explique", "recien hable",
     "llamaron ayer", "habia llamado antes", "me llaman a cada rato",
-    "otra llamada mas", "cuantas llamadas"
+    "otra llamada mas", "cuantas llamadas",
+    "me llaman mucho", "me llaman siempre", "me llaman varias veces", "me llaman mil veces",
+    "me tienen chato", "me tienen chata", "me tienen aburrido", "me tienen aburrida",
+    "me tienen harto", "me tienen harta", "me tienen cansado", "me tienen cansada",
 ]
-e_saturacion_exclusion = []
+e_saturacion_regex = [
+    r"\b(?:me\s+)?(?:llaman|llamaron|estan\s+llamando|hinchan|huevean|molestan|guayan)\s+(?:casi\s+)?todos\s+los\s+dias\b",
+    r"\btodos\s+los\s+dias\s+(?:me\s+)?(?:llaman|estan\s+llamando)\b",
+    r"\bhasta\s+cuando\s+(?:me\s+)?llaman\b",
+]
+e_saturacion_exclusion_regex = [
+    r"\bla\s+otra\s+vez\b",
+    r"\bcuantas\s+veces\s+(?:interrumpi|el\s+30)\b",
+]
 
 e_evasion = [
-    "estoy trabajando", "estoy en reunion", "ando manejando", "voy manejando",
-    "no puedo hablar", "llame despues", "llameme despues", "mas tarde",
-    "estoy ocupado", "estoy ocupada", "digame rapido", "no tengo tiempo",
-    "voy saliendo", "estoy en el trabajo", "estoy conduciendo"
+    "estoy trabajando", "estoy en reunion", "estoy en una reunion",
+    "ando manejando", "voy manejando", "estoy manejando", "estoy conduciendo",
+    "no puedo hablar", "no puedo atender", "no puedo atenderlo", "no puedo atenderla",
+    "en este momento no puedo", "estoy atendiendo",
+    "llame despues", "llameme despues", "llame mas tarde", "llameme mas tarde",
+    "me llama mas tarde", "me puede llamar mas tarde", "me llama manana", "llameme manana", "llamame manana",
+    "estoy ocupado", "estoy ocupada", "estoy ocupadita", "estoy ocupadito",
+    "digame rapido", "no tengo tiempo",
+    "voy saliendo", "estoy en el trabajo", "estoy en el medico", "estoy en el doctor",
 ]
-e_evasion_exclusion = []
+e_evasion_exclusion_regex = [
+    r"\bno\s+estoy\s+trabajando\b",
+    r"\bvoy\s+saliendo\s+de\s+vacaciones\b",
+]
 
 e_empatia_ejecutivo = [
     "lo entiendo", "la entiendo", "comprendo", "entiendo su situacion",
-    "comprendo su situacion", "lamento mucho", "lamento lo ocurrido",
+    "comprendo su situacion", "entiendo su molestia", "entiendo su desagrado",
+    "entiendo perfectamente", "comprendo perfectamente",
+    "lamento mucho", "lamento lo ocurrido", "cuanto lo siento",
+    "que se recupere", "que se mejore", "mucha fuerza",
     "estamos para ayudar", "le podemos ayudar", "buscar una solucion",
-    "buscar una alternativa", "ver alguna facilidad", "ver una opcion"
+    "buscar una alternativa", "ver alguna facilidad", "ver una opcion",
+    "ok, entiendo", "ah, ok, entiendo", "claro, entiendo",
 ]
-e_empatia_exclusion = ["no comprendo", "no lo entiendo", "no la entiendo"]
+e_empatia_regex = [
+    r"\b(?:yo\s+)?le\s+entiendo\b(?!\s+(?:su\s+trabajo|bien|mucho|para\s+nada))",
+    r"\bentiendo,?\s+(?:estimad[oa]|don|dona|senor|senora|senorita)\b",
+    r"\b(?:claro|si|bueno|ya),?\s+se\s+entiende\b(?!\s*\?)",
+    r"\b(?:pucha|ay|si|ya|cagado),?[\.\s]+lo\s+siento\s+mucho\b",
+    r"\blo\s+siento\s+mucho\b(?=\s*[\.\,]\s*(?:que\s+pena|de\s+lo\s+que|ya\s+y|te\s+puedo|oye|esta\s+cesante))",
+]
+e_empatia_exclusion_regex = [
+    r"\bno\s+(?:comprendo|lo\s+entiendo|la\s+entiendo|le\s+entiendo|entiendo)\b",
+    r"\b(?:yo\s+tambien\s+)?le\s+entiendo\s+su\s+trabajo\b",
+    r"\bse\s+entiende\s*\?",
+    r"\b¿como\s+se\s+entiende\b",
+    r"\bno\s+(?:puedo|tengo\s+plata).{0,25}lo\s+siento\s+mucho\b",
+]
 
 # ---------------------------------------------------------------------
 # ANALISIS MOTIVOS DE NO PAGO (Español hablado en Chile)

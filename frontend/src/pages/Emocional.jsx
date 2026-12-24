@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import AppleEmoji from '../components/AppleEmoji';
+import EjecutivosComparativaChart, { useEjecutivosCompare } from '../components/EjecutivosComparativaChart';
 import VariableDetalleModal from '../components/VariableDetalleModal';
 import { exportEmocionPdf } from '../utils/emocionPdf';
 import { formatFilterList } from '../utils/pdfTheme';
@@ -298,6 +299,8 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [showPosturasInfo, setShowPosturasInfo] = useState(false);
+  const [showBalanceInfo, setShowBalanceInfo] = useState(false);
   const [varDetalleModal, setVarDetalleModal] = useState({ open: false, variable: '', title: '', subtitle: '', color: '#a855f7' });
 
   const kpisRef = useRef(null);
@@ -582,6 +585,37 @@ const Emocional = ({ data, evolucion = [], fechaInicio, fechaFin, empsSel = [], 
     return result;
   }, [rankingData, searchEjecutivo, filtroClima, rankingSort]);
 
+  const {
+    comparePreset,
+    setComparePreset,
+    showTeamAvgLine,
+    setShowTeamAvgLine,
+    compareChartType,
+    setCompareChartType,
+    comparedExecs,
+    compareColorMap,
+    toggleCompareExec
+  } = useEjecutivosCompare({
+    rankingFiltrado,
+    getScore: useCallback((exec) => Number(exec?.BALANCE || 0), [])
+  });
+
+  const {
+    comparePreset: carterasComparePreset,
+    setComparePreset: setCarterasComparePreset,
+    showTeamAvgLine: carterasShowTeamAvgLine,
+    setShowTeamAvgLine: setCarterasShowTeamAvgLine,
+    compareChartType: carterasCompareChartType,
+    setCompareChartType: setCarterasCompareChartType,
+    comparedExecs: comparedCarteras,
+    compareColorMap: carterasCompareColorMap,
+    toggleCompareExec: toggleCompareCartera
+  } = useEjecutivosCompare({
+    rankingFiltrado: carterasData,
+    entityKey: 'empresa',
+    getScore: useCallback((c) => Number(c?.BALANCE || 0), [])
+  });
+
   const exportarCSV = useCallback(() => {
     if (!rankingFiltrado.length) return;
     const headers = [
@@ -808,16 +842,40 @@ BALANCE NETO: ${Number(exec.BALANCE || 0) >= 0 ? '+' : ''}${Number(exec.BALANCE 
           : { txt: 'Alta Fricción', cls: 'bg-rose-500/20 text-rose-300 border border-rose-500/30' };
 
         return (
-          <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 relative z-40">
             {/* KPI 1: BALANCE CLIMA NETO */}
-            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative overflow-hidden group hover:border-purple-500/40 transition-all">
-              <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-purple-500/5 rounded-full blur-2xl group-hover:bg-purple-500/10 transition-all pointer-events-none" />
-              <div className="flex justify-between items-start mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Balance Emocional</span>
-                <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${climaBadge.cls}`}>
+            <div
+              onMouseEnter={() => setShowBalanceInfo(true)}
+              onMouseLeave={() => setShowBalanceInfo(false)}
+              className={`bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative group hover:border-purple-500/40 transition-all ${showBalanceInfo ? 'z-50' : ''}`}
+            >
+              <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none">
+                <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-purple-500/5 rounded-full blur-2xl group-hover:bg-purple-500/10 transition-all" />
+              </div>
+              <div className="flex justify-between items-start mb-2 gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Balance Emocional</span>
+                  <span className="w-4 h-4 rounded-full bg-white/10 text-[9px] font-black text-gray-300 flex items-center justify-center">
+                    ?
+                  </span>
+                </div>
+                <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase shrink-0 ${climaBadge.cls}`}>
                   {climaBadge.txt}
                 </span>
               </div>
+              {showBalanceInfo && (
+                <div className="absolute left-0 right-0 top-full mt-2 z-30 p-3 rounded-2xl bg-[#0B0F19]/95 border border-purple-500/40 shadow-2xl backdrop-blur-xl text-[11px] text-gray-300 leading-snug space-y-1.5 pointer-events-none">
+                  <p className="text-purple-200 font-bold">
+                    ¿Qué es? Mide la diferencia neta entre señales positivas y de tensión en llamadas CD+CP.
+                  </p>
+                  <p className="text-[10px] text-gray-400">
+                    <b>Fórmula:</b> Positiva (Colaboración + Alivio) − Tensión (Preocupación + Tristeza + Enojo + Miedo + Saturación)
+                  </p>
+                  <p className="text-[10px]">
+                    <b className="text-emerald-300">≥ 0 pts:</b> Balance Favorable · <b className="text-amber-300">-3.5 a 0:</b> Tensión Moderada · <b className="text-rose-300">&lt; -3.5:</b> Alta Fricción.
+                  </p>
+                </div>
+              )}
               <div className="flex items-baseline gap-2 mb-2">
                 <span className={`text-3xl sm:text-4xl font-black font-mono leading-none ${balanceScore >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
                   {balStr}
@@ -936,10 +994,41 @@ BALANCE NETO: ${Number(exec.BALANCE || 0) >= 0 ? '+' : ''}${Number(exec.BALANCE 
                   Clasificación mutuamente excluyente (Capa 1 Conductual + Capa 2 CPU <code>ML_POSTURA</code>) que elimina el sesgo de llamadas monosilábicas sin palabras emocionales explícitas
                 </p>
               </div>
-              <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 shrink-0">
-                Cobertura Total 100%
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowPosturasInfo(v => !v)}
+                  className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 text-gray-300 border border-white/15 transition-colors cursor-pointer"
+                >
+                  {showPosturasInfo ? 'Ocultar detalle ▴' : '¿Cómo se calculan? ▾'}
+                </button>
+                <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">
+                  Cobertura Total 100%
+                </span>
+              </div>
             </div>
+
+            {showPosturasInfo && (
+              <div className="mb-4 p-4 rounded-2xl bg-[#0B0F19]/90 border border-cyan-500/25 text-[11px] text-gray-300 space-y-2.5">
+                <p className="text-cyan-200 font-bold">
+                  Las 4 Posturas clasifican el 100% de las llamadas CD+CP en un único estado (suman 100%), combinando reglas deterministas + el clasificador ML de Capa 2 (<code>ML_POSTURA</code>) en orden de prioridad:
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20">
+                    <span className="font-black text-rose-300">1° Tensa / Frustrada:</span> se asigna si hay alguna señal de tensión/riesgo (<code>ENOJO</code>, <code>MIEDO</code>, <code>TRISTEZA</code>, <code>PREOCUPACION</code>, <code>SATURACION</code>, <code>INSULTO</code> o <code>RECLAMO</code>) o si <code>ML_POSTURA = TENSA</code> (ej. reclamos de <i>Ya Pagó</i>).
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+                    <span className="font-black text-emerald-300">2° Colaboradora:</span> si no fue tensa, se asigna cuando existe acuerdo (<code>COPA</code>), <code>ALIVIO</code>, <code>COLABORACION</code> o <code>ML_POSTURA = COLABORADORA</code>.
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-500/10 border border-slate-400/20">
+                    <span className="font-black text-slate-200">3° Evasiva / Breve:</span> si no fue tensa ni colaboradora, entra por <code>EVASION</code> verbal, corte antes de cierre formal (<code>ES_CORTE_ABRUPTO</code>), llamada muy breve (&le;35 palabras) o <code>ML_POSTURA = EVASIVA</code>.
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20">
+                    <span className="font-black text-sky-300">4° Neutra / Trámite:</span> llamadas transaccionales planas con cierre normal que no activaron ninguna de las 3 categorías anteriores.
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="w-full h-3.5 rounded-full overflow-hidden bg-[#0B0F19] border border-white/10 flex mb-4">
               {posturasDistrib.map(p => (
@@ -1505,6 +1594,33 @@ BALANCE NETO: ${Number(exec.BALANCE || 0) >= 0 ? '+' : ''}${Number(exec.BALANCE 
             </div>
           </div>
 
+          <EjecutivosComparativaChart
+            title={`Comparativa de Ejecutivos por ${
+              rankingViewMode === 'posturas' ? 'Postura' : rankingViewMode === 'clusters' ? 'Dimensión' : 'Señal Emocional'
+            }`}
+            subtitleNoun={
+              rankingViewMode === 'posturas' ? 'posturas conversacionales' : rankingViewMode === 'clusters' ? 'dimensiones emocionales' : 'señales emocionales'
+            }
+            rankingFiltrado={rankingFiltrado}
+            rankingColumns={rankingColumns}
+            comparedExecs={comparedExecs}
+            comparePreset={comparePreset}
+            setComparePreset={setComparePreset}
+            showTeamAvgLine={showTeamAvgLine}
+            setShowTeamAvgLine={setShowTeamAvgLine}
+            compareChartType={compareChartType}
+            setCompareChartType={setCompareChartType}
+            toggleCompareExec={toggleCompareExec}
+            topPresetLabel="Mejor Balance (5)"
+            bottomPresetLabel="Menor Balance (5)"
+            formatScore={(exec) => {
+              const b = Number(exec?.BALANCE || 0);
+              return b >= 0 ? `+${b.toFixed(1)}` : b.toFixed(1);
+            }}
+            decimals={1}
+            fixedDomain={rankingViewMode === 'posturas' ? [0, 100] : null}
+          />
+
           <div className="bg-[#141d2f]/85 backdrop-blur-md rounded-3xl border border-white/10 shadow-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full table-fixed text-left text-xs">
@@ -1517,7 +1633,7 @@ BALANCE NETO: ${Number(exec.BALANCE || 0) >= 0 ? '+' : ''}${Number(exec.BALANCE 
                   {rankingColumns.map(col => (
                     <col key={`col-${col.key}`} className="w-[82px]" />
                   ))}
-                  <col className="w-[84px]" />
+                  <col className="w-[138px]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-white/10 bg-[#0B0F19] text-[10px] font-black uppercase tracking-wider text-gray-400">
@@ -1642,13 +1758,27 @@ BALANCE NETO: ${Number(exec.BALANCE || 0) >= 0 ? '+' : ''}${Number(exec.BALANCE 
                           })}
 
                           <td className="py-3 px-2 text-center border-l border-white/10 whitespace-nowrap">
-                            <button
-                              onClick={() => setSelectedExecutive(exec)}
-                              className="px-2.5 py-1.5 rounded-xl bg-[#0B0F19] text-purple-400 hover:text-white hover:bg-purple-600 border border-purple-500/30 transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1"
-                            >
-                              <AppleEmoji emoji="🎭" className="w-3.5 h-3.5" />
-                              <span>Ficha</span>
-                            </button>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleCompareExec(exec.nombre_ejecutivo)}
+                                title={compareColorMap.has(exec.nombre_ejecutivo) ? 'Quitar del gráfico comparativo' : 'Agregar al gráfico comparativo'}
+                                className={`px-2 py-1.5 rounded-xl border transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer ${
+                                  compareColorMap.has(exec.nombre_ejecutivo)
+                                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-400/50'
+                                    : 'bg-[#0B0F19] text-gray-400 hover:text-cyan-300 border-white/10 hover:border-cyan-500/35'
+                                }`}
+                              >
+                                {compareColorMap.has(exec.nombre_ejecutivo) ? '✓' : '+ Comp'}
+                              </button>
+                              <button
+                                onClick={() => setSelectedExecutive(exec)}
+                                className="px-2 py-1.5 rounded-xl bg-[#0B0F19] text-purple-400 hover:text-white hover:bg-purple-600 border border-purple-500/30 transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <AppleEmoji emoji="🎭" className="w-3.5 h-3.5" />
+                                <span>Ficha</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1666,15 +1796,83 @@ BALANCE NETO: ${Number(exec.BALANCE || 0) >= 0 ? '+' : ''}${Number(exec.BALANCE 
       {/* ========================================================================= */}
       {tab === 'carteras' && (
         <div className="space-y-6">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
             <div>
               <h3 className="text-lg font-black text-white uppercase">Clima Conversacional por Cartera / Mandante</h3>
               <p className="text-xs text-gray-400">Balance neto, tasa de contención empática y señales conductuales por mandante (CD + CP)</p>
             </div>
-            <span className="text-xs font-black text-purple-400 bg-purple-500/10 border border-purple-500/30 px-3 py-1 rounded-xl">
-              {carterasData.length} Carteras Auditadas
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 bg-[#0B0F19] p-1 rounded-xl border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setRankingViewMode('variables')}
+                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                    rankingViewMode === 'variables'
+                      ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40'
+                      : 'text-gray-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  9 Señales
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRankingViewMode('clusters')}
+                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                    rankingViewMode === 'clusters'
+                      ? 'bg-pink-500/20 text-pink-300 border border-pink-400/40'
+                      : 'text-gray-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  Dimensiones (4)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRankingViewMode('posturas')}
+                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                    rankingViewMode === 'posturas'
+                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
+                      : 'text-gray-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  Posturas 100% (4)
+                </button>
+              </div>
+              <span className="text-xs font-black text-purple-400 bg-purple-500/10 border border-purple-500/30 px-3 py-1.5 rounded-xl">
+                {carterasData.length} Carteras Auditadas
+              </span>
+            </div>
           </div>
+
+          <EjecutivosComparativaChart
+            title={`Comparativa de Carteras por ${
+              rankingViewMode === 'posturas' ? 'Postura' : rankingViewMode === 'clusters' ? 'Dimensión' : 'Señal Emocional'
+            }`}
+            subtitleNoun={
+              rankingViewMode === 'posturas' ? 'posturas conversacionales' : rankingViewMode === 'clusters' ? 'dimensiones emocionales' : 'señales emocionales'
+            }
+            entityKey="empresa"
+            entityPlural="carteras"
+            autoPresetLabel="Primeras"
+            hintLocationText="en cada tarjeta"
+            rankingFiltrado={carterasData}
+            rankingColumns={rankingColumns}
+            comparedExecs={comparedCarteras}
+            comparePreset={carterasComparePreset}
+            setComparePreset={setCarterasComparePreset}
+            showTeamAvgLine={carterasShowTeamAvgLine}
+            setShowTeamAvgLine={setCarterasShowTeamAvgLine}
+            compareChartType={carterasCompareChartType}
+            setCompareChartType={setCarterasCompareChartType}
+            toggleCompareExec={toggleCompareCartera}
+            topPresetLabel="Mejor Balance (5)"
+            bottomPresetLabel="Menor Balance (5)"
+            formatScore={(c) => {
+              const b = Number(c?.BALANCE || 0);
+              return b >= 0 ? `+${b.toFixed(1)}` : b.toFixed(1);
+            }}
+            decimals={1}
+            fixedDomain={rankingViewMode === 'posturas' ? [0, 100] : null}
+          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {carterasData.map((cartera) => {
@@ -1704,13 +1902,27 @@ BALANCE NETO: ${Number(exec.BALANCE || 0) >= 0 ? '+' : ''}${Number(exec.BALANCE 
                           </span>
                         </div>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                        balance >= 0 ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30' :
-                        balance >= -3.5 ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30' :
-                        'bg-rose-500/10 text-rose-300 border border-rose-500/30'
-                      }`}>
-                        {balance >= 0 ? 'Favorable' : balance >= -3.5 ? 'Moderado' : 'Fricción Alta'}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleCompareCartera(cartera.empresa)}
+                          title={carterasCompareColorMap.has(cartera.empresa) ? 'Quitar del gráfico comparativo' : 'Agregar al gráfico comparativo'}
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                            carterasCompareColorMap.has(cartera.empresa)
+                              ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-400/50'
+                              : 'bg-[#0B0F19] text-gray-400 hover:text-cyan-300 border-white/10 hover:border-cyan-500/35'
+                          }`}
+                        >
+                          {carterasCompareColorMap.has(cartera.empresa) ? '✓' : '+ Comp'}
+                        </button>
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                          balance >= 0 ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30' :
+                          balance >= -3.5 ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30' :
+                          'bg-rose-500/10 text-rose-300 border border-rose-500/30'
+                        }`}>
+                          {balance >= 0 ? 'Favorable' : balance >= -3.5 ? 'Moderado' : 'Fricción Alta'}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex items-baseline justify-between mb-4 bg-[#0B0F19] p-3 rounded-xl border border-white/10">
