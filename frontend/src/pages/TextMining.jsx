@@ -30,6 +30,17 @@ const getPolarityColor = (item) => {
   return '#38bdf8'; // Neutro / Estructural
 };
 
+const getFrequencyColor = (count, minCount, maxCount) => {
+  const c = Math.max(1, Number(count || 1));
+  const lo = Math.log2(Math.max(1, minCount));
+  const hi = Math.log2(Math.max(2, maxCount));
+  const ratio = hi > lo ? (Math.log2(c) - lo) / (hi - lo) : 1;
+  if (ratio >= 0.72) return '#fbbf24'; // Alta repetición
+  if (ratio >= 0.45) return '#22d3ee'; // Media-alta
+  if (ratio >= 0.22) return '#60a5fa'; // Media
+  return '#94a3b8'; // Baja repetición
+};
+
 const PhraseTooltip = ({ active, payload }) => {
   if (active && payload && payload.length) {
     const r = payload[0].payload || {};
@@ -198,19 +209,48 @@ const TextMining = ({
       const cloudWords = words.slice(0, 95).map(d => ({
         text: String(d.word || ''),
         count: Number(d.count || 1),
+        pct_calls: Number(d.pct_calls || 0),
         lift_cp: Number(d.lift_cp || 1),
         z_log_odds: Number(d.z_log_odds || 0),
-        size: Math.max(12, Math.min(isMobile ? 38 : 60, Math.log2(Math.max(2, Number(d.count || 1))) * (isMobile ? 4 : 5.2)))
+        size: Math.max(12, Math.min(isMobile ? 38 : 62, Math.log2(Math.max(2, Number(d.count || 1))) * (isMobile ? 4 : 5.3)))
       })).filter(w => w.text.length > 0);
+
+      const maxSize = cloudWords.reduce((m, w) => Math.max(m, w.size), 12);
+      const minCount = cloudWords.reduce((m, w) => Math.min(m, w.count), cloudWords[0]?.count || 1);
+      const maxCount = cloudWords.reduce((m, w) => Math.max(m, w.count), 1);
 
       const layout = cloud()
         .size([width, height])
         .words(cloudWords)
-        .padding(isMobile ? 3 : 4)
-        .rotate(() => (isMobile ? 0 : (~~(Math.random() * 2) * 90)))
+        .padding(isMobile ? 3 : 5)
+        .rotate(() => (isMobile ? 0 : (Math.random() < 0.76 ? 0 : -90)))
         .font('Montserrat, Inter, sans-serif')
         .fontSize(d => d.size)
         .on('end', (computedWords) => {
+          const defs = svgElement.append('defs');
+
+          const radGrad = defs.append('radialGradient')
+            .attr('id', 'cloud-aura')
+            .attr('cx', '50%')
+            .attr('cy', '50%')
+            .attr('r', '55%');
+          radGrad.append('stop').attr('offset', '0%').attr('stop-color', '#14b8a6').attr('stop-opacity', 0.16);
+          radGrad.append('stop').attr('offset', '55%').attr('stop-color', '#0ea5e9').attr('stop-opacity', 0.06);
+          radGrad.append('stop').attr('offset', '100%').attr('stop-color', '#0B0F19').attr('stop-opacity', 0);
+
+          const glowFilter = defs.append('filter')
+            .attr('id', 'cloud-glow')
+            .attr('x', '-20%')
+            .attr('y', '-20%')
+            .attr('width', '140%')
+            .attr('height', '140%');
+          glowFilter.append('feDropShadow')
+            .attr('dx', 0)
+            .attr('dy', 2)
+            .attr('stdDeviation', 3.5)
+            .attr('flood-color', '#000000')
+            .attr('flood-opacity', 0.55);
+
           const svg = svgElement
             .attr('width', width)
             .attr('height', height)
@@ -218,22 +258,64 @@ const TextMining = ({
             .append('g')
             .attr('transform', `translate(${width / 2},${height / 2})`);
 
-          svg.selectAll('text')
+          // Aura y anillos orbitales sutiles de profundidad (0 costo de servidor)
+          svg.append('ellipse')
+            .attr('rx', width * 0.44)
+            .attr('ry', height * 0.44)
+            .attr('fill', 'url(#cloud-aura)')
+            .style('pointer-events', 'none');
+
+          [0.24, 0.38].forEach((r) => {
+            svg.append('ellipse')
+              .attr('rx', width * r)
+              .attr('ry', height * r)
+              .attr('fill', 'none')
+              .attr('stroke', 'rgba(255,255,255,0.035)')
+              .attr('stroke-dasharray', '4 6')
+              .style('pointer-events', 'none');
+          });
+
+          const nodes = svg.selectAll('text.cloud-word')
             .data(computedWords)
             .enter()
             .append('text')
+            .attr('class', 'cloud-word')
             .style('font-size', d => `${d.size}px`)
             .style('font-family', 'Montserrat, Inter, sans-serif')
-            .style('font-weight', '900')
+            .style('font-weight', d => (d.size >= 34 ? '900' : d.size >= 22 ? '800' : '700'))
+            .style('letter-spacing', d => (d.size >= 34 ? '-0.02em' : '0.01em'))
             .style('cursor', 'pointer')
-            .style('fill', (d, i) => cloudColorMode === 'polarity' ? getPolarityColor(d) : CLOUD_COLORS[i % CLOUD_COLORS.length])
+            .style('transition', 'opacity 150ms ease, filter 150ms ease')
+            .style('fill', (d, i) => (
+              cloudColorMode === 'polarity'
+                ? getPolarityColor(d)
+                : cloudColorMode === 'frequency'
+                ? getFrequencyColor(d.count, minCount, maxCount)
+                : CLOUD_COLORS[i % CLOUD_COLORS.length]
+            ))
+            .attr('filter', d => (d.size >= maxSize * 0.56 ? 'url(#cloud-glow)' : null))
             .attr('text-anchor', 'middle')
             .attr('transform', d => `translate(${[d.x, d.y]})rotate(${d.rotate})`)
             .text(d => d.text)
-            .style('opacity', 0.92)
-            .on('click', (_, d) => inspectWordInKwic(d.text))
-            .append('title')
-            .text(d => `${d.text.toUpperCase()}: ${d.count.toLocaleString('es-CL')} menciones · Lift CP: ${d.lift_cp}x (clic para KWIC)`);
+            .style('opacity', d => {
+              const norm = Math.max(0, Math.min(1, (d.size - 12) / Math.max(1, maxSize - 12)));
+              return (0.68 + norm * 0.32).toFixed(2);
+            })
+            .on('mouseenter', function (_, d) {
+              nodes.style('opacity', o => (o === d ? 1 : 0.28));
+              d3.select(this).attr('filter', 'url(#cloud-glow)');
+            })
+            .on('mouseleave', function () {
+              nodes.style('opacity', o => {
+                const norm = Math.max(0, Math.min(1, (o.size - 12) / Math.max(1, maxSize - 12)));
+                return (0.68 + norm * 0.32).toFixed(2);
+              });
+              nodes.attr('filter', o => (o.size >= maxSize * 0.56 ? 'url(#cloud-glow)' : null));
+            })
+            .on('click', (_, d) => inspectWordInKwic(d.text));
+
+          nodes.append('title')
+            .text(d => `${d.text.toUpperCase()}: ${d.count.toLocaleString('es-CL')} menciones (${d.pct_calls}% llam.) · Lift CP: ${d.lift_cp}x (clic para KWIC)`);
 
           setIsDrawing(false);
         });
@@ -264,6 +346,50 @@ const TextMining = ({
       .attr('width', width)
       .attr('height', height)
       .attr('viewBox', `0 0 ${width} ${height}`);
+
+    const defs = svg.append('defs');
+    const netAura = defs.append('radialGradient')
+      .attr('id', 'net-aura')
+      .attr('cx', '50%')
+      .attr('cy', '50%')
+      .attr('r', '55%');
+    netAura.append('stop').attr('offset', '0%').attr('stop-color', '#14b8a6').attr('stop-opacity', 0.14);
+    netAura.append('stop').attr('offset', '55%').attr('stop-color', '#6366f1').attr('stop-opacity', 0.05);
+    netAura.append('stop').attr('offset', '100%').attr('stop-color', '#0B0F19').attr('stop-opacity', 0);
+
+    const netGlow = defs.append('filter')
+      .attr('id', 'net-glow')
+      .attr('x', '-35%')
+      .attr('y', '-35%')
+      .attr('width', '170%')
+      .attr('height', '170%');
+    netGlow.append('feDropShadow')
+      .attr('dx', 0)
+      .attr('dy', 0)
+      .attr('stdDeviation', 4)
+      .attr('flood-color', '#000000')
+      .attr('flood-opacity', 0.75);
+
+    // Aura y anillos orbitales sutiles de profundidad
+    svg.append('ellipse')
+      .attr('cx', width / 2)
+      .attr('cy', height / 2)
+      .attr('rx', width * 0.44)
+      .attr('ry', height * 0.44)
+      .attr('fill', 'url(#net-aura)')
+      .style('pointer-events', 'none');
+
+    [0.24, 0.39].forEach((r) => {
+      svg.append('ellipse')
+        .attr('cx', width / 2)
+        .attr('cy', height / 2)
+        .attr('rx', width * r)
+        .attr('ry', height * r)
+        .attr('fill', 'none')
+        .attr('stroke', 'rgba(255,255,255,0.035)')
+        .attr('stroke-dasharray', '4 6')
+        .style('pointer-events', 'none');
+    });
 
     const simulation = d3.forceSimulation(nodes)
       .force('link', d3.forceLink(links).id((d) => d.id).distance((d) => Math.max(55, 130 - (d.pmi || 0) * 28)))
@@ -305,21 +431,33 @@ const TextMining = ({
           })
       );
 
+    // Halo exterior sutil por nodo
+    nodeGroup.append('circle')
+      .attr('r', (d) => 13 + Math.sqrt((d.docs || 1) / maxDocs) * 18)
+      .attr('fill', 'none')
+      .attr('stroke', (d) => getPolarityColor(d))
+      .attr('stroke-opacity', 0.28)
+      .attr('stroke-width', 1.5);
+
     nodeGroup.append('circle')
       .attr('r', (d) => 9 + Math.sqrt((d.docs || 1) / maxDocs) * 18)
       .attr('fill', (d) => getPolarityColor(d))
-      .attr('fill-opacity', 0.85)
+      .attr('fill-opacity', 0.9)
       .attr('stroke', '#0B0F19')
-      .attr('stroke-width', 2);
+      .attr('stroke-width', 2)
+      .attr('filter', 'url(#net-glow)');
 
     nodeGroup.append('text')
       .text((d) => d.id.toUpperCase())
       .attr('text-anchor', 'middle')
-      .attr('dy', (d) => -(13 + Math.sqrt((d.docs || 1) / maxDocs) * 18))
-      .style('fill', '#e2e8f0')
+      .attr('dy', (d) => -(14 + Math.sqrt((d.docs || 1) / maxDocs) * 18))
+      .style('fill', '#f1f5f9')
       .style('font-size', '10px')
       .style('font-weight', '800')
       .style('font-family', 'Montserrat, sans-serif')
+      .style('paint-order', 'stroke')
+      .style('stroke', '#0B0F19')
+      .style('stroke-width', '3px')
       .style('pointer-events', 'none');
 
     nodeGroup
@@ -353,16 +491,25 @@ const TextMining = ({
       .on('click', (_, d) => inspectWordInKwic(d.id));
 
     simulation.on('tick', () => {
+      const clampX = (v) => Math.max(52, Math.min(width - 52, v));
+      const clampY = (v) => Math.max(36, Math.min(height - 34, v));
+
       linkSel
-        .attr('x1', (d) => Math.max(20, Math.min(width - 20, d.source.x)))
-        .attr('y1', (d) => Math.max(20, Math.min(height - 20, d.source.y)))
-        .attr('x2', (d) => Math.max(20, Math.min(width - 20, d.target.x)))
-        .attr('y2', (d) => Math.max(20, Math.min(height - 20, d.target.y)));
+        .attr('x1', (d) => clampX(d.source.x))
+        .attr('y1', (d) => clampY(d.source.y))
+        .attr('x2', (d) => clampX(d.target.x))
+        .attr('y2', (d) => clampY(d.target.y));
 
       nodeGroup.attr('transform', (d) => {
-        const x = Math.max(30, Math.min(width - 30, d.x));
-        const y = Math.max(30, Math.min(height - 30, d.y));
+        const x = clampX(d.x);
+        const y = clampY(d.y);
         return `translate(${x},${y})`;
+      });
+
+      nodeGroup.select('text').attr('dy', (d) => {
+        const r = Math.sqrt((d.docs || 1) / maxDocs) * 18;
+        const y = clampY(d.y);
+        return y < 72 ? (22 + r) : -(14 + r);
       });
     });
 
@@ -595,11 +742,13 @@ const TextMining = ({
       </div>
 
       {/* 4 MACRO KPI CARDS */}
-      <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl">
+      <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 relative z-40">
+        {/* KPI 1: MUESTRA / UNIVERSO */}
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative group hover:border-teal-400/40 transition-all cursor-help">
           <div className="flex justify-between items-start mb-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-teal-400">
-              {stats.stratified ? 'Muestra Estratificada' : 'Universo Completo'}
+            <span className="text-[10px] font-black uppercase tracking-widest text-teal-400 flex items-center gap-1">
+              <span>{stats.stratified ? 'Muestra Estratificada' : 'Universo Completo'}</span>
+              <span className="text-[9px] text-teal-300/70">ⓘ</span>
             </span>
             <span className="text-[10px] font-mono text-gray-400 font-bold">{stats.duration_ms || 0} ms</span>
           </div>
@@ -613,11 +762,27 @@ const TextMining = ({
             <span><b className="text-teal-300">{Number(stats.unique_vocab || 0).toLocaleString('es-CL')}</b> términos</span>
             <span>{stats.avg_dur_seg || 0}s audio prom.</span>
           </div>
+
+          <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute left-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-50 bg-[#0B0F19]/98 border border-teal-400/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-[11px] text-gray-300 leading-relaxed space-y-1.5">
+            <div className="text-[10px] font-black uppercase tracking-wider text-teal-300">
+              {stats.stratified ? 'Muestra Estratificada & Vocabulario' : 'Universo Completo & Vocabulario'}
+            </div>
+            <p>
+              Cantidad de llamadas analizadas sobre el total del período filtrado, junto con los <b className="text-white">términos únicos</b> detectados y duración media.
+            </p>
+            <p className="text-[10px] text-gray-400">
+              El muestreo estratificado mantiene representatividad entre fechas, carteras y contactos sin sobrecargar la consulta.
+            </p>
+          </div>
         </div>
 
-        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl">
+        {/* KPI 2: PALABRA DOMINANTE */}
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative group hover:border-sky-400/40 transition-all cursor-help">
           <div className="flex justify-between items-start mb-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-sky-400">Palabra Dominante</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-sky-400 flex items-center gap-1">
+              <span>Palabra Dominante</span>
+              <span className="text-[9px] text-sky-300/70">ⓘ</span>
+            </span>
             <span className="px-2 py-0.5 rounded-md text-[9px] font-black bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">
               {words[0] ? `${words[0].pct_calls}% llam.` : '—'}
             </span>
@@ -629,11 +794,27 @@ const TextMining = ({
             <span>{words[0] ? `${Number(words[0].count).toLocaleString('es-CL')} menc.` : '—'}</span>
             <span>{stats.avg_words_per_call || 0} útiles/llam</span>
           </div>
+
+          <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute left-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-50 bg-[#0B0F19]/98 border border-sky-400/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-[11px] text-gray-300 leading-relaxed space-y-1.5">
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">
+              Palabra Útil Dominante
+            </div>
+            <p>
+              Término más repetido tras eliminar <b className="text-white">stopwords</b> (conectores, muletillas) y, si está activo, el libreto estándar.
+            </p>
+            <p className="text-[10px] text-gray-400">
+              <b className="text-sky-300">% llam.</b> = porcentaje de conversaciones donde aparece al menos una vez; <b className="text-white">útiles/llam</b> = riqueza léxica promedio.
+            </p>
+          </div>
         </div>
 
-        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl">
+        {/* KPI 3: FRASE CLAVE (2G / 3G) */}
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative group hover:border-purple-400/40 transition-all cursor-help">
           <div className="flex justify-between items-start mb-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-purple-400">Frase Clave (2g / 3g)</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-purple-400 flex items-center gap-1">
+              <span>Frase Clave (2g / 3g)</span>
+              <span className="text-[9px] text-purple-300/70">ⓘ</span>
+            </span>
             <span className="px-2 py-0.5 rounded-md text-[9px] font-black bg-purple-500/15 text-purple-300 border border-purple-500/30 font-mono">
               {bigrams[0] ? `${bigrams[0].pct_calls}% llam.` : '—'}
             </span>
@@ -645,11 +826,27 @@ const TextMining = ({
             <span className="truncate pr-2">{trigrams[0] ? `3g: "${trigrams[0].phrase}"` : '—'}</span>
             <span className="shrink-0">{trigrams.length} trigramas</span>
           </div>
+
+          <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-50 bg-[#0B0F19]/98 border border-purple-400/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-[11px] text-gray-300 leading-relaxed space-y-1.5">
+            <div className="text-[10px] font-black uppercase tracking-wider text-purple-300">
+              N-Gramas (Bigramas 2g y Trigramas 3g)
+            </div>
+            <p>
+              Secuencias exactas de <b className="text-white">2 palabras (2g)</b> y <b className="text-white">3 palabras (3g)</b> consecutivas más frecuentes en los diálogos.
+            </p>
+            <p className="text-[10px] text-gray-400">
+              Capturan frases completas de negociación, objeciones o cierres que una palabra aislada no revela.
+            </p>
+          </div>
         </div>
 
-        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl">
+        {/* KPI 4: FIGHTIN' WORDS (CP/CD) */}
+        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative group hover:border-emerald-400/40 transition-all cursor-help">
           <div className="flex justify-between items-start mb-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Fightin' Words (CP/CD)</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400 flex items-center gap-1">
+              <span>Fightin' Words (CP/CD)</span>
+              <span className="text-[9px] text-emerald-300/70">ⓘ</span>
+            </span>
             <span className="text-[10px] font-mono text-gray-400 font-bold">Z-Score</span>
           </div>
           <div className="space-y-1.5 text-xs font-mono">
@@ -670,6 +867,18 @@ const TextMining = ({
               </span>
             </div>
           </div>
+
+          <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-50 bg-[#0B0F19]/98 border border-emerald-400/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-[11px] text-gray-300 leading-relaxed space-y-1.5">
+            <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+              Modelo Fightin' Words (Log-Odds Z-Score)
+            </div>
+            <p>
+              Compara estadísticamente qué palabras distinguen un <b className="text-emerald-300">Compromiso de Pago (CP)</b> frente a un <b className="text-rose-300">Contacto Directo sin pago (CD)</b>.
+            </p>
+            <p className="text-[10px] text-gray-400">
+              <b className="text-emerald-300">+Z</b> = término impulsor de acuerdo (CP); <b className="text-rose-300">−Z</b> = término asociado a fricción o rechazo (CD). A mayor |Z|, mayor poder discriminante.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -681,36 +890,76 @@ const TextMining = ({
           <div ref={cloudRef} className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
             <div className="xl:col-span-8 bg-[#141d2f]/85 backdrop-blur-md border border-white/10 p-5 md:p-7 rounded-3xl shadow-2xl flex flex-col relative">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-base md:text-lg font-black uppercase text-white flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-teal-400 animate-pulse" />
                     Nube Conceptual Interactiva
                   </h3>
-                  <p className="text-[11px] text-gray-400 mt-0.5">
-                    Verde = Impulsa Compromiso (CP) · Rojo = Asociado a Fricción (CD) · Azul = Neutro
+                  <p className="text-[11px] text-gray-400 mt-0.5 truncate">
+                    {cloudColorMode === 'polarity'
+                      ? 'Verde = Impulsa Compromiso (CP) · Rojo = Fricción (CD) · Azul = Neutro'
+                      : cloudColorMode === 'frequency'
+                      ? 'Ámbar = Alta repetición · Cian/Azul = Media · Gris = Baja repetición'
+                      : 'Paleta de contraste por frecuencia (clic en término para auditar KWIC)'}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <div className="bg-[#0B0F19] p-1 rounded-xl border border-white/10 inline-flex text-[10px] font-black uppercase">
-                    <button
-                      onClick={() => setCloudColorMode('polarity')}
-                      className={`px-2.5 py-1 rounded-lg transition-all ${cloudColorMode === 'polarity' ? 'bg-teal-600 text-white' : 'text-gray-400'}`}
-                    >
-                      Polaridad CP/CD
-                    </button>
-                    <button
-                      onClick={() => setCloudColorMode('palette')}
-                      className={`px-2.5 py-1 rounded-lg transition-all ${cloudColorMode === 'palette' ? 'bg-cyan-600 text-white' : 'text-gray-400'}`}
-                    >
-                      Temático
-                    </button>
+                <div className="flex items-center gap-2 relative z-30 shrink-0">
+                  <div className="bg-[#0B0F19] p-1 rounded-xl border border-white/10 inline-flex items-center text-[10px] font-black uppercase shrink-0">
+                    <div className="relative group shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setCloudColorMode('polarity')}
+                        className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer inline-flex items-center gap-1 whitespace-nowrap ${cloudColorMode === 'polarity' ? 'bg-teal-600 text-white' : 'text-gray-400 hover:text-white'}`}
+                      >
+                        <span>Polaridad CP/CD</span>
+                        <span className="text-[9px] opacity-75">ⓘ</span>
+                      </button>
+                      <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute right-0 top-full mt-2 w-72 z-50 bg-[#0B0F19]/98 border border-teal-400/40 rounded-2xl p-3 shadow-2xl backdrop-blur-xl text-[11px] font-normal normal-case tracking-normal text-gray-300 leading-relaxed space-y-1">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-teal-300">Modo Polaridad (CP vs CD)</div>
+                        <p>
+                          Colorea cada palabra según su impacto estadístico en el cierre: <b className="text-emerald-300">Verde</b> = impulsa Compromiso (<b>CP</b>), <b className="text-rose-300">Rojo</b> = fricción/sin pago (<b>CD</b>), <b className="text-sky-300">Azul</b> = neutro.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="relative group shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setCloudColorMode('frequency')}
+                        className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer inline-flex items-center gap-1 whitespace-nowrap ${cloudColorMode === 'frequency' ? 'bg-amber-500 text-black' : 'text-gray-400 hover:text-white'}`}
+                      >
+                        <span>Frecuencia</span>
+                        <span className="text-[9px] opacity-75">ⓘ</span>
+                      </button>
+                      <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute right-0 top-full mt-2 w-72 z-50 bg-[#0B0F19]/98 border border-amber-400/40 rounded-2xl p-3 shadow-2xl backdrop-blur-xl text-[11px] font-normal normal-case tracking-normal text-gray-300 leading-relaxed space-y-1">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">Modo Frecuencia (Repeticiones)</div>
+                        <p>
+                          Colorea según cuántas veces se repite cada palabra: <b className="text-amber-300">Ámbar</b> = mayor volumen, <b className="text-cyan-300">Cian/Azul</b> = frecuencia media, <b className="text-slate-300">Gris</b> = menor frecuencia.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="relative group shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setCloudColorMode('palette')}
+                        className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer inline-flex items-center gap-1 whitespace-nowrap ${cloudColorMode === 'palette' ? 'bg-cyan-600 text-white' : 'text-gray-400 hover:text-white'}`}
+                      >
+                        <span>Temático</span>
+                        <span className="text-[9px] opacity-75">ⓘ</span>
+                      </button>
+                      <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute right-0 top-full mt-2 w-72 z-50 bg-[#0B0F19]/98 border border-cyan-400/40 rounded-2xl p-3 shadow-2xl backdrop-blur-xl text-[11px] font-normal normal-case tracking-normal text-gray-300 leading-relaxed space-y-1">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">Modo Paleta Temática</div>
+                        <p>
+                          Usa colores variados de alto contraste para distinguir fácilmente términos cercanos por su <b className="text-white">frecuencia</b>, sin sesgar visualmente por CP o CD.
+                        </p>
+                      </div>
+                    </div>
                   </div>
                   {isDrawing && <span className="text-[10px] font-black uppercase text-teal-300 animate-pulse">...</span>}
                 </div>
               </div>
 
-              <div className="bg-[#0B0F19]/65 rounded-2xl border border-white/10 min-h-[320px] md:min-h-[420px] flex-1 flex items-center justify-center overflow-hidden">
+              <div className="bg-[radial-gradient(ellipse_at_center,rgba(20,184,166,0.08)_0%,rgba(11,15,25,0.85)_75%)] rounded-2xl border border-white/10 min-h-[320px] md:min-h-[420px] flex-1 flex items-center justify-center overflow-hidden">
                 {hasData ? (
                   <svg ref={svgRef} className="w-full h-full max-w-full block" />
                 ) : (
@@ -772,8 +1021,8 @@ const TextMining = ({
                   <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
                     <AppleEmoji emoji="📈" className="w-4 h-4" /> Señales Léxicas Emergentes del Período
                   </h4>
-                  <p className="text-xs text-gray-400">
-                    Comparativa cronológica entre la segunda mitad vs primera mitad de la muestra (detecta cambios recientes en el discurso)
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    Compara qué palabras subieron (<span className="text-emerald-300 font-bold">▲</span>) o bajaron (<span className="text-amber-300 font-bold">▼</span>) comparando la <b className="text-gray-200">1ª mitad de fechas</b> del rango seleccionado vs la <b className="text-white">2ª mitad más reciente</b> (% de llamadas: <span className="font-mono text-gray-300">inicial% → reciente%</span>).
                   </p>
                 </div>
               </div>
@@ -808,17 +1057,27 @@ const TextMining = ({
           )}
 
           {/* TOP 15 UNIGRAMAS CLICABLES */}
-          <div>
-            <h4 className="text-xs font-black text-gray-300 uppercase tracking-widest mb-3 flex items-center gap-2">
-              <AppleEmoji emoji="🏆" className="w-4 h-4" /> Top 15 Términos Dominantes (clic para abrir KWIC)
-            </h4>
+          <div className="bg-[#141d2f]/85 backdrop-blur-md border border-teal-500/25 rounded-3xl p-5 md:p-6 shadow-2xl">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4">
+              <div>
+                <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
+                  <AppleEmoji emoji="🏆" className="w-4 h-4" /> Top 15 Términos Dominantes
+                </h4>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Palabras útiles con mayor volumen de menciones en el período · Haz clic en cualquiera para auditar su contexto (KWIC)
+                </p>
+              </div>
+              <span className="text-[10px] font-mono font-black uppercase px-2.5 py-1 rounded-xl bg-teal-500/10 text-teal-300 border border-teal-500/25 shrink-0">
+                Top {Math.min(15, words.length)} · Clic → KWIC
+              </span>
+            </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
               {words.slice(0, 15).map((item, i) => (
                 <button
                   key={item.word}
                   type="button"
                   onClick={() => inspectWordInKwic(item.word)}
-                  className="text-left bg-[#141d2f]/85 backdrop-blur-md border border-white/10 hover:border-teal-400/60 p-4 rounded-2xl transition-all cursor-pointer group"
+                  className="text-left bg-[#0B0F19]/80 border border-white/10 hover:border-teal-400/60 hover:bg-[#0d1527] p-4 rounded-2xl transition-all cursor-pointer group"
                 >
                   <div className="flex justify-between items-center text-[10px] font-mono text-gray-400 mb-1">
                     <span>#{i + 1}</span>
@@ -866,7 +1125,22 @@ const TextMining = ({
               )}
             </div>
 
-            <div className="bg-[#0B0F19]/80 rounded-2xl border border-white/10 h-[470px] w-full overflow-hidden">
+            <div className="mb-4 grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] text-gray-300 leading-relaxed">
+              <div className="bg-[#0B0F19]/65 rounded-2xl px-3.5 py-2.5 border border-white/5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-teal-300 block mb-0.5">¿Qué muestra (PMI)?</span>
+                Pares de palabras que aparecen juntas en la misma llamada con mayor frecuencia que por azar (<b className="text-white">grosor = fuerza</b> del vínculo).
+              </div>
+              <div className="bg-[#0B0F19]/65 rounded-2xl px-3.5 py-2.5 border border-white/5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300 block mb-0.5">¿Qué valor entrega?</span>
+                Muestra qué conceptos rodean un cierre exitoso (<b className="text-emerald-300">Verde CP</b>) frente a detonantes de rechazo o fricción (<b className="text-rose-300">Rojo CD</b>).
+              </div>
+              <div className="bg-[#0B0F19]/65 rounded-2xl px-3.5 py-2.5 border border-white/5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 block mb-0.5">¿Cómo usarla?</span>
+                Pasa el mouse para aislar vecinos, arrastra nodos para explorar grupos o <b className="text-white">haz clic</b> para ver las frases reales (KWIC).
+              </div>
+            </div>
+
+            <div className="bg-[radial-gradient(ellipse_at_center,rgba(20,184,166,0.08)_0%,rgba(11,15,25,0.9)_75%)] rounded-2xl border border-white/10 h-[470px] w-full overflow-hidden">
               {cooccurrence.nodes?.length > 0 ? (
                 <svg ref={netSvgRef} className="w-full h-full block" />
               ) : (
@@ -918,33 +1192,64 @@ const TextMining = ({
         <div className="space-y-6">
           {/* Gráfico Divergente Fightin' Words */}
           <div className="bg-[#141d2f]/85 backdrop-blur-md p-6 rounded-3xl border border-white/10 shadow-2xl">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-3">
               <div>
                 <h3 className="text-base md:text-lg font-black text-white uppercase">
                   Modelo "Fightin' Words" (Z-Score Log-Odds: CP vs CD)
                 </h3>
                 <p className="text-xs text-gray-400">
-                  Hacia la derecha (+): palabras y bigramas estadísticamente asociados a Compromiso (CP). Hacia la izquierda (−): asociados a Sin Acuerdo (CD).
+                  Identifica qué palabras y frases distinguen estadísticamente un <b className="text-emerald-300">Compromiso de Pago (CP)</b> frente a un <b className="text-rose-300">Contacto Directo sin acuerdo (CD)</b>.
                 </p>
               </div>
+              <span className="text-[10px] font-mono font-black uppercase px-2.5 py-1 rounded-xl bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 shrink-0">
+                Clic en barra → KWIC
+              </span>
             </div>
-            {fightinData.length > 0 ? (
-              <div className="h-[360px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={fightinData} layout="vertical" margin={{ left: 20, right: 35, top: 5, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1F2937" horizontal={false} />
-                    <XAxis type="number" stroke="#64748b" fontSize={10} />
-                    <YAxis dataKey="term" type="category" width={155} stroke="#e2e8f0" fontSize={11} fontWeight="800" axisLine={false} tickLine={false} />
-                    <Tooltip content={<PhraseTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
-                    <ReferenceLine x={0} stroke="#94a3b8" strokeWidth={1.5} />
-                    <Bar dataKey="z" barSize={16} radius={[4, 4, 4, 4]} onClick={(d) => d?.term && inspectWordInKwic(d.term)} style={{ cursor: 'pointer' }}>
-                      {fightinData.map((entry, idx) => (
-                        <Cell key={idx} fill={entry.z >= 0 ? '#10b981' : '#f43f5e'} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+
+            <div className="mb-4 grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] text-gray-300 leading-relaxed">
+              <div className="bg-[#0B0F19]/65 rounded-2xl px-3.5 py-2.5 border border-white/5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-teal-300 block mb-0.5">¿Qué es el Z-Score?</span>
+                Mide qué tan exclusiva es una palabra de <b className="text-white">CP vs CD</b> descontando su frecuencia común (a mayor <b className="text-white">|Z|</b>, mayor certeza estadística).
               </div>
+              <div className="bg-[#0B0F19]/65 rounded-2xl px-3.5 py-2.5 border border-white/5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300 block mb-0.5">¿Cómo se lee?</span>
+                <b className="text-emerald-300">Derecha (+Z verde)</b> = términos asociados a cierre <b>CP</b> · <b className="text-rose-300">Izquierda (−Z rojo)</b> = términos asociados a rechazo o fricción <b>CD</b>.
+              </div>
+              <div className="bg-[#0B0F19]/65 rounded-2xl px-3.5 py-2.5 border border-white/5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 block mb-0.5">¿Para qué sirve?</span>
+                Detectar frases ganadoras del equipo (<b className="text-emerald-300">CP</b>) para replicarlas en coaching y alertas de objeción (<b className="text-rose-300">CD</b>) haciendo clic en la barra.
+              </div>
+            </div>
+
+            {fightinData.length > 0 ? (
+              <>
+                <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-wider mb-1.5 px-2">
+                  <span className="text-rose-300">← Más frecuente en Sin Acuerdo (CD)</span>
+                  <span className="text-emerald-300">Más frecuente en Compromiso (CP) →</span>
+                </div>
+                <div className="w-full" style={{ height: `${Math.max(400, fightinData.length * 28)}px` }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={fightinData} layout="vertical" margin={{ left: 20, right: 52, top: 8, bottom: 8 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1F2937" horizontal={false} />
+                      <XAxis type="number" stroke="#64748b" fontSize={10} tickFormatter={(v) => `${v > 0 ? `+${v}` : v}z`} />
+                      <YAxis dataKey="term" type="category" interval={0} width={165} stroke="#e2e8f0" fontSize={11} fontWeight="800" axisLine={false} tickLine={false} />
+                      <Tooltip content={<PhraseTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
+                      <ReferenceLine x={0} stroke="#94a3b8" strokeWidth={1.5} />
+                      <Bar dataKey="z" barSize={16} radius={[4, 4, 4, 4]} isAnimationActive={false} onClick={(d) => d?.term && inspectWordInKwic(d.term)} style={{ cursor: 'pointer' }}>
+                        <LabelList
+                          dataKey="z"
+                          position="right"
+                          formatter={(v) => `${Number(v) > 0 ? `+${Number(v).toFixed(1)}` : Number(v).toFixed(1)}z`}
+                          style={{ fill: '#cbd5e1', fontSize: 10, fontWeight: 800, fontFamily: 'monospace' }}
+                        />
+                        {fightinData.map((entry, idx) => (
+                          <Cell key={idx} fill={entry.z >= 0 ? '#10b981' : '#f43f5e'} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </>
             ) : (
               <div className="py-10 text-center text-xs text-gray-500">Muestra insuficiente de CP/CD para calcular Z-Score significativo.</div>
             )}
