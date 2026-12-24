@@ -31,7 +31,11 @@ const EMOJI_SPLIT_RE = /([\u{1F300}-\u{1FAFF}\u2300-\u27BF](?:\uFE0F|\u200D[\u{1
 export const AppleEmoji = ({ emoji, className = 'w-5 h-5', alt }) => {
   const url = getAppleEmojiUrl(emoji);
   if (!url) {
-    return <span className={className}>{emoji}</span>;
+    return (
+      <span className={`inline-flex items-center justify-center leading-none select-none shrink-0 ${className}`}>
+        {emoji}
+      </span>
+    );
   }
   return (
     <img

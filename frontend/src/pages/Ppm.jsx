@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import AppleEmoji from '../components/AppleEmoji';
+import EjecutivosComparativaChart, { useEjecutivosCompare } from '../components/EjecutivosComparativaChart';
 import VariableDetalleModal from '../components/VariableDetalleModal';
 import { exportPpmPdf } from '../utils/ppmPdf';
 import { formatFilterList } from '../utils/pdfTheme';
@@ -166,6 +167,14 @@ const BandBarTooltip = ({ active, payload }) => {
           {row.corte_pct !== null && row.corte_pct !== undefined && (
             <div>Corte Abrupto: <b className="text-rose-300">{Number(row.corte_pct).toFixed(1)}%</b></div>
           )}
+          {row.riesgo_pct !== null && row.riesgo_pct !== undefined && (
+            <div className="pt-1 mt-1 border-t border-white/10 space-y-0.5">
+              <div>Riesgo Normativo: <b className="text-rose-300">{Number(row.riesgo_pct).toFixed(1)}%</b></div>
+              <div>Tensión Emocional: <b className="text-amber-300">{Number(row.tension_pct || 0).toFixed(1)}%</b></div>
+              <div>Señal Positiva: <b className="text-emerald-300">{Number(row.positiva_pct || 0).toFixed(1)}%</b></div>
+              <div>Captura Motivos: <b className="text-sky-300">{Number(row.motivo_pct || 0).toFixed(1)}%</b></div>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -208,10 +217,11 @@ const EvolucionTooltip = ({ active, payload }) => {
 const Ppm = ({ data = {}, evolucion: propEvolucion, isFetching = false, minDur = 0, onChangeMinDur, fechaInicio, fechaFin, empsSel = [], ejesSel = [], contSel = [] }) => {
   const [tab, setTab] = useState('ritmo'); // 'ritmo' | 'ranking' | 'carteras'
   const [bandaFiltro, setBandaFiltro] = useState('todas');
-  const [chartMetric, setChartMetric] = useState('impacto'); // 'impacto' | 'pct' | 'copa_pct' | 'calidad_pct' | 'corte_pct'
+  const [chartMetric, setChartMetric] = useState('impacto'); // 'impacto' | 'cruce' | 'pct'
+  const [showImpactHelp, setShowImpactHelp] = useState(false);
   const [searchEjecutivo, setSearchEjecutivo] = useState('');
   const [filtroRitmo, setFiltroRitmo] = useState('todos'); // 'todos' | 'optimo' | 'lento' | 'rapido'
-  const [rankingViewMode, setRankingViewMode] = useState('impacto'); // 'impacto' | 'bandas'
+  const [rankingViewMode, setRankingViewMode] = useState('bandas'); // 'bandas' | 'impacto'
   const [rankingSort, setRankingSort] = useState({ key: 'pct_optimo', dir: 'desc' });
   const [selectedExecutive, setSelectedExecutive] = useState(null);
   const [copyToast, setCopyToast] = useState(false);
@@ -255,10 +265,73 @@ const Ppm = ({ data = {}, evolucion: propEvolucion, isFetching = false, minDur =
         dur_avg: found.dur_avg !== null && found.dur_avg !== undefined ? Number(found.dur_avg) : null,
         calidad_pct: Number(found.calidad_pct || 0),
         copa_pct: Number(found.copa_pct || 0),
-        corte_pct: found.corte_pct !== null && found.corte_pct !== undefined ? Number(found.corte_pct) : null
+        corte_pct: found.corte_pct !== null && found.corte_pct !== undefined ? Number(found.corte_pct) : null,
+        riesgo_pct: found.riesgo_pct !== null && found.riesgo_pct !== undefined ? Number(found.riesgo_pct) : null,
+        tension_pct: found.tension_pct !== null && found.tension_pct !== undefined ? Number(found.tension_pct) : null,
+        positiva_pct: found.positiva_pct !== null && found.positiva_pct !== undefined ? Number(found.positiva_pct) : null,
+        motivo_pct: found.motivo_pct !== null && found.motivo_pct !== undefined ? Number(found.motivo_pct) : null
       };
     });
   }, [data]);
+
+  const hasCrossMetrics = useMemo(
+    () => segmentos.some(s => s.riesgo_pct !== null && s.riesgo_pct !== undefined),
+    [segmentos]
+  );
+
+  const zonaAceptableStats = useMemo(() => {
+    const aceptBands = segmentos.filter(s => (s.id === 'pausado' || s.id === 'optimo') && s.cantidad > 0);
+    const totalVal = segmentos.reduce((a, b) => a + b.cantidad, 0);
+    const aceptCant = aceptBands.reduce((a, b) => a + b.cantidad, 0);
+    const wAvg = (arr, field) => {
+      const valid = arr.filter(b => b[field] !== null && b[field] !== undefined && b.cantidad > 0);
+      const tot = valid.reduce((a, b) => a + b.cantidad, 0);
+      if (!tot) return null;
+      return valid.reduce((a, b) => a + Number(b[field]) * b.cantidad, 0) / tot;
+    };
+    return {
+      pct: totalVal > 0 ? (aceptCant * 100) / totalVal : 0,
+      cantidad: aceptCant,
+      calidad: wAvg(aceptBands, 'calidad_pct'),
+      copa: wAvg(aceptBands, 'copa_pct')
+    };
+  }, [segmentos]);
+
+  const diagnosticoRitmo = useMemo(() => {
+    const aceptBands = segmentos.filter(s => (s.id === 'pausado' || s.id === 'optimo') && s.cantidad > 0);
+    const extBands = segmentos.filter(s => (s.id === 'lento' || s.id === 'acelerado') && s.cantidad > 0);
+    const wAvg = (arr, field) => {
+      const valid = arr.filter(b => b[field] !== null && b[field] !== undefined && b.cantidad > 0);
+      const tot = valid.reduce((a, b) => a + b.cantidad, 0);
+      if (!tot) return null;
+      return valid.reduce((a, b) => a + Number(b[field]) * b.cantidad, 0) / tot;
+    };
+
+    const lentoTotal = segmentos.filter(s => s.id === 'lento').reduce((a, b) => a + b.cantidad, 0);
+    const rapidoTotal = segmentos.filter(s => s.id === 'rapido' || s.id === 'acelerado').reduce((a, b) => a + b.cantidad, 0);
+    const totalVal = segmentos.reduce((a, b) => a + b.cantidad, 0);
+    const aceptTotal = aceptBands.reduce((a, b) => a + b.cantidad, 0);
+    const fueraAceptable = Math.max(0, totalVal - aceptTotal);
+
+    const items = [
+      { key: 'calidad_pct', label: 'Calidad Pauta', opt: wAvg(aceptBands, 'calidad_pct'), ext: wAvg(extBands, 'calidad_pct'), higherBetter: true, color: 'text-purple-300' },
+      { key: 'copa_pct', label: 'Cierre COPA', opt: wAvg(aceptBands, 'copa_pct'), ext: wAvg(extBands, 'copa_pct'), higherBetter: true, color: 'text-emerald-300' },
+      { key: 'corte_pct', label: 'Cortes Abruptos', opt: wAvg(aceptBands, 'corte_pct'), ext: wAvg(extBands, 'corte_pct'), higherBetter: false, color: 'text-rose-300' },
+      { key: 'tension_pct', label: 'Tensión Emocional', opt: wAvg(aceptBands, 'tension_pct'), ext: wAvg(extBands, 'tension_pct'), higherBetter: false, color: 'text-amber-300' },
+      { key: 'riesgo_pct', label: 'Riesgo Normativo', opt: wAvg(aceptBands, 'riesgo_pct'), ext: wAvg(extBands, 'riesgo_pct'), higherBetter: false, color: 'text-rose-300' },
+      { key: 'motivo_pct', label: 'Captura Motivos', opt: wAvg(aceptBands, 'motivo_pct'), ext: wAvg(extBands, 'motivo_pct'), higherBetter: true, color: 'text-sky-300' }
+    ].filter(i => i.opt !== null && i.opt !== undefined && i.ext !== null && i.ext !== undefined);
+
+    return {
+      extTotal: extBands.reduce((a, b) => a + b.cantidad, 0),
+      fueraAceptable,
+      fueraPct: totalVal > 0 ? (fueraAceptable * 100) / totalVal : 0,
+      lentoTotal,
+      rapidoTotal,
+      foco: rapidoTotal > lentoTotal ? 'Frenar ritmo rápido/acelerado (>165 PPM)' : 'Agilizar ritmo muy lento (<100 PPM)',
+      items
+    };
+  }, [segmentos]);
 
   const segmentosFiltrados = useMemo(() => {
     if (bandaFiltro === 'todas') return segmentos;
@@ -374,6 +447,49 @@ const Ppm = ({ data = {}, evolucion: propEvolucion, isFetching = false, minDur =
     result.sort((a, b) => (Number(a[key] || 0) - Number(b[key] || 0)) * factor);
     return result;
   }, [porEjecutivo, searchEjecutivo, filtroRitmo, rankingSort]);
+
+  const rankingCompareColumns = useMemo(
+    () => [
+      { key: 'pct_lento', label: 'Lento', fullLabel: 'Lento (< 100 PPM)', clusterShort: '< 100 PPM', getVal: (e) => Number(e?.pct_lento || 0) },
+      { key: 'pct_pausado', label: 'Pausado', fullLabel: 'Pausado (100–129 PPM)', clusterShort: '100–129 PPM', getVal: (e) => Number(e?.pct_pausado || 0) },
+      { key: 'pct_optimo', label: 'Óptimo', fullLabel: 'Óptimo (130–165 PPM)', clusterShort: '130–165 PPM', getVal: (e) => Number(e?.pct_optimo || 0) },
+      { key: 'pct_rapido', label: 'Rápido', fullLabel: 'Rápido (166–200 PPM)', clusterShort: '166–200 PPM', getVal: (e) => Number(e?.pct_rapido || 0) },
+      { key: 'pct_acelerado', label: 'Aceler.', fullLabel: 'Acelerado (> 200 PPM)', clusterShort: '> 200 PPM', getVal: (e) => Number(e?.pct_acelerado || 0) }
+    ],
+    []
+  );
+
+  const {
+    comparePreset,
+    setComparePreset,
+    showTeamAvgLine,
+    setShowTeamAvgLine,
+    compareChartType,
+    setCompareChartType,
+    comparedExecs,
+    compareColorMap,
+    toggleCompareExec
+  } = useEjecutivosCompare({
+    rankingFiltrado,
+    entityKey: 'NOMBRE_EJECUTIVO',
+    getScore: useCallback((e) => Number(e?.pct_optimo || 0), [])
+  });
+
+  const {
+    comparePreset: carterasComparePreset,
+    setComparePreset: setCarterasComparePreset,
+    showTeamAvgLine: carterasShowTeamAvgLine,
+    setShowTeamAvgLine: setCarterasShowTeamAvgLine,
+    compareChartType: carterasCompareChartType,
+    setCompareChartType: setCarterasCompareChartType,
+    comparedExecs: comparedCarteras,
+    compareColorMap: carterasCompareColorMap,
+    toggleCompareExec: toggleCompareCartera
+  } = useEjecutivosCompare({
+    rankingFiltrado: porEmpresa,
+    entityKey: 'EMPRESA',
+    getScore: useCallback((c) => Number(c?.pct_optimo || 0), [])
+  });
 
   const exportarCSV = useCallback(() => {
     if (!rankingFiltrado.length) return;
@@ -541,79 +657,106 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
         </div>
       )}
 
-      {/* HEADER PRINCIPAL CON TABS Y ACCIONES */}
-      <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 p-5 md:p-6 rounded-3xl shadow-2xl relative overflow-hidden flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 border border-cyan-500/40 flex items-center justify-center text-2xl shadow-[0_0_20px_rgba(34,211,238,0.2)]">
-            <AppleEmoji emoji="⏱️" className="w-7 h-7" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-400">Speech Pace &amp; Conversational Rhythm</span>
-              <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
-                ZONA ÓPTIMA 130–165 PPM
-              </span>
+      {/* HEADER PRINCIPAL CON TABS, EXPLICACIÓN PPM Y ACCIONES */}
+      <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 p-5 md:p-6 rounded-3xl shadow-2xl relative overflow-hidden space-y-4">
+        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 border border-cyan-500/40 flex items-center justify-center text-2xl shadow-[0_0_20px_rgba(34,211,238,0.2)] shrink-0">
+              <AppleEmoji emoji="⏱️" className="w-7 h-7" />
             </div>
-            <h2 className="text-xl md:text-2xl font-black text-white uppercase tracking-tight">
-              PPM &amp; Ritmo Conversacional
-            </h2>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-400">Speech Pace &amp; Conversational Rhythm</span>
+                <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+                  ÓPTIMO 130–165 PPM · ACEPTABLE 100–165
+                </span>
+              </div>
+              <h2 className="text-xl md:text-2xl font-black text-white uppercase tracking-tight">
+                PPM &amp; Ritmo Conversacional
+              </h2>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto">
+            <div className="bg-[#0B0F19] p-1 rounded-2xl border border-white/10 flex items-center gap-1 w-full sm:w-auto justify-between">
+              <button
+                onClick={() => setTab('ritmo')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                  tab === 'ritmo'
+                    ? 'bg-gradient-to-r from-cyan-600 to-teal-600 text-white shadow-lg shadow-cyan-500/20'
+                    : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
+                }`}
+              >
+                <AppleEmoji emoji="⏱️" className="w-3.5 h-3.5" />
+                <span>Ritmo &amp; Bandas</span>
+              </button>
+              <button
+                onClick={() => setTab('ranking')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                  tab === 'ranking'
+                    ? 'bg-gradient-to-r from-emerald-600 to-cyan-600 text-white shadow-lg shadow-emerald-500/20'
+                    : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
+                }`}
+              >
+                <AppleEmoji emoji="🏆" className="w-3.5 h-3.5" />
+                <span>Ranking Ejecutivos</span>
+              </button>
+              <button
+                onClick={() => setTab('carteras')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                  tab === 'carteras'
+                    ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-lg shadow-indigo-500/20'
+                    : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
+                }`}
+              >
+                <AppleEmoji emoji="🏢" className="w-3.5 h-3.5" />
+                <span>Carteras</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowPpmDetalle(true)}
+              title="Abrir inspección detallada de PPM por días, bandas y ejecutivos"
+              className="flex items-center gap-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 hover:text-white border border-cyan-500/35 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
+            >
+              <AppleEmoji emoji="📊" className="w-3.5 h-3.5" />
+              <span>Inspeccionar a Fondo</span>
+            </button>
+            <button
+              onClick={exportarCSV}
+              title="Descargar ranking y métricas PPM en CSV"
+              className="hidden sm:flex items-center gap-2 bg-[#0B0F19] text-gray-300 hover:text-white border border-white/10 hover:border-cyan-500/50 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
+            >
+              <AppleEmoji emoji="📥" className="w-3.5 h-3.5" />
+              <span>CSV</span>
+            </button>
+            <button
+              onClick={handleExportarPDF}
+              disabled={exportingPdf}
+              title="Descargar informe ejecutivo en PDF (Tema Oscuro Brain)"
+              className="flex items-center gap-2 bg-gradient-to-r from-cyan-500/15 to-emerald-500/15 text-cyan-200 hover:text-white border border-cyan-400/40 hover:border-cyan-300 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait shadow-lg shadow-cyan-500/10"
+            >
+              <AppleEmoji emoji={exportingPdf ? '⏳' : '📄'} className="w-3.5 h-3.5" />
+              <span>{exportingPdf ? 'PDF...' : 'Exportar PDF'}</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-          <div className="bg-[#0B0F19] p-1 rounded-2xl border border-white/10 flex items-center gap-1 w-full sm:w-auto justify-between">
-            <button
-              onClick={() => setTab('ritmo')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                tab === 'ritmo'
-                  ? 'bg-gradient-to-r from-cyan-600 to-teal-600 text-white shadow-lg shadow-cyan-500/20'
-                  : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
-              }`}
-            >
-              <AppleEmoji emoji="⏱️" className="w-3.5 h-3.5" />
-              <span>Ritmo &amp; Bandas</span>
-            </button>
-            <button
-              onClick={() => setTab('ranking')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                tab === 'ranking'
-                  ? 'bg-gradient-to-r from-emerald-600 to-cyan-600 text-white shadow-lg shadow-emerald-500/20'
-                  : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
-              }`}
-            >
-              <AppleEmoji emoji="🏆" className="w-3.5 h-3.5" />
-              <span>Ranking Ejecutivos</span>
-            </button>
-            <button
-              onClick={() => setTab('carteras')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                tab === 'carteras'
-                  ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-lg shadow-indigo-500/20'
-                  : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
-              }`}
-            >
-              <AppleEmoji emoji="🏢" className="w-3.5 h-3.5" />
-              <span>Carteras</span>
-            </button>
+        {/* EXPLICACIÓN DEL ANÁLISIS PPM */}
+        <div className="pt-3 border-t border-white/10 grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] text-gray-300 leading-relaxed">
+          <div className="bg-[#0B0F19]/65 rounded-2xl px-3.5 py-2.5 border border-white/5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 block mb-0.5">¿Qué se mide?</span>
+            Velocidad verbal en <b className="text-white">Palabras Por Minuto (PPM)</b> = total de palabras habladas dividido por duración de la llamada.
           </div>
-
-          <button
-            onClick={exportarCSV}
-            title="Descargar ranking y métricas PPM en CSV"
-            className="hidden sm:flex items-center gap-2 bg-[#0B0F19] text-gray-300 hover:text-white border border-white/10 hover:border-cyan-500/50 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
-          >
-            <AppleEmoji emoji="📥" className="w-3.5 h-3.5" />
-            <span>Exportar CSV</span>
-          </button>
-          <button
-            onClick={handleExportarPDF}
-            disabled={exportingPdf}
-            title="Descargar informe ejecutivo en PDF (Tema Oscuro Brain)"
-            className="flex items-center gap-2 bg-gradient-to-r from-cyan-500/15 to-emerald-500/15 text-cyan-200 hover:text-white border border-cyan-400/40 hover:border-cyan-300 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait shadow-lg shadow-cyan-500/10"
-          >
-            <AppleEmoji emoji={exportingPdf ? '⏳' : '📄'} className="w-3.5 h-3.5" />
-            <span>{exportingPdf ? 'Generando PDF...' : 'Exportar PDF'}</span>
-          </button>
+          <div className="bg-[#0B0F19]/65 rounded-2xl px-3.5 py-2.5 border border-white/5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300 block mb-0.5">¿Para qué sirve?</span>
+            Cruza el ritmo del habla con <b className="text-purple-300">Calidad</b>, <b className="text-emerald-300">COPA</b>, <b className="text-rose-300">Cortes</b>, <b className="text-amber-300">Emoción</b> y <b className="text-sky-300">Motivos</b> para detectar si se habla muy lento o atropellado.
+          </div>
+          <div className="bg-[#0B0F19]/65 rounded-2xl px-3.5 py-2.5 border border-white/5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-amber-300 block mb-0.5">¿Cómo se lee?</span>
+            <b className="text-emerald-300">130–165 PPM</b> es óptimo (<b className="text-cyan-200">100–165</b> aceptable). Bajo <b>100</b> hay baja fluidez/deserción; sobre <b>200</b> cae el cierre y sube la fricción.
+          </div>
         </div>
       </div>
 
@@ -671,44 +814,38 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
         return (
           <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* KPI 1: RITMO PROMEDIO & ZONA ÓPTIMA */}
-            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative overflow-hidden group hover:border-cyan-500/40 transition-all">
+            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-4 shadow-xl relative overflow-hidden group hover:border-cyan-500/40 transition-all flex flex-col justify-between">
               <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-cyan-500/5 rounded-full blur-2xl group-hover:bg-cyan-500/10 transition-all pointer-events-none" />
-              <div className="flex justify-between items-start mb-2">
+              <div className="flex justify-between items-start mb-1.5">
                 <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Ritmo Promedio</span>
                 <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase border ${bandaActual.badge.cls}`}>
                   {bandaActual.segmento}
                 </span>
               </div>
               <div className="flex items-baseline gap-2 mb-2">
-                <span className="text-4xl sm:text-5xl font-black text-white font-mono leading-none">{promedioGeneral.toFixed(1)}</span>
+                <span className="text-3xl sm:text-4xl font-black text-white font-mono leading-none">{promedioGeneral.toFixed(1)}</span>
                 <span className="text-[11px] text-cyan-300 font-black">PPM</span>
               </div>
-              <div className="w-full bg-gray-800/80 h-1.5 rounded-full overflow-hidden mb-2 flex">
-                <div className="h-full bg-amber-400" style={{ width: `${pctLento}%` }} title={`Lento/Pausado: ${pctLento}%`} />
-                <div className="h-full bg-emerald-400" style={{ width: `${pctOptimo}%` }} title={`Óptimo 130-165: ${pctOptimo}%`} />
-                <div className="h-full bg-pink-400" style={{ width: `${pctRapido}%` }} title={`Rápido/Acelerado: ${pctRapido}%`} />
+              <div>
+                <div className="w-full bg-gray-800/80 h-1.5 rounded-full overflow-hidden mb-1.5 flex">
+                  <div className="h-full bg-amber-400" style={{ width: `${pctLento}%` }} title={`Lento/Pausado: ${pctLento}%`} />
+                  <div className="h-full bg-emerald-400" style={{ width: `${pctOptimo}%` }} title={`Óptimo 130-165: ${pctOptimo}%`} />
+                  <div className="h-full bg-pink-400" style={{ width: `${pctRapido}%` }} title={`Rápido/Acelerado: ${pctRapido}%`} />
+                </div>
+                <div className="flex justify-between items-center text-[10px] font-bold">
+                  <span className="text-emerald-300 font-mono">Óptimo: {pctOptimo.toFixed(1)}%</span>
+                  <span className="text-gray-400 font-mono">&lt;130: {pctLento.toFixed(0)}% · &gt;165: {pctRapido.toFixed(0)}%</span>
+                </div>
               </div>
-              <div className="flex justify-between items-center text-[10px] font-bold">
-                <span className="text-emerald-300 font-mono">Óptimo: {pctOptimo.toFixed(1)}%</span>
-                <span className="text-gray-400 font-mono">&lt;130: {pctLento.toFixed(0)}% · &gt;165: {pctRapido.toFixed(0)}%</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPpmDetalle(true)}
-                className="mt-3 w-full py-1.5 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-[10px] font-black uppercase tracking-wider text-cyan-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <AppleEmoji emoji="📊" className="w-3.5 h-3.5" />
-                <span>Inspeccionar PPM a Fondo</span>
-              </button>
             </div>
 
             {/* KPI 2: CASOS AUDITADOS & LECTURA VÁLIDA */}
-            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative overflow-hidden group hover:border-indigo-500/40 transition-all">
-              <div className="flex justify-between items-start mb-2">
+            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-4 shadow-xl relative overflow-hidden group hover:border-indigo-500/40 transition-all flex flex-col justify-between">
+              <div className="flex justify-between items-start mb-1.5">
                 <span className="text-[10px] font-black uppercase tracking-widest text-indigo-400">Casos Evaluados</span>
                 <span className="inline-flex items-center justify-center"><AppleEmoji emoji="📞" className="w-4 h-4" /></span>
               </div>
-              <div className="flex items-baseline justify-between gap-2 mb-2.5">
+              <div className="flex items-baseline justify-between gap-2 mb-2">
                 <div>
                   <span className="text-3xl sm:text-4xl font-black text-white font-mono leading-none">
                     {totalValidas.toLocaleString('es-CL')}
@@ -735,8 +872,8 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
             </div>
 
             {/* KPI 3: DURACIÓN DE AUDIO & DENSIDAD VERBAL */}
-            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative overflow-hidden group hover:border-sky-500/40 transition-all">
-              <div className="flex justify-between items-start mb-2">
+            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-4 shadow-xl relative overflow-hidden group hover:border-sky-500/40 transition-all flex flex-col justify-between">
+              <div className="flex justify-between items-start mb-1.5">
                 <span className="text-[10px] font-black uppercase tracking-widest text-sky-400">Duración &amp; Densidad</span>
                 <span className="inline-flex items-center justify-center"><AppleEmoji emoji="🎙️" className="w-4 h-4" /></span>
               </div>
@@ -775,26 +912,31 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
               )}
             </div>
 
-            {/* KPI 4: IMPACTO EN ZONA ÓPTIMA + COBERTURA */}
-            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-xl relative overflow-hidden group hover:border-emerald-500/40 transition-all">
-              <div className="flex justify-between items-start mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Efecto Zona Óptima</span>
+            {/* KPI 4: ZONA ACEPTABLE (PAUSADO + ÓPTIMO: 100-165 PPM) */}
+            <div className="bg-[#141d2f]/85 backdrop-blur-md border border-white/10 rounded-2xl p-4 shadow-xl relative overflow-hidden group hover:border-emerald-500/40 transition-all flex flex-col justify-between">
+              <div className="flex justify-between items-start mb-1.5">
+                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Zona Aceptable (100–165)</span>
                 <span className="inline-flex items-center justify-center"><AppleEmoji emoji="🎯" className="w-4 h-4" /></span>
               </div>
               <div className="flex items-baseline justify-between gap-2 mb-2">
                 <div>
                   <span className="text-3xl sm:text-4xl font-black text-emerald-300 font-mono leading-none">
-                    {Number(stats.optimo_copa_pct || stats.copa_avg || 0).toFixed(1)}%
+                    {zonaAceptableStats.pct.toFixed(1)}%
                   </span>
-                  <span className="text-[10px] text-gray-400 font-bold ml-1">COPA</span>
+                  <span className="text-[10px] text-gray-400 font-bold ml-1">en rango</span>
                 </div>
-                <span className="px-2 py-0.5 rounded-lg bg-purple-500/15 text-purple-200 border border-purple-400/30 text-[10px] font-black font-mono">
-                  Cal. {Number(stats.optimo_calidad_pct || stats.calidad_avg || 0).toFixed(1)}%
-                </span>
+                <div className="flex items-center gap-1">
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 text-[10px] font-black font-mono">
+                    COPA {Number(zonaAceptableStats.copa ?? stats.copa_avg ?? 0).toFixed(1)}%
+                  </span>
+                  <span className="px-2 py-0.5 rounded-lg bg-purple-500/15 text-purple-200 border border-purple-400/30 text-[10px] font-black font-mono">
+                    Cal {Number(zonaAceptableStats.calidad ?? stats.calidad_avg ?? 0).toFixed(1)}%
+                  </span>
+                </div>
               </div>
               <div className="flex justify-between items-center text-[10px] text-gray-400 font-medium">
-                <span>{Number(stats.ejecutivos_count || porEjecutivo.length)} ejec · {Number(stats.carteras_count || porEmpresa.length)} cart</span>
-                <span>{diasCount}d · ~{promDiario.toLocaleString('es-CL')}/d</span>
+                <span>Pausado + Óptimo (sin extremos)</span>
+                <span>{Number(stats.ejecutivos_count || porEjecutivo.length)} ejec · {diasCount}d</span>
               </div>
             </div>
           </div>
@@ -828,28 +970,53 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                   <p className="text-xs text-gray-400 font-medium mt-0.5">Cómo varía la efectividad y el abandono según la velocidad en palabras por minuto</p>
                 </div>
 
-                <div className="inline-flex items-center gap-1 bg-[#0B0F19] p-1 rounded-xl border border-white/10 flex-wrap">
-                  {[
-                    { id: 'impacto', label: 'Calidad · COPA · Cortes' },
-                    { id: 'pct', label: 'Volumen %' }
-                  ].map(m => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setChartMetric(m.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase transition-all cursor-pointer ${
-                        chartMetric === m.id
-                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
-                          : 'text-gray-400 hover:text-white border border-transparent'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowImpactHelp(v => !v)}
+                    className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase border transition-all cursor-pointer ${
+                      showImpactHelp
+                        ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/40'
+                        : 'bg-[#0B0F19] text-gray-400 border-white/10 hover:text-white'
+                    }`}
+                  >
+                    ? Cómo leer
+                  </button>
+                  <div className="inline-flex items-center gap-1 bg-[#0B0F19] p-1 rounded-xl border border-white/10 flex-wrap">
+                    {[
+                      { id: 'impacto', label: 'Calidad · COPA · Cortes' },
+                      ...(hasCrossMetrics ? [{ id: 'cruce', label: 'Riesgo · Emoción · Motivos' }] : []),
+                      { id: 'pct', label: 'Volumen %' }
+                    ].map(m => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setChartMetric(m.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase transition-all cursor-pointer ${
+                          chartMetric === m.id
+                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
+                            : 'text-gray-400 hover:text-white border border-transparent'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="h-[290px] md:h-[330px] w-full flex-1">
+              {showImpactHelp && (
+                <div className="mb-3 p-3 rounded-2xl bg-[#0B0F19]/90 border border-cyan-500/25 text-[11px] text-gray-300 leading-relaxed grid grid-cols-1 md:grid-cols-2 gap-2">
+                  <div>
+                    <span className="text-emerald-300 font-black">↑ Más alto es mejor:</span> en <b className="text-purple-300">Calidad</b>, <b className="text-emerald-300">COPA</b>, <b className="text-emerald-300">Señal Positiva</b> y <b className="text-sky-300">Captura de Motivos</b>, barras altas indican mejor gestión.
+                  </div>
+                  <div>
+                    <span className="text-rose-300 font-black">↓ Más bajo es mejor:</span> en <b className="text-rose-300">Cortes Abruptos</b>, <b className="text-rose-300">Riesgo</b> y <b className="text-amber-300">Tensión</b>, barras bajas indican menos fricción. Haz clic en una tarjeta inferior para filtrar una banda.
+                  </div>
+                </div>
+              )}
+
+              <div className="h-[320px] md:h-[345px] w-full shrink-0">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={segmentosFiltrados}
@@ -888,6 +1055,21 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                           </Bar>
                         )}
                       </>
+                    ) : chartMetric === 'cruce' ? (
+                      <>
+                        <Bar dataKey="riesgo_pct" name="Riesgo %" fill="#f43f5e" radius={[5, 5, 0, 0]} maxBarSize={22} isAnimationActive={false}>
+                          <LabelList dataKey="riesgo_pct" position="top" formatter={(v) => `${Number(v || 0).toFixed(1)}%`} style={{ fill: '#fda4af', fontSize: 9, fontWeight: 900, fontFamily: 'monospace' }} />
+                        </Bar>
+                        <Bar dataKey="tension_pct" name="Tensión %" fill="#f59e0b" radius={[5, 5, 0, 0]} maxBarSize={22} isAnimationActive={false}>
+                          <LabelList dataKey="tension_pct" position="top" formatter={(v) => `${Number(v || 0).toFixed(1)}%`} style={{ fill: '#fcd34d', fontSize: 9, fontWeight: 900, fontFamily: 'monospace' }} />
+                        </Bar>
+                        <Bar dataKey="positiva_pct" name="Positiva %" fill="#10b981" radius={[5, 5, 0, 0]} maxBarSize={22} isAnimationActive={false}>
+                          <LabelList dataKey="positiva_pct" position="top" formatter={(v) => `${Number(v || 0).toFixed(1)}%`} style={{ fill: '#6ee7b7', fontSize: 9, fontWeight: 900, fontFamily: 'monospace' }} />
+                        </Bar>
+                        <Bar dataKey="motivo_pct" name="Motivos %" fill="#38bdf8" radius={[5, 5, 0, 0]} maxBarSize={22} isAnimationActive={false}>
+                          <LabelList dataKey="motivo_pct" position="top" formatter={(v) => `${Number(v || 0).toFixed(1)}%`} style={{ fill: '#7dd3fc', fontSize: 9, fontWeight: 900, fontFamily: 'monospace' }} />
+                        </Bar>
+                      </>
                     ) : (
                       <Bar dataKey="pct" name="Volumen %" radius={[6, 6, 0, 0]} maxBarSize={48} isAnimationActive={false}>
                         <LabelList
@@ -906,48 +1088,77 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
               </div>
 
               <div className="mt-2 pt-3 border-t border-white/10 flex flex-wrap justify-between items-center gap-2 text-[11px] text-gray-400">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="flex items-center gap-1.5 text-purple-300 font-bold"><span className="w-2 h-2 rounded-full bg-purple-500"></span> Calidad Pauta</span>
-                  <span className="flex items-center gap-1.5 text-emerald-300 font-bold"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> Compromiso (COPA)</span>
-                  <span className="flex items-center gap-1.5 text-rose-300 font-bold"><span className="w-2 h-2 rounded-full bg-rose-500"></span> Cortes Abruptos</span>
-                </div>
-                <span className="text-[10px] text-gray-500">La banda Óptima (130–165 PPM) maximiza COPA y minimiza cortes</span>
+                {chartMetric === 'cruce' ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="flex items-center gap-1.5 text-rose-300 font-bold"><span className="w-2 h-2 rounded-full bg-rose-500"></span> Riesgo Normativo</span>
+                    <span className="flex items-center gap-1.5 text-amber-300 font-bold"><span className="w-2 h-2 rounded-full bg-amber-500"></span> Tensión Emocional</span>
+                    <span className="flex items-center gap-1.5 text-emerald-300 font-bold"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> Señal Positiva</span>
+                    <span className="flex items-center gap-1.5 text-sky-300 font-bold"><span className="w-2 h-2 rounded-full bg-sky-400"></span> Captura Motivos</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="flex items-center gap-1.5 text-purple-300 font-bold"><span className="w-2 h-2 rounded-full bg-purple-500"></span> Calidad Pauta (↑)</span>
+                    <span className="flex items-center gap-1.5 text-emerald-300 font-bold"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> Compromiso COPA (↑)</span>
+                    <span className="flex items-center gap-1.5 text-rose-300 font-bold"><span className="w-2 h-2 rounded-full bg-rose-500"></span> Cortes Abruptos (↓)</span>
+                  </div>
+                )}
+                <span className="text-[10px] text-gray-500">La banda Óptima (130–165 PPM) equilibra adherencia, claridad y menor fricción</span>
               </div>
             </div>
 
-            {/* RADIALES POR BANDA DE VELOCIDAD */}
+            {/* PANEL DE VALOR: DIAGNÓSTICO ZONA ACEPTABLE VS BANDAS EXTREMAS + CRUCE MULTI-MÓDULO */}
             <div className="xl:col-span-4 bg-[#141d2f]/85 backdrop-blur-md p-5 md:p-6 rounded-3xl border border-white/10 shadow-2xl flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <h3 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
-                    <AppleEmoji emoji="🎚️" className="w-4 h-4" /> Distribución por Banda PPM
+                    <AppleEmoji emoji="🎯" className="w-4 h-4" /> Aceptable vs Extremos
                   </h3>
-                  {bandaFiltro !== 'todas' ? (
-                    <button
-                      type="button"
-                      onClick={() => setBandaFiltro('todas')}
-                      className="text-[10px] font-black uppercase text-cyan-400 hover:text-cyan-300 cursor-pointer"
-                    >
-                      Todas ✕
-                    </button>
-                  ) : (
-                    <span className="text-[10px] font-bold text-gray-400">5 Bandas</span>
-                  )}
+                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    100–165 PPM
+                  </span>
                 </div>
                 <p className="text-[11px] text-gray-400 mb-3">
-                  Clic para filtrar banda · clic de nuevo para ver todas
+                  Comparativa de <b className="text-emerald-300">Pausado + Óptimo</b> frente a extremos (&lt;100 o &gt;200 PPM) en los 4 módulos
                 </p>
+
+                <div className="space-y-2">
+                  {diagnosticoRitmo.items.map(item => {
+                    const diff = Number(item.opt) - Number(item.ext);
+                    const favorable = item.higherBetter ? diff >= 0 : diff <= 0;
+                    const diffTxt = `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} pts`;
+                    return (
+                      <div key={item.key} className="bg-[#0B0F19]/80 border border-white/10 rounded-2xl px-3 py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className={`text-[11px] font-black ${item.color}`}>{item.label}</div>
+                          <div className="text-[10px] font-mono text-gray-400">
+                            Acep: <b className="text-white">{Number(item.opt).toFixed(1)}%</b> · Ext: <b className="text-gray-300">{Number(item.ext).toFixed(1)}%</b>
+                          </div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-lg font-mono text-[10px] font-black border shrink-0 ${
+                          favorable
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                        }`}>
+                          {diffTxt}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="space-y-2 flex-1 flex flex-col justify-center">
-                {segmentos.map(band => (
-                  <PpmRadialGauge
-                    key={band.id}
-                    band={band}
-                    active={bandaFiltro === band.id}
-                    onClick={() => setBandaFiltro(bandaFiltro === band.id ? 'todas' : band.id)}
-                  />
-                ))}
+              <div className="mt-4 pt-3 border-t border-white/10 bg-[#0B0F19]/60 rounded-2xl p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
+                  <span className="text-cyan-300">Foco de Coaching</span>
+                  <span className="text-gray-400 font-mono">{diagnosticoRitmo.fueraPct.toFixed(0)}% fuera (100–165)</span>
+                </div>
+                <p className="text-[11px] text-gray-200 font-bold leading-snug">
+                  {diagnosticoRitmo.foco}
+                </p>
+                <div className="flex items-center justify-between text-[10px] font-mono text-gray-400">
+                  <span>🐢 &lt;100 PPM: <b className="text-amber-300">{diagnosticoRitmo.lentoTotal.toLocaleString('es-CL')}</b></span>
+                  <span>⚡ &gt;165 PPM: <b className="text-pink-300">{diagnosticoRitmo.rapidoTotal.toLocaleString('es-CL')}</b></span>
+                </div>
               </div>
             </div>
           </div>
@@ -959,7 +1170,7 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                 <AppleEmoji emoji="⏱️" className="w-4 h-4" /> Desglose por Banda de Velocidad ({segmentosFiltrados.length} Bandas)
               </h4>
               <span className="text-[11px] text-gray-400 font-medium">
-                Verde en Zona Óptima (130–165 PPM) · Ámbar/Rojo cuando la velocidad degrada calidad o dispara cortes
+                Haz clic en cualquier tarjeta para filtrar el gráfico superior · Verde = Zona Óptima (130–165 PPM)
               </span>
             </div>
 
@@ -968,6 +1179,7 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                 const meta = BAND_META[band.id] || BAND_META.optimo;
                 const isOpt = band.id === 'optimo';
                 const isCrit = band.id === 'lento' || band.id === 'acelerado';
+                const isSelected = bandaFiltro === band.id;
 
                 const cardCls = isOpt
                   ? 'bg-gradient-to-br from-emerald-500/[0.12] via-[#141d2f]/90 to-[#0d1527]/95 border-emerald-500/35 hover:border-emerald-400/60'
@@ -976,7 +1188,12 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                   : 'bg-gradient-to-br from-cyan-500/[0.06] via-[#141d2f]/90 to-[#0d1527]/95 border-white/10 hover:border-white/25';
 
                 return (
-                  <div key={band.id} className={`backdrop-blur-md p-5 rounded-3xl border transition-all duration-300 flex flex-col justify-between ${cardCls}`}>
+                  <button
+                    type="button"
+                    key={band.id}
+                    onClick={() => setBandaFiltro(isSelected ? 'todas' : band.id)}
+                    className={`text-left cursor-pointer backdrop-blur-md p-5 rounded-3xl border transition-all duration-300 flex flex-col justify-between ${cardCls} ${isSelected ? 'ring-2 ring-cyan-400/70' : ''}`}
+                  >
                     <div>
                       <div className="flex justify-between items-start gap-2 mb-3">
                         <span className={`text-[10px] font-black uppercase tracking-wider ${meta.textCls}`}>
@@ -1031,7 +1248,7 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                         </div>
                       </div>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -1302,6 +1519,26 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
             </div>
           </div>
 
+          <EjecutivosComparativaChart
+            title="Comparativa de Ejecutivos por Banda de Velocidad (PPM)"
+            subtitleNoun="bandas PPM"
+            entityKey="NOMBRE_EJECUTIVO"
+            rankingFiltrado={rankingFiltrado}
+            rankingColumns={rankingCompareColumns}
+            comparedExecs={comparedExecs}
+            comparePreset={comparePreset}
+            setComparePreset={setComparePreset}
+            showTeamAvgLine={showTeamAvgLine}
+            setShowTeamAvgLine={setShowTeamAvgLine}
+            compareChartType={compareChartType}
+            setCompareChartType={setCompareChartType}
+            toggleCompareExec={toggleCompareExec}
+            topPresetLabel="Mayor % Óptimo (5)"
+            bottomPresetLabel="Menor % Óptimo (5)"
+            formatScore={(e) => `${Number(e?.PPM || 0).toFixed(0)} PPM`}
+            decimals={1}
+          />
+
           <div className="bg-[#141d2f]/85 backdrop-blur-md rounded-3xl border border-white/10 shadow-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full table-fixed text-left text-xs">
@@ -1314,7 +1551,7 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                   {rankingColumns.map(col => (
                     <col key={`col-${col.key}`} className="w-[92px]" />
                   ))}
-                  <col className="w-[86px]" />
+                  <col className="w-[138px]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-white/10 bg-[#0B0F19] text-[10px] font-black uppercase tracking-wider text-gray-400">
@@ -1435,13 +1672,27 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                           })}
 
                           <td className="py-3 px-2 text-center border-l border-white/10 whitespace-nowrap">
-                            <button
-                              onClick={() => setSelectedExecutive(exec)}
-                              className="px-2.5 py-1.5 rounded-xl bg-[#0B0F19] text-cyan-400 hover:text-white hover:bg-cyan-600 border border-cyan-500/30 transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1"
-                            >
-                              <AppleEmoji emoji="⏱️" className="w-3.5 h-3.5" />
-                              <span>Ficha</span>
-                            </button>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleCompareExec(exec.NOMBRE_EJECUTIVO)}
+                                title={compareColorMap.has(exec.NOMBRE_EJECUTIVO) ? 'Quitar del gráfico comparativo' : 'Agregar al gráfico comparativo'}
+                                className={`px-2 py-1.5 rounded-xl border transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer ${
+                                  compareColorMap.has(exec.NOMBRE_EJECUTIVO)
+                                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-400/50'
+                                    : 'bg-[#0B0F19] text-gray-400 hover:text-cyan-300 border-white/10 hover:border-cyan-500/35'
+                                }`}
+                              >
+                                {compareColorMap.has(exec.NOMBRE_EJECUTIVO) ? '✓' : '+ Comp'}
+                              </button>
+                              <button
+                                onClick={() => setSelectedExecutive(exec)}
+                                className="px-2 py-1.5 rounded-xl bg-[#0B0F19] text-cyan-400 hover:text-white hover:bg-cyan-600 border border-cyan-500/30 transition-all font-black text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <AppleEmoji emoji="⏱️" className="w-3.5 h-3.5" />
+                                <span>Ficha</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1469,6 +1720,29 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
             </span>
           </div>
 
+          <EjecutivosComparativaChart
+            title="Comparativa de Carteras por Banda de Velocidad (PPM)"
+            subtitleNoun="bandas PPM"
+            entityKey="EMPRESA"
+            entityPlural="carteras"
+            autoPresetLabel="Primeras"
+            hintLocationText="en cada tarjeta"
+            rankingFiltrado={porEmpresa}
+            rankingColumns={rankingCompareColumns}
+            comparedExecs={comparedCarteras}
+            comparePreset={carterasComparePreset}
+            setComparePreset={setCarterasComparePreset}
+            showTeamAvgLine={carterasShowTeamAvgLine}
+            setShowTeamAvgLine={setCarterasShowTeamAvgLine}
+            compareChartType={carterasCompareChartType}
+            setCompareChartType={setCarterasCompareChartType}
+            toggleCompareExec={toggleCompareCartera}
+            topPresetLabel="Mayor % Óptimo (5)"
+            bottomPresetLabel="Menor % Óptimo (5)"
+            formatScore={(c) => `${Number(c?.PPM || 0).toFixed(0)} PPM`}
+            decimals={1}
+          />
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {porEmpresa.map((cartera) => {
               const ppm = Number(cartera.PPM || 0);
@@ -1494,9 +1768,23 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                           </span>
                         </div>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase border ${band.badge.cls}`}>
-                        {band.segmento}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleCompareCartera(cartera.EMPRESA)}
+                          title={carterasCompareColorMap.has(cartera.EMPRESA) ? 'Quitar del gráfico comparativo' : 'Agregar al gráfico comparativo'}
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                            carterasCompareColorMap.has(cartera.EMPRESA)
+                              ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-400/50'
+                              : 'bg-[#0B0F19] text-gray-400 hover:text-cyan-300 border-white/10 hover:border-cyan-500/35'
+                          }`}
+                        >
+                          {carterasCompareColorMap.has(cartera.EMPRESA) ? '✓' : '+ Comp'}
+                        </button>
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase border ${band.badge.cls}`}>
+                          {band.segmento}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex items-baseline justify-between mb-4 bg-[#0B0F19] p-3 rounded-xl border border-white/10">
@@ -1504,14 +1792,16 @@ GESTIONES: ${Number(exec.total_gestiones || 0).toLocaleString()} | DURACIÓN PRO
                       <span className="text-2xl font-black text-cyan-300 font-mono">{ppm.toFixed(1)} <span className="text-xs text-gray-400">PPM</span></span>
                     </div>
 
-                    <div className="space-y-2 mb-4">
+                    <div className="space-y-1.5 mb-4">
                       {[
-                        { label: '🎯 En Zona Óptima (130-165)', val: opt, bar: 'bg-emerald-400', text: 'text-emerald-300' },
-                        { label: '📋 Calidad Pauta', val: Number(cartera.calidad_pct || 0), bar: 'bg-purple-400', text: 'text-purple-300' },
-                        { label: '🤝 Compromiso (COPA)', val: Number(cartera.copa_pct || 0), bar: 'bg-cyan-400', text: 'text-cyan-300' }
+                        { label: '🐢 Lento (<100)', val: Number(cartera.pct_lento || 0), bar: 'bg-rose-400', text: 'text-rose-300' },
+                        { label: '🎙️ Pausado (100–129)', val: Number(cartera.pct_pausado || 0), bar: 'bg-amber-400', text: 'text-amber-300' },
+                        { label: '🎯 Óptimo (130–165)', val: opt, bar: 'bg-emerald-400', text: 'text-emerald-300' },
+                        { label: '⚡ Rápido (166–200)', val: Number(cartera.pct_rapido || 0), bar: 'bg-cyan-400', text: 'text-cyan-300' },
+                        { label: '🔥 Acelerado (>200)', val: Number(cartera.pct_acelerado || 0), bar: 'bg-pink-400', text: 'text-pink-300' }
                       ].map(b => (
                         <div key={b.label}>
-                          <div className="flex justify-between text-[10px] font-bold mb-1">
+                          <div className="flex justify-between text-[10px] font-bold mb-0.5">
                             <span className={b.text}>{b.label}</span>
                             <span className="text-white font-mono">{b.val.toFixed(1)}%</span>
                           </div>

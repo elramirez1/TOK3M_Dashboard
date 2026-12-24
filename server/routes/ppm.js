@@ -182,6 +182,29 @@ async function queryFromSqlite(query) {
         const execBuckets = new Map();
         const empBuckets = new Map();
         const contBuckets = new Map();
+        const crossByBand = new Map();
+
+        const rawFilter = buildSqlFilter(
+            query,
+            { ymd: 'YMD', emp: 'EMPRESA', eje: '[NOMBRE EJECUTIVO]', con: '[CODIGO CONTACTO]' },
+            minDur,
+            false
+        );
+        const crossWhere = rawFilter.whereSql
+            ? `${rawFilter.whereSql} AND ${VALID_PPM}`
+            : `WHERE ${VALID_PPM}`;
+        const crossPromise = querySqliteAll(db, `
+            SELECT
+                ${BAND_ID_SQL} as banda,
+                COUNT(*) as n_cross,
+                SUM(CASE WHEN COALESCE(INSULTO,0) + COALESCE(RECLAMO,0) + COALESCE(INCUMPLIMIENTO,0) + COALESCE(EQUIVOCADO,0) + COALESCE(YA_PAGO,0) > 0 THEN 1 ELSE 0 END) as sum_riesgo,
+                SUM(CASE WHEN COALESCE(ENOJO,0) + COALESCE(SATURACION,0) + COALESCE(EVASION,0) + COALESCE(PREOCUPACION,0) + COALESCE(TRISTEZA,0) + COALESCE(MIEDO,0) > 0 THEN 1 ELSE 0 END) as sum_tension,
+                SUM(CASE WHEN COALESCE(COLABORACION,0) + COALESCE(ALIVIO,0) > 0 THEN 1 ELSE 0 END) as sum_positiva,
+                SUM(CASE WHEN COALESCE(MOTIVO,0) = 1 THEN 1 ELSE 0 END) as sum_motivo
+            FROM TRANSCRIPCION_PROCESADA
+            ${crossWhere}
+            GROUP BY 1
+        `, rawFilter.params).catch(() => []);
 
         if (canUsePreAgg) {
             const { whereSql, params } = buildSqlFilter(
@@ -191,12 +214,16 @@ async function queryFromSqlite(query) {
                 true
             );
 
-            const [dayRows, execRows, empRows, contRows] = await Promise.all([
+            const [dayRows, execRows, empRows, contRows, crossRows] = await Promise.all([
                 querySqliteAll(db, `SELECT ymd as k, banda, ${PRE_AGG_COLS_SQL} FROM resumen_ppm ${whereSql} GROUP BY 1, 2`, params),
                 querySqliteAll(db, `SELECT nombre_ejecutivo as k, banda, ${PRE_AGG_COLS_SQL} FROM resumen_ppm ${whereSql} GROUP BY 1, 2`, params),
                 querySqliteAll(db, `SELECT empresa as k, banda, ${PRE_AGG_COLS_SQL} FROM resumen_ppm ${whereSql} GROUP BY 1, 2`, params),
-                querySqliteAll(db, `SELECT codigo_contacto as k, banda, ${PRE_AGG_COLS_SQL} FROM resumen_ppm ${whereSql} GROUP BY 1, 2`, params)
+                querySqliteAll(db, `SELECT codigo_contacto as k, banda, ${PRE_AGG_COLS_SQL} FROM resumen_ppm ${whereSql} GROUP BY 1, 2`, params),
+                crossPromise
             ]);
+            for (const cr of crossRows) {
+                if (cr.banda) crossByBand.set(cr.banda, cr);
+            }
 
             for (const r of dayRows) {
                 addRowToBucket(globalBucket, r);
@@ -285,6 +312,10 @@ async function queryFromSqlite(query) {
                     addRowToBucket(contBuckets.get(ck), r);
                 }
             }
+            const crossRows = await crossPromise;
+            for (const cr of crossRows) {
+                if (cr.banda) crossByBand.set(cr.banda, cr);
+            }
         }
 
         const totalValidas = globalBucket.n_valid;
@@ -292,6 +323,8 @@ async function queryFromSqlite(query) {
 
         const segmentos = BANDS_META.map(b => {
             const bk = bandBuckets.get(b.id);
+            const cr = crossByBand.get(b.id);
+            const nc = Number(cr?.n_cross || 0);
             return {
                 id: b.id,
                 segmento: b.segmento,
@@ -303,7 +336,11 @@ async function queryFromSqlite(query) {
                 dur_avg: bk.n_dur > 0 ? round1(bk.sum_dur / bk.n_dur) : 0,
                 calidad_pct: bk.n_eval > 0 ? round1((bk.sum_eval * 100) / bk.n_eval) : 0,
                 copa_pct: bk.n > 0 ? round1((bk.sum_copa * 100) / bk.n) : 0,
-                corte_pct: bk.n > 0 ? round1((bk.sum_corte * 100) / bk.n) : 0
+                corte_pct: bk.n > 0 ? round1((bk.sum_corte * 100) / bk.n) : 0,
+                riesgo_pct: nc > 0 ? round1((Number(cr.sum_riesgo || 0) * 100) / nc) : null,
+                tension_pct: nc > 0 ? round1((Number(cr.sum_tension || 0) * 100) / nc) : null,
+                positiva_pct: nc > 0 ? round1((Number(cr.sum_positiva || 0) * 100) / nc) : null,
+                motivo_pct: nc > 0 ? round1((Number(cr.sum_motivo || 0) * 100) / nc) : null
             };
         });
 
@@ -491,7 +528,11 @@ async function queryFromMaster(pool, query) {
             dur_avg: null,
             calidad_pct: round1(s.calidad_pct),
             copa_pct: round1(s.copa_pct),
-            corte_pct: null
+            corte_pct: null,
+            riesgo_pct: null,
+            tension_pct: null,
+            positiva_pct: null,
+            motivo_pct: null
         };
     });
 
