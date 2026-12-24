@@ -48,7 +48,16 @@ const NOMBRES_ITEMS_CHECKLIST = {
   cierre_formal_y_compromiso: '7. Cierre Formal y Despedida'
 };
 
-const AuditoriaIA = ({ fechaInicio, fechaFin, empsSel = [], ejesSel = [], contSel = [], onNavigateToPipeline }) => {
+const AuditoriaIA = ({
+  fechaInicio,
+  fechaFin,
+  empsSel = [],
+  ejesSel = [],
+  contSel = [],
+  initialFiltroRapido = null,
+  onConsumeInitialFiltro = null,
+  onNavigateToPipeline,
+}) => {
   const [activeTab, setActiveTab] = useState('alertas'); // 'alertas' | 'acuerdos' | 'explorador'
   const [resumen, setResumen] = useState(null);
   const [llamadas, setLlamadas] = useState([]);
@@ -56,7 +65,18 @@ const AuditoriaIA = ({ fechaInicio, fechaFin, empsSel = [], ejesSel = [], contSe
   const [cargando, setCargando] = useState(true);
 
   // Foco por defecto en ALERTAS, ERRORES Y DISCREPANCIAS ("Caja Negra")
-  const [filtroRapido, setFiltroRapido] = useState('alertas');
+  const [filtroRapido, setFiltroRapido] = useState(initialFiltroRapido || 'alertas');
+
+  useEffect(() => {
+    if (initialFiltroRapido) {
+      setFiltroRapido(initialFiltroRapido);
+      setActiveTab('explorador');
+      onConsumeInitialFiltro?.();
+      setTimeout(() => {
+        bandejaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 250);
+    }
+  }, [initialFiltroRapido, onConsumeInitialFiltro]);
   const [falloItemSel, setFalloItemSel] = useState('');
   const [tipoRiesgoSel, setTipoRiesgoSel] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -94,6 +114,7 @@ const AuditoriaIA = ({ fechaInicio, fechaFin, empsSel = [], ejesSel = [], contSe
       limit: pagination.limit
     };
     if (filtroRapido === 'alertas') p.soloAlertas = '1';
+    if (filtroRapido === 'escaladas') p.soloEscaladas = '1';
     if (filtroRapido === 'firmes') p.acuerdo = 'COMPROMISO_FIRME';
     if (filtroRapido === 'riesgo') p.riesgo = '1';
     if (filtroRapido === 'baja_calidad') p.notaMax = 69.9;
@@ -685,6 +706,7 @@ ${detalleFicha.justificacion_ia}
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: 'alertas', label: '🚨 Solo Alertas y Errores' },
+                { id: 'escaladas', label: '🧠 Escaladas Capa 1+2' },
                 { id: 'riesgo', label: '⚖️ Ley / Riesgo' },
                 { id: 'baja_calidad', label: '📉 Nota < 70%' },
                 { id: 'todos', label: '📋 Todas (incl. Correctas)' },

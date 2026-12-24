@@ -527,7 +527,8 @@ const Calidad = ({
   excludedVars = [],
   rulesVersion = 0,
   onExcludedVarsChange,
-  onRulesUpdated
+  onRulesUpdated,
+  onOpenAuditoriaIA = null,
 }) => {
   const [tab, setTab] = useState('protocolo'); // 'protocolo' | 'ranking' | 'carteras' | 'evolucion'
   const [faseFiltro, setFaseFiltro] = useState('todas');
@@ -564,6 +565,8 @@ const Calidad = ({
   const [savingRules, setSavingRules] = useState(false);
   const [rulesToast, setRulesToast] = useState('');
   const [resumenKpi, setResumenKpi] = useState(null);
+  const [coberturaCapas, setCoberturaCapas] = useState(null);
+  const [capasOpen, setCapasOpen] = useState(true);
 
   const formatDurCorta = (sec) => {
     if (sec === null || sec === undefined || Number.isNaN(Number(sec))) return '—';
@@ -651,8 +654,14 @@ const Calidad = ({
         if (empsSel && empsSel.length > 0) params.append('empresas', empsSel.join(','));
         if (ejesSel && ejesSel.length > 0) params.append('ejecutivos', ejesSel.join(','));
         if (contSel && contSel.length > 0) params.append('contactos', contSel.join(','));
-        const res = await api.get(`/calidad/resumen-kpi?${params.toString()}`).catch(() => ({ data: null }));
-        if (isMounted && res.data) setResumenKpi(res.data);
+        const [res, capasRes] = await Promise.all([
+          api.get(`/calidad/resumen-kpi?${params.toString()}`).catch(() => ({ data: null })),
+          api.get(`/calidad/cobertura-capas?${params.toString()}`).catch(() => ({ data: null }))
+        ]);
+        if (isMounted) {
+          if (res.data) setResumenKpi(res.data);
+          setCoberturaCapas(capasRes.data || null);
+        }
       } catch (err) {
         console.error('Error cargando resumen KPI de calidad:', err);
       }
@@ -1590,6 +1599,154 @@ ${peores.map(p => `  • ${p.name}: ${p.score}% (${p.fase})`).join('\n')}
           </div>
         );
       })()}
+
+      {/* PANEL DE ARQUITECTURA EN 3 CAPAS (DETERMINISTA · ML · IA) */}
+      {coberturaCapas?.available && coberturaCapas.total_capa1 > 0 && (
+        <div className="bg-[#141d2f]/80 backdrop-blur-md border border-indigo-500/25 rounded-2xl p-4 sm:p-5 shadow-xl">
+          <div className={`flex flex-col lg:flex-row lg:items-center justify-between gap-2 ${capasOpen ? 'mb-3' : ''}`}>
+            <button
+              type="button"
+              onClick={() => setCapasOpen(prev => !prev)}
+              className="text-left flex-1 cursor-pointer group"
+              title={capasOpen ? 'Contraer panel de 3 capas' : 'Expandir panel de 3 capas'}
+            >
+              <div className="flex items-center gap-2 flex-wrap">
+                <AppleEmoji emoji="🧠" className="w-4 h-4" />
+                <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-white group-hover:text-cyan-300 transition-colors">
+                  Arquitectura de Análisis en 3 Capas (Determinista · ML · IA)
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono">
+                  {coberturaCapas.concluyentes_pct}% Concluyente · {coberturaCapas.escalados_pct}% Escalado a IA
+                </span>
+                {!capasOpen && coberturaCapas.ml_confianza_prom !== null && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-[#0B0F19] text-gray-300 border border-white/10 font-mono">
+                    Confianza ML: {coberturaCapas.ml_confianza_prom}%
+                  </span>
+                )}
+              </div>
+              {capasOpen && (
+                <p className="text-[11px] text-gray-400 mt-1">
+                  La <b className="text-gray-200">Capa 1 (Determinista)</b> evalúa el 100% con reglas exactas de protocolo; la{' '}
+                  <b className="text-cyan-300">Capa 2 (ML en CPU)</b> mide la confianza estadística y filtra casos ambiguos o riesgosos para que la{' '}
+                  <b className="text-purple-300">Capa 3 (IA Qwen 2.5)</b> audite semánticamente solo ese subconjunto no concluyente más muestra de coaching.
+                </p>
+              )}
+            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {capasOpen && coberturaCapas.ml_confianza_prom !== null && (
+                <div className="px-3 py-1.5 rounded-xl bg-[#0B0F19] border border-cyan-500/30 text-right">
+                  <div className="text-[9px] font-black uppercase tracking-widest text-cyan-400">Confianza Promedio ML</div>
+                  <div className="text-lg font-black font-mono text-white leading-tight">{coberturaCapas.ml_confianza_prom}%</div>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setCapasOpen(prev => !prev)}
+                className="px-2.5 py-1.5 rounded-xl bg-[#0B0F19] hover:bg-white/10 border border-white/10 text-[10px] font-black uppercase tracking-wider text-gray-300 hover:text-white cursor-pointer transition-all"
+              >
+                {capasOpen ? 'Contraer ▲' : 'Expandir ▼'}
+              </button>
+            </div>
+          </div>
+
+          {capasOpen && (
+            <>
+              {/* Barra de flujo Capa 1+2 vs Escalado Capa 3 */}
+          <div className="mb-3.5">
+            <div className="w-full h-2.5 rounded-full bg-[#0B0F19] overflow-hidden flex border border-white/10">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-700"
+                style={{ width: `${Math.min(100, coberturaCapas.concluyentes_pct)}%` }}
+                title={`Concluyente en Capa 1+2: ${coberturaCapas.concluyentes_total.toLocaleString('es-CL')} llamadas (${coberturaCapas.concluyentes_pct}%)`}
+              />
+              <div
+                className="h-full bg-gradient-to-r from-purple-500 to-amber-400 transition-all duration-700"
+                style={{ width: `${Math.min(100, coberturaCapas.escalados_pct)}%` }}
+                title={`Escalado a Capa 3 IA: ${coberturaCapas.escalados_total.toLocaleString('es-CL')} llamadas (${coberturaCapas.escalados_pct}%)`}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            {/* Capa 1 */}
+            <div className="bg-[#0B0F19]/80 border border-emerald-500/20 rounded-xl p-3">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400">Capa 1 · Determinista</span>
+                <span className="text-[10px] font-mono font-bold text-emerald-300">100% volumen</span>
+              </div>
+              <div className="text-base font-black font-mono text-white">
+                {coberturaCapas.total_capa1.toLocaleString('es-CL')} <span className="text-[10px] font-sans font-normal text-gray-400">llamadas</span>
+              </div>
+              <p className="text-[10px] text-gray-400 mt-1">
+                Audita las 16 variables de pauta QA por posición y diccionarios exactos. Nota oficial: <b className="text-white">{totalFinal}%</b>.
+              </p>
+            </div>
+
+            {/* Capa 2 */}
+            <div className="bg-[#0B0F19]/80 border border-cyan-500/20 rounded-xl p-3">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-cyan-400">Capa 2 · ML CPU (Filtro)</span>
+                <span className="text-[10px] font-mono font-bold text-cyan-300">
+                  {coberturaCapas.concluyentes_pct}% resuelto
+                </span>
+              </div>
+              <div className="text-base font-black font-mono text-white">
+                {coberturaCapas.concluyentes_total.toLocaleString('es-CL')}{' '}
+                <span className="text-[10px] font-sans font-normal text-gray-400">concluyentes sin IA</span>
+              </div>
+              <p className="text-[10px] text-gray-400 mt-1">
+                Confianza media <b className="text-cyan-300">{coberturaCapas.ml_confianza_prom ?? '—'}%</b>. Deriva a IA solo el{' '}
+                <b className="text-amber-300">{coberturaCapas.escalados_pct}%</b> no concluyente o crítico.
+              </p>
+            </div>
+
+            {/* Capa 3 (clickable para ir directo a Auditoría IA filtrada a escaladas) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenAuditoriaIA) {
+                  onOpenAuditoriaIA('escaladas');
+                } else {
+                  setEvidenciaModal({
+                    open: true,
+                    tipo: 'ESCALAR_LLM',
+                    title: `Casos Escalados a Capa 3 IA (${coberturaCapas.escalados_total.toLocaleString('es-CL')})`,
+                    subtitle: 'Llamadas no concluyentes, posible falso CP, baja confianza ML (<58%) o riesgo verbal derivadas a Qwen',
+                  });
+                }
+              }}
+              title="Clic para abrir el módulo Auditoría IA con los resultados de estas llamadas"
+              className="text-left bg-[#0B0F19]/80 hover:bg-[#13192c] border border-purple-500/25 hover:border-purple-400/60 rounded-xl p-3 cursor-pointer transition-all group"
+            >
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-purple-300">Capa 3 · IA Semántica (Qwen)</span>
+                <span className="text-[10px] font-mono font-bold text-purple-300 group-hover:text-white transition-colors">
+                  {coberturaCapas.escalados_pct}% · Ir a Auditoría IA →
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="text-base font-black font-mono text-white">
+                  {coberturaCapas.escalados_total.toLocaleString('es-CL')}{' '}
+                  <span className="text-[10px] font-sans font-normal text-gray-400">escaladas a IA</span>
+                </div>
+                {coberturaCapas.ia_nota_prom !== null && (
+                  <span className="text-[10px] font-mono font-bold text-purple-300">
+                    Nota IA: {coberturaCapas.ia_nota_prom}%
+                  </span>
+                )}
+              </div>
+              <p className="text-[10px] text-gray-400 mt-1">
+                Motivos: <b className="text-rose-300">{coberturaCapas.motivos_escalado.riesgo.toLocaleString('es-CL')}</b> riesgo ·{' '}
+                <b className="text-amber-300">{coberturaCapas.motivos_escalado.falso_cp.toLocaleString('es-CL')}</b> posible falso CP ·{' '}
+                <b className="text-cyan-300">{coberturaCapas.motivos_escalado.baja_confianza.toLocaleString('es-CL')}</b> baja conf. (&lt;58%).{' '}
+                <span className="text-gray-500">({coberturaCapas.ia_auditadas_total.toLocaleString('es-CL')} fichas en BD IA incl. coaching)</span>
+              </p>
+            </button>
+          </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* SUB-TAB 1: PROTOCOLO & 4 FASES DE COBRANZA */}

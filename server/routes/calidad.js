@@ -487,6 +487,100 @@ router.get('/embudo-corte', async (req, res) => {
     });
 });
 
+// Cobertura y flujo entre Capa 1 (Determinista), Capa 2 (ML CPU) y Capa 3 (IA Qwen)
+router.get('/cobertura-capas', async (req, res) => {
+    const DB_PATH = process.env.SQLITE_DB_PATH || 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
+    if (!fs.existsSync(DB_PATH)) {
+        return res.json({ available: false });
+    }
+    const sqlite3 = require('sqlite3').verbose();
+    const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY, (openErr) => {
+        if (openErr) return res.json({ available: false });
+
+        const { whereSql, params } = buildTransProcFilter(req.query);
+
+        // Construir filtro equivalente para TRANSCRIPCION_IA
+        const { inicio, fin, empresas, ejecutivos, contactos } = req.query || {};
+        const iaWhere = [];
+        const iaParams = [];
+        if (inicio && fin) {
+            iaWhere.push('fecha_gestion BETWEEN ? AND ?');
+            iaParams.push(parseInt(inicio.replace(/-/g, ''), 10), parseInt(fin.replace(/-/g, ''), 10));
+        }
+        if (empresas) {
+            const arr = String(empresas).split(',').map(s => s.trim()).filter(Boolean);
+            if (arr.length) { iaWhere.push(`empresa IN (${arr.map(() => '?').join(',')})`); iaParams.push(...arr); }
+        }
+        if (ejecutivos) {
+            const arr = String(ejecutivos).split(',').map(s => s.trim()).filter(Boolean);
+            if (arr.length) { iaWhere.push(`nombre_ejecutivo IN (${arr.map(() => '?').join(',')})`); iaParams.push(...arr); }
+        }
+        if (contactos) {
+            const arr = String(contactos).split(',').map(s => s.trim()).filter(Boolean);
+            if (arr.length) { iaWhere.push(`codigo_contacto IN (${arr.map(() => '?').join(',')})`); iaParams.push(...arr); }
+        }
+        const iaWhereSql = iaWhere.length ? 'WHERE ' + iaWhere.join(' AND ') : '';
+
+        db.get(`
+            SELECT
+                COUNT(*) as total_capa1,
+                ROUND(AVG(CASE WHEN ML_CONFIANZA IS NOT NULL THEN ML_CONFIANZA * 100.0 END), 1) as ml_confianza_prom,
+                SUM(CASE WHEN COALESCE(ESCALAR_LLM, 0) = 0 THEN 1 ELSE 0 END) as concluyentes_total,
+                SUM(COALESCE(ESCALAR_LLM, 0)) as escalados_total,
+                SUM(CASE WHEN COALESCE(ESCALAR_LLM, 0) = 1 AND (
+                    COALESCE(INSULTO, 0) = 1 OR COALESCE(RECLAMO, 0) = 1 OR
+                    COALESCE(INCUMPLIMIENTO, 0) = 1 OR COALESCE(YA_PAGO, 0) = 1 OR
+                    COALESCE(ML_RIESGO, 'NORMAL') != 'NORMAL'
+                ) THEN 1 ELSE 0 END) as esc_riesgo,
+                SUM(CASE WHEN COALESCE(ESCALAR_LLM, 0) = 1 AND
+                    [CODIGO CONTACTO] = 'CP' AND COALESCE(DUR, 0) >= 25 AND
+                    COALESCE(COPA, 0) = 0 AND COALESCE(ML_ACUERDO, '') = 'SIN_ACUERDO'
+                THEN 1 ELSE 0 END) as esc_falso_cp,
+                SUM(CASE WHEN COALESCE(ESCALAR_LLM, 0) = 1 AND
+                    COALESCE(DUR, 0) >= 45 AND COALESCE(ML_CONFIANZA, 1.0) < 0.58
+                THEN 1 ELSE 0 END) as esc_baja_conf
+            FROM TRANSCRIPCION_PROCESADA
+            ${whereSql}
+        `, params, (err1, tpRow) => {
+            if (err1 || !tpRow) {
+                db.close();
+                return res.json({ available: false });
+            }
+            db.get(`
+                SELECT
+                    COUNT(*) as ia_auditadas_total,
+                    ROUND(AVG(CASE WHEN COALESCE(items_fallados, '') != 'Audio breve / Sin contacto efectivo' THEN nota_calidad_ia END), 1) as ia_nota_prom,
+                    SUM(CASE WHEN COALESCE(infraccion_ley, 0) = 1 THEN 1 ELSE 0 END) as ia_infracciones
+                FROM TRANSCRIPCION_IA
+                ${iaWhereSql}
+            `, iaParams, (err2, iaRow) => {
+                db.close();
+                const total = Number(tpRow.total_capa1 || 0);
+                const concl = Number(tpRow.concluyentes_total || 0);
+                const esc = Number(tpRow.escalados_total || 0);
+                const iaTot = err2 || !iaRow ? 0 : Number(iaRow.ia_auditadas_total || 0);
+                res.json({
+                    available: total > 0,
+                    total_capa1: total,
+                    ml_confianza_prom: tpRow.ml_confianza_prom !== null ? Number(tpRow.ml_confianza_prom) : null,
+                    concluyentes_total: concl,
+                    concluyentes_pct: total > 0 ? Number(((concl * 100.0) / total).toFixed(1)) : 0,
+                    escalados_total: esc,
+                    escalados_pct: total > 0 ? Number(((esc * 100.0) / total).toFixed(1)) : 0,
+                    motivos_escalado: {
+                        riesgo: Number(tpRow.esc_riesgo || 0),
+                        falso_cp: Number(tpRow.esc_falso_cp || 0),
+                        baja_confianza: Number(tpRow.esc_baja_conf || 0)
+                    },
+                    ia_auditadas_total: iaTot,
+                    ia_nota_prom: !err2 && iaRow && iaRow.ia_nota_prom !== null ? Number(iaRow.ia_nota_prom) : null,
+                    ia_infracciones: !err2 && iaRow ? Number(iaRow.ia_infracciones || 0) : 0
+                });
+            });
+        });
+    });
+});
+
 const CAL_FLAG_META = {
     SALUDO: { phase: 'FASE_1', label: 'Sin Saludo Protocolar', rule: 'No se detectó saludo formal en el tramo inicial (0–35%)' },
     PRESENTACION: { phase: 'FASE_1', label: 'Sin Presentación Ejecutivo', rule: 'El ejecutivo no indicó su nombre o presentación inicial' },
@@ -521,6 +615,23 @@ router.get('/evidencia', async (req, res) => {
         const { rulesMap } = await loadRulesMap(pool);
         const adHocSet = parseAdHocExclusions(req);
         const tipo = String(req.query.tipo || 'FINAL').trim().toUpperCase();
+
+        if (tipo === 'ESCALAR_LLM') {
+            const data = await fetchEvidenciaCasos({
+                reqQuery: req.query,
+                conditionSql: 'COALESCE(tp.ESCALAR_LLM, 0) = 1',
+                excludeCi: false,
+                flagDefs: [{
+                    col: 'ESCALAR_LLM',
+                    code: 'ESCALAR_LLM',
+                    label: 'Escalada a Capa 3 IA',
+                    rule: 'Caso derivado a Qwen por riesgo/alerta, posible falso CP o baja confianza ML (<58%)',
+                }],
+                selectedTipo: 'ESCALAR_LLM',
+                matchZero: false,
+            });
+            return res.json({ tipo, ...data });
+        }
 
         const activeCols = CAL_COLS.filter((c) => !adHocSet.has(c));
         const flagDefs = activeCols.map((col) => {

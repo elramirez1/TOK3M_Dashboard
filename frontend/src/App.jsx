@@ -88,6 +88,7 @@ function App() {
     }
   });
   const [view, setView] = useState('menu');
+  const [iaFiltroInicial, setIaFiltroInicial] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [palabraKPI, setPalabraKPI] = useState('...');
   const [stats, setStats] = useState({ total_llamadas: 0, promedio_calidad: '0.0%', porcentaje_riesgo: '0.00%', porcentaje_motivo: '0.00%', promedio_emocion: '0.0%', promedio_ppm: 0 });
@@ -985,6 +986,10 @@ function App() {
                   rulesVersion={calRulesVersion}
                   onExcludedVarsChange={handleCalExcludedChange}
                   onRulesUpdated={handleCalRulesUpdated}
+                  onOpenAuditoriaIA={(preset) => {
+                    setIaFiltroInicial(preset || 'escaladas');
+                    setView('auditoria_ia');
+                  }}
                 />
               )}
               {view === 'riesgo' && (
@@ -1084,6 +1089,8 @@ function App() {
                   empsSel={empsSel}
                   ejesSel={ejesSel}
                   contSel={contSel}
+                  initialFiltroRapido={iaFiltroInicial}
+                  onConsumeInitialFiltro={() => setIaFiltroInicial(null)}
                   onNavigateToPipeline={() => setView('pipeline')}
                 />
               )}

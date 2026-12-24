@@ -42,7 +42,7 @@ const EVAL_REAL_COND = "COALESCE(items_fallados, '') != 'Audio breve / Sin conta
 
 // Helper para construir cláusulas WHERE a partir de filtros
 function buildWhereClause(query) {
-    const { inicio, fin, empresas, ejecutivos, contactos, acuerdo, motivo, riesgo, notaMax, search, soloAlertas, falloItem, tipoRiesgo } = query;
+    const { inicio, fin, empresas, ejecutivos, contactos, acuerdo, motivo, riesgo, notaMax, search, soloAlertas, soloEscaladas, falloItem, tipoRiesgo } = query;
     const whereParts = [];
     const params = [];
 
@@ -106,6 +106,16 @@ function buildWhereClause(query) {
 
     if (soloAlertas === '1' || soloAlertas === 'true') {
         whereParts.push(`(${RISK_ALERT_COND} OR (nota_calidad_ia < 70 AND ${EVAL_REAL_COND}))`);
+    }
+
+    if (soloEscaladas === '1' || soloEscaladas === 'true') {
+        whereParts.push(`EXISTS (
+            SELECT 1 FROM TRANSCRIPCION_PROCESADA tp
+            WHERE tp.YMD = TRANSCRIPCION_IA.fecha_gestion
+              AND tp.TELEFONO = TRANSCRIPCION_IA.telefono
+              AND tp.[CODIGO CONTACTO] = TRANSCRIPCION_IA.codigo_contacto
+              AND COALESCE(tp.ESCALAR_LLM, 0) = 1
+        )`);
     }
 
     if (falloItem && falloItem.trim()) {
