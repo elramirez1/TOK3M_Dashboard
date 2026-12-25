@@ -1,9 +1,40 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine, Legend
+  ComposedChart, BarChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine, Legend
 } from 'recharts';
 
 const PIVOT_COL_COLORS = ['#22d3ee', '#a855f7', '#10b981', '#f59e0b', '#f43f5e', '#3b82f6'];
+const LINE_AXIS_COLORS = ['#fbbf24', '#f472b6', '#38bdf8', '#34d399'];
+
+const splitNameTwoLines = (nombre) => {
+  const words = String(nombre || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 2) return [words.join(' ') || '—'];
+  const mid = Math.ceil(words.length / 2);
+  return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+};
+
+const TwoLineXAxisTick = ({ x, y, payload }) => {
+  const lines = splitNameTwoLines(payload?.value || '');
+  return (
+    <g transform={`translate(${x},${y})`}>
+      {lines.map((line, i) => (
+        <text
+          key={i}
+          x={0}
+          y={0}
+          dy={11 + i * 11}
+          textAnchor="end"
+          transform="rotate(-22)"
+          fill="#cbd5e1"
+          fontSize={9.5}
+          fontWeight={700}
+        >
+          {line}
+        </text>
+      ))}
+    </g>
+  );
+};
 import AppleEmoji from '../components/AppleEmoji';
 import { exportCuboPdf } from '../utils/cuboPdf';
 import { formatFilterList } from '../utils/pdfTheme';
@@ -50,7 +81,7 @@ const METRIC_CATALOG = [
   { key: 'mot_fallecido', label: 'Fallecido', short: 'Fallecido', cat: 'Motivos', unit: '%', polarity: 'neutral' },
   { key: 'mot_catastrofe', label: 'Catástrofe', short: 'Catást.', cat: 'Motivos', unit: '%', polarity: 'neutral' },
   // Emoción & Clima v2.5
-  { key: 'tasa_contencion', label: 'Tasa Contención', short: 'Contenc.', cat: 'Emoción', unit: '%', polarity: 'higher_better' },
+  { key: 'tasa_contencion', label: 'Tasa Contención (Empatía ante tensión)', short: 'Contenc.', cat: 'Emoción', unit: '%', polarity: 'higher_better' },
   { key: 'emo_colaboracion', label: 'Colaboración', short: 'Colab.', cat: 'Emoción', unit: '%', polarity: 'higher_better' },
   { key: 'emo_empatia', label: 'Empatía Ejec.', short: 'Empatía', cat: 'Emoción', unit: '%', polarity: 'higher_better' },
   { key: 'emo_alivio', label: 'Alivio', short: 'Alivio', cat: 'Emoción', unit: '%', polarity: 'higher_better' },
@@ -88,6 +119,15 @@ const PRESETS = [
     label: 'Vista Ejecutiva',
     emoji: '⚡',
     metrics: ['cal_nota_final', 'cal_copa', 'tiene_riesgo_pct', 'tiene_motivo', 'tasa_contencion', 'ppm'],
+  },
+  {
+    id: 'calidad',
+    label: 'Calidad QA',
+    emoji: '🎯',
+    metrics: [
+      'cal_nota_final', 'cal_copa', 'cal_saludo', 'cal_presentacion', 'cal_empex',
+      'cal_titular', 'cal_cordialidad', 'cal_informacion', 'cal_motivo', 'cal_oferta', 'cal_canales', 'cal_cierre'
+    ],
   },
   {
     id: 'riesgo',
@@ -244,6 +284,8 @@ export default function Cubo({
   const [maxMatrixCols, setMaxMatrixCols] = useState(8);
   const [sortCol, setSortCol] = useState({ key: 'total_gestiones', colVal: null, dir: 'desc' });
   const [chartMetric, setChartMetric] = useState('cal_nota_final');
+  const [chartBarMetrics, setChartBarMetrics] = useState(['cal_nota_final']);
+  const [chartLineMetrics, setChartLineMetrics] = useState([]);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [expandedParents, setExpandedParents] = useState(() => new Set());
   const [dragPayload, setDragPayload] = useState(null); // { type: 'dim'|'metric', id, fromZone }
@@ -484,10 +526,61 @@ export default function Cubo({
     };
   };
 
-  const activeChartMeta = METRIC_MAP[chartMetric] || activeMetas[0] || METRIC_CATALOG[0];
+  const GESTIONES_LINE_META = useMemo(
+    () => ({ key: 'total_gestiones', label: 'Σ Gestiones', short: 'Gestiones', unit: 'q', polarity: 'neutral' }),
+    []
+  );
 
-  // Datos para gráfica de apoyo (1D / Jerarquía / Agrupada por Columnas cuando colDim está activo)
+  // Sincroniza barras del eje izquierdo estrictamente con las métricas activas de la tabla
+  const chartBarMetas = useMemo(() => {
+    const activeKeys = new Set(activeMetas.map((m) => m.key));
+    const valid = chartBarMetrics.filter((k) => activeKeys.has(k)).map((k) => METRIC_MAP[k]).filter(Boolean);
+    if (valid.length > 0) return valid;
+    return activeMetas.length > 0 ? [activeMetas[0]] : [METRIC_CATALOG[0]];
+  }, [chartBarMetrics, activeMetas]);
+
+  const activeChartMeta = chartBarMetas[0];
+
+  const toggleChartBarMetric = (key) => {
+    setChartBarMetrics((prev) => {
+      const activeKeys = new Set(activeMetas.map((m) => m.key));
+      const clean = prev.filter((k) => activeKeys.has(k));
+      const base = clean.length > 0 ? clean : (activeMetas[0] ? [activeMetas[0].key] : []);
+      if (base.includes(key)) {
+        return base.length > 1 ? base.filter((k) => k !== key) : base;
+      }
+      if (base.length >= 4) return [...base.slice(1), key];
+      return [...base, key];
+    });
+  };
+
+  const chartLineMetas = useMemo(
+    () =>
+      chartLineMetrics
+        .map((k) => (k === 'total_gestiones' ? GESTIONES_LINE_META : METRIC_MAP[k]))
+        .filter(Boolean),
+    [chartLineMetrics, GESTIONES_LINE_META]
+  );
+
+  const toggleChartLineMetric = (key) => {
+    setChartLineMetrics((prev) => {
+      if (prev.includes(key)) return prev.filter((k) => k !== key);
+      if (prev.length >= 3) return [...prev.slice(1), key];
+      return [...prev, key];
+    });
+  };
+
+  // Datos para gráfica de apoyo (Multi-Barras Eje Izq. / Agrupada por Columnas + Líneas Eje Der.)
   const chartRows = useMemo(() => {
+    const appendLineVals = (pt, summaryObj) => {
+      chartLineMetas.forEach((lm, li) => {
+        pt[`__L_${li}__`] = lm.key === 'total_gestiones'
+          ? Number(summaryObj?.total_gestiones || 0)
+          : getMetricDisplayVal(summaryObj, lm, aggMode, globalTotals);
+      });
+      return pt;
+    };
+
     if (colDim && matrixData) {
       const colsChart = matrixData.visibleCols.slice(0, 6);
       return matrixData.rows.slice(0, 12).map((r) => {
@@ -500,7 +593,7 @@ export default function Cubo({
           const cell = r.cells[cVal];
           pt[`__C_${ci}__`] = cell ? getMetricDisplayVal(cell, activeChartMeta, aggMode, globalTotals) : null;
         });
-        return pt;
+        return appendLineVals(pt, r.totalSummary);
       });
     }
 
@@ -509,14 +602,20 @@ export default function Cubo({
       : rowsProcesadas;
 
     return baseList
-      .map((r) => ({
-        name: r.sublabel ? `${r.label} (${r.sublabel})` : r.label,
-        val: getMetricDisplayVal(r, activeChartMeta, aggMode, globalTotals),
-        gestiones: r.total_gestiones,
-      }))
+      .map((r) => {
+        const pt = {
+          name: r.sublabel ? `${r.label} (${r.sublabel})` : r.label,
+          val: getMetricDisplayVal(r, activeChartMeta, aggMode, globalTotals),
+          gestiones: r.total_gestiones,
+        };
+        chartBarMetas.forEach((bm, bi) => {
+          pt[`__B_${bi}__`] = getMetricDisplayVal(r, bm, aggMode, globalTotals);
+        });
+        return appendLineVals(pt, r);
+      })
       .filter((r) => r.val !== null && r.val !== undefined)
       .slice(0, 15);
-  }, [activeChartMeta, colDim, matrixData, activeSubDim, hierarchyGroups, rowsProcesadas, aggMode, globalTotals]);
+  }, [activeChartMeta, chartBarMetas, chartLineMetas, colDim, matrixData, activeSubDim, hierarchyGroups, rowsProcesadas, aggMode, globalTotals]);
 
   const chartPivotCols = useMemo(
     () => (colDim && matrixData ? matrixData.visibleCols.slice(0, 6) : []),
@@ -1217,105 +1316,63 @@ export default function Cubo({
         )}
       </div>
 
-      {/* ── 4 Macro KPIs Globales Ponderados ── */}
-      <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>VOLUMEN & GRANULARIDAD</span>
-            <AppleEmoji emoji="🧊" size={16} />
-          </div>
-          <div className="mt-2 text-2xl font-extrabold text-white">
-            {Number(globalTotals.total_gestiones || 0).toLocaleString('es-CL')}
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">
-            {colDim && matrixData
-              ? `${matrixData.rows.length} ${dimMeta.label.toLowerCase()}${subDimMeta ? ` ▸ ${subDimMeta.label.toLowerCase()}` : ''} × ${matrixData.visibleCols.length} ${colDimMeta?.label?.toLowerCase()}`
-              : activeSubDim
-              ? `${hierarchyGroups.length} ${dimMeta.label.toLowerCase()} · ${rowsProcesadas.length} sub-filas`
-              : `${rowsProcesadas.length} grupos (${dimMeta.label})`}
-          </p>
-        </div>
-
-        <div className="rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>CALIDAD QA & COMPROMISO</span>
-            <AppleEmoji emoji="🎯" size={16} />
-          </div>
-          <div className="mt-2 flex items-baseline gap-3">
-            <span className="text-2xl font-extrabold text-purple-300">
-              {fmtCell(globalTotals.cal_nota_final, METRIC_MAP.cal_nota_final)} <span className="text-xs font-bold">pts</span>
-            </span>
-            <span className="text-sm font-bold text-emerald-400">
-              COPA {fmtCell(globalTotals.cal_copa, METRIC_MAP.cal_copa)}
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">Promedio exacto ponderado por gestiones</p>
-        </div>
-
-        <div className="rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>RIESGO & MOTIVOS NO PAGO</span>
-            <AppleEmoji emoji="🚨" size={16} />
-          </div>
-          <div className="mt-2 flex items-baseline gap-3">
-            <span className="text-2xl font-extrabold text-rose-400">
-              {fmtCell(globalTotals.tiene_riesgo_pct, METRIC_MAP.tiene_riesgo_pct)}
-            </span>
-            <span className="text-sm font-bold text-amber-300">
-              Motivos {fmtCell(globalTotals.tiene_motivo, METRIC_MAP.tiene_motivo)}
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">
-            {Number(globalTotals.tiene_riesgo || 0).toLocaleString('es-CL')} gestiones con alerta regulatoria/riesgo
-          </p>
-        </div>
-
-        <div className="rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>CONTENCIÓN & RITMO PPM</span>
-            <AppleEmoji emoji="⏱️" size={16} />
-          </div>
-          <div className="mt-2 flex items-baseline gap-3">
-            <span className="text-2xl font-extrabold text-cyan-300">
-              {globalTotals.ppm > 0 ? `${Number(globalTotals.ppm).toFixed(0)} PPM` : '—'}
-            </span>
-            <span className="text-sm font-bold text-emerald-300">
-              Cont. {fmtCell(globalTotals.tasa_contencion, METRIC_MAP.tasa_contencion)}
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">
-            {Number(globalTotals.casos_contenidos || 0)}/{Number(globalTotals.casos_tension || 0)} casos en tensión contenidos
-          </p>
-        </div>
-      </div>
-
-      {/* ── GRÁFICO PIVOT DE APOYO (DINÁMICO EN VIVO) ── */}
+      {/* ── GRÁFICO PIVOT DE APOYO (DINÁMICO EN VIVO CON MULTI-BARRAS EJE IZQ + MULTI-LÍNEAS EJE DER) ── */}
       {activeTab === 'tabla' && showInlineChart && chartRows.length > 0 && (
-        <div ref={chartRef} className="rounded-2xl bg-[#141D2F] border border-[#283548] p-5 shadow-xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+        <div ref={chartRef} className="rounded-2xl bg-[#141D2F] border border-[#283548] p-5 shadow-xl space-y-3">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                <AppleEmoji emoji="📊" size={15} />
+              <h3 className="text-sm md:text-base font-extrabold text-white flex items-center gap-2">
+                <AppleEmoji emoji="📊" size={16} />
                 <span>
-                  Gráfico de Apoyo Pivot — {activeChartMeta.label} ({AGG_MODES.find(a => a.id === aggMode)?.label})
+                  Gráfico de Apoyo Pivot — {chartBarMetas.map(m => m.short).join(' · ')} ({AGG_MODES.find(a => a.id === aggMode)?.label})
                 </span>
               </h3>
               <p className="text-[11px] text-slate-400">
                 {colDim
-                  ? `Comparando ${dimMeta.label} agrupado por ${colDimMeta?.label} (${chartPivotCols.length} cols) · Top 12 filas`
-                  : `Top 15 por ${dimMeta.label} · Línea amarilla = media global (${fmtCell(getMetricDisplayVal(globalTotals, activeChartMeta, aggMode, globalTotals), activeChartMeta, aggMode)})`}
+                  ? `Barras (Eje Izq.): ${activeChartMeta.label} por ${colDimMeta?.label} (${chartPivotCols.length} cols) · Top 12`
+                  : `Barras (Eje Izq.): ${chartBarMetas.map(m => m.label).join(', ')} · Top 15 por ${dimMeta.label}`}
+                {chartLineMetas.length > 0 && ` · Líneas (Eje Der.): ${chartLineMetas.map(l => l.short).join(', ')}`}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <select
-                value={activeChartMeta.key}
-                onChange={(e) => setChartMetric(e.target.value)}
-                className="px-3 py-1.5 rounded-xl bg-[#0B0F19] border border-[#283548] text-xs font-bold text-white focus:outline-none focus:border-indigo-500 cursor-pointer"
-              >
-                {activeMetas.map((m) => (
-                  <option key={m.key} value={m.key}>{m.label} ({m.unit})</option>
-                ))}
-              </select>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 bg-[#0B0F19] px-2.5 py-1 rounded-xl border border-indigo-500/35">
+                <span className="text-[10px] font-black uppercase text-indigo-300">+ Barra (Eje Izq):</span>
+                <select
+                  value=""
+                  onChange={(e) => { if (e.target.value) toggleChartBarMetric(e.target.value); }}
+                  className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
+                >
+                  <option value="" className="bg-[#0B0F19]">
+                    {colDim ? `${activeChartMeta.short} (cambiar)` : 'Agregar/quitar barra (máx 4)...'}
+                  </option>
+                  {activeMetas.map((m) => (
+                    <option key={`baropt-${m.key}`} value={m.key} className="bg-[#0B0F19]">
+                      {chartBarMetas.some(bm => bm.key === m.key) ? '✓ ' : '+ '}{m.label} ({m.unit})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1.5 bg-[#0B0F19] px-2.5 py-1 rounded-xl border border-amber-500/35">
+                <span className="text-[10px] font-black uppercase text-amber-300">+ Línea (Eje Der):</span>
+                <select
+                  value=""
+                  onChange={(e) => { if (e.target.value) toggleChartLineMetric(e.target.value); }}
+                  className="bg-transparent text-xs font-bold text-slate-200 focus:outline-none cursor-pointer"
+                >
+                  <option value="" className="bg-[#0B0F19]">Agregar/quitar línea (máx 3)...</option>
+                  <option value="total_gestiones" className="bg-[#0B0F19]">
+                    {chartLineMetrics.includes('total_gestiones') ? '✓ ' : '+ '}Σ Gestiones (q)
+                  </option>
+                  {activeMetas.map((m) => (
+                    <option key={`ln-${m.key}`} value={m.key} className="bg-[#0B0F19]">
+                      {chartLineMetrics.includes(m.key) ? '✓ ' : '+ '}{m.label} ({m.unit})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setShowInlineChart(false)}
@@ -1326,49 +1383,145 @@ export default function Cubo({
             </div>
           </div>
 
-          <div className="h-[260px] w-full">
+          {/* CHIPS ACTIVOS DE AMBOS EJES (BARRAS IZQ + LÍNEAS DER) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-black uppercase text-indigo-300">Eje Izq (Barras):</span>
+            {(colDim ? [activeChartMeta] : chartBarMetas).map((bm, bi) => (
+              <button
+                key={`bmchip-${bm.key}`}
+                type="button"
+                onClick={() => !colDim && toggleChartBarMetric(bm.key)}
+                title={colDim ? 'En modo columnas se grafica una métrica por bloque' : (chartBarMetas.length > 1 ? 'Clic para quitar' : 'Al menos 1 barra activa')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0B0F19] border border-indigo-400/35 text-[11px] font-bold text-slate-200 cursor-pointer"
+              >
+                <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: chartBarMetas.length === 1 && !colDim ? '#6366f1' : PIVOT_COL_COLORS[bi % PIVOT_COL_COLORS.length] }} />
+                <span>{bm.label}</span>
+                {!colDim && chartBarMetas.length > 1 && <span className="text-slate-500 hover:text-rose-400 text-[10px]">✕</span>}
+              </button>
+            ))}
+
+            {chartLineMetas.length > 0 && (
+              <>
+                <span className="text-slate-600">|</span>
+                <span className="text-[10px] font-black uppercase text-amber-300">Eje Der (Líneas):</span>
+                {chartLineMetas.map((lm, li) => (
+                  <button
+                    key={`lnchip-${lm.key}`}
+                    type="button"
+                    onClick={() => toggleChartLineMetric(lm.key)}
+                    title="Clic para quitar del eje secundario"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0B0F19] border border-amber-400/35 hover:border-rose-400/50 text-[11px] font-bold text-slate-200 cursor-pointer"
+                  >
+                    <span className="w-3 h-0.5 rounded-full shrink-0" style={{ backgroundColor: LINE_AXIS_COLORS[li % LINE_AXIS_COLORS.length] }} />
+                    <span>{lm.label}</span>
+                    <span className="text-slate-500 hover:text-rose-400 text-[10px]">✕</span>
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+
+          <div className="h-[390px] md:h-[430px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartRows} margin={{ top: 8, right: 16, left: -10, bottom: 20 }}>
+              <ComposedChart data={chartRows} margin={{ top: 12, right: chartLineMetas.length > 0 ? 18 : 16, left: -4, bottom: 26 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
                 <XAxis
                   dataKey="name"
-                  tick={{ fill: '#cbd5e1', fontSize: 10, fontWeight: 700 }}
+                  tick={<TwoLineXAxisTick />}
                   interval={0}
-                  angle={chartRows.length > 6 ? -18 : 0}
-                  textAnchor={chartRows.length > 6 ? 'end' : 'middle'}
-                  height={chartRows.length > 6 ? 48 : 26}
+                  height={76}
                   stroke="#334155"
                 />
                 <YAxis
+                  yAxisId="left"
                   tick={{ fill: '#94a3b8', fontSize: 10 }}
                   stroke="#334155"
                 />
+                {chartLineMetas.length > 0 && (
+                  <YAxis
+                    yAxisId="right"
+                    orientation="right"
+                    tick={{ fill: '#fbbf24', fontSize: 10, fontWeight: 700 }}
+                    stroke="rgba(251,191,36,0.35)"
+                  />
+                )}
                 <Tooltip
                   cursor={{ fill: 'rgba(255,255,255,0.04)' }}
-                  contentStyle={{ backgroundColor: '#0B0F19', borderColor: '#334155', borderRadius: '12px', fontSize: '11px', color: '#f8fafc' }}
-                  formatter={(v, name) => [fmtCell(v, activeChartMeta, aggMode), name]}
+                  content={({ active, payload }) => {
+                    if (!active || !payload || !payload.length) return null;
+                    const row = payload[0]?.payload || {};
+                    return (
+                      <div className="bg-[#0B0F19]/95 border border-indigo-400/40 p-3 rounded-xl shadow-2xl backdrop-blur-xl min-w-[230px] space-y-1.5 z-50">
+                        <div className="border-b border-white/10 pb-1.5">
+                          <div className="text-xs font-black text-white leading-tight">{row.name}</div>
+                          <div className="text-[10px] font-mono text-emerald-300 mt-0.5">
+                            Σ Gestiones: <b>{Number(row.gestiones || 0).toLocaleString('es-CL')}</b>
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          {payload.map((entry) => {
+                            const dk = String(entry.dataKey || '');
+                            let formatted = String(entry.value ?? '—');
+                            if (dk.startsWith('__L_')) {
+                              const lIdx = Number(dk.replace('__L_', '').replace('__', ''));
+                              const lm = chartLineMetas[lIdx];
+                              formatted = lm?.key === 'total_gestiones'
+                                ? Number(entry.value || 0).toLocaleString('es-CL')
+                                : fmtCell(entry.value, lm, aggMode);
+                            } else if (dk.startsWith('__B_')) {
+                              const bIdx = Number(dk.replace('__B_', '').replace('__', ''));
+                              formatted = fmtCell(entry.value, chartBarMetas[bIdx] || activeChartMeta, aggMode);
+                            } else {
+                              formatted = fmtCell(entry.value, activeChartMeta, aggMode);
+                            }
+                            return (
+                              <div key={dk} className="flex items-center justify-between gap-4 text-[11px]">
+                                <span className="flex items-center gap-1.5 text-slate-200 font-bold">
+                                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
+                                  <span>{entry.name}</span>
+                                </span>
+                                <span className="font-mono font-black text-white">{formatted}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  }}
                 />
+                <Legend verticalAlign="top" wrapperStyle={{ fontSize: '10px', paddingBottom: '8px' }} />
                 {colDim && chartPivotCols.length > 0 ? (
-                  <>
-                    <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '4px' }} />
-                    {chartPivotCols.map((cVal, ci) => (
-                      <Bar
-                        key={`pcol-${cVal}`}
-                        dataKey={`__C_${ci}__`}
-                        name={cVal}
-                        fill={PIVOT_COL_COLORS[ci % PIVOT_COL_COLORS.length]}
-                        radius={[4, 4, 0, 0]}
-                        maxBarSize={22}
-                        isAnimationActive={false}
-                      />
-                    ))}
-                  </>
+                  chartPivotCols.map((cVal, ci) => (
+                    <Bar
+                      key={`pcol-${cVal}`}
+                      yAxisId="left"
+                      dataKey={`__C_${ci}__`}
+                      name={cVal}
+                      fill={PIVOT_COL_COLORS[ci % PIVOT_COL_COLORS.length]}
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={22}
+                      isAnimationActive={false}
+                    />
+                  ))
+                ) : chartBarMetas.length > 1 ? (
+                  chartBarMetas.map((bm, bi) => (
+                    <Bar
+                      key={`bseries-${bm.key}`}
+                      yAxisId="left"
+                      dataKey={`__B_${bi}__`}
+                      name={bm.short}
+                      fill={PIVOT_COL_COLORS[bi % PIVOT_COL_COLORS.length]}
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={22}
+                      isAnimationActive={false}
+                    />
+                  ))
                 ) : (
                   <>
                     {aggMode === 'rate' && globalTotals[activeChartMeta.key] !== null && globalTotals[activeChartMeta.key] !== undefined && (
-                      <ReferenceLine y={Number(globalTotals[activeChartMeta.key])} stroke="#fbbf24" strokeDasharray="4 4" strokeWidth={2} />
+                      <ReferenceLine yAxisId="left" y={Number(globalTotals[activeChartMeta.key])} stroke="#fbbf24" strokeDasharray="4 4" strokeWidth={2} />
                     )}
-                    <Bar dataKey="val" name={activeChartMeta.label} radius={[5, 5, 0, 0]} maxBarSize={28} isAnimationActive={false}>
+                    <Bar yAxisId="left" dataKey="val" name={activeChartMeta.label} radius={[5, 5, 0, 0]} maxBarSize={28} isAnimationActive={false}>
                       {chartRows.map((entry, idx) => {
                         const g = Number(getMetricDisplayVal(globalTotals, activeChartMeta, aggMode, globalTotals) ?? 0);
                         let fill = '#6366f1';
@@ -1381,7 +1534,22 @@ export default function Cubo({
                     </Bar>
                   </>
                 )}
-              </BarChart>
+
+                {chartLineMetas.map((lm, li) => (
+                  <Line
+                    key={`ln-series-${lm.key}`}
+                    yAxisId="right"
+                    type="monotone"
+                    dataKey={`__L_${li}__`}
+                    name={`${lm.short} (Eje Der.)`}
+                    stroke={LINE_AXIS_COLORS[li % LINE_AXIS_COLORS.length]}
+                    strokeWidth={2.5}
+                    dot={{ r: 3.5, fill: LINE_AXIS_COLORS[li % LINE_AXIS_COLORS.length], strokeWidth: 0 }}
+                    activeDot={{ r: 5 }}
+                    isAnimationActive={false}
+                  />
+                ))}
+              </ComposedChart>
             </ResponsiveContainer>
           </div>
         </div>
