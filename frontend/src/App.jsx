@@ -241,7 +241,7 @@ function App() {
     { id: 'ppm', icon: '⏱️', name: 'PPM Y RITMO', kpi: 'TIME', color: '#22d3ee', colorClass: 'text-cyan-400', desc: 'Velocidad de locución en PPM, bandas óptimas (130-165) e impacto en calidad/COPA.' },
     { id: 'textmining', icon: '🔍', name: 'TEXT MINING', kpi: 'TEXT', color: '#14b8a6', colorClass: 'text-teal-400', desc: 'Nube polarizada, red PMI, trigramas, Fightin\' Words CP vs CD, tendencias y KWIC forense.' },
     { id: 'correlacion', icon: '📐', name: 'CORRELACIÓN & DISPERSIÓN', kpi: 'R²', color: '#f472b6', colorClass: 'text-pink-400', desc: 'Pearson ponderado, R², regresión lineal, matriz v2.5 y cuadrantes de desempeño.' },
-    { id: 'cubo', icon: '🧊', name: 'CUBO MULTIDIMENSIONAL', kpi: 'OLAP', color: '#6366f1', colorClass: 'text-indigo-400', desc: 'Explorador OLAP en tiempo real con agregación SQL ponderada, pivot 2D y métricas v2.5.' },
+    { id: 'cubo', icon: '🧊', name: 'CUBO OLAP', kpi: '3D', color: '#6366f1', colorClass: 'text-indigo-400', desc: 'Explorador multidimensional en tiempo real con tabla dinámica 3D, agregación SQL ponderada y métricas v2.5.' },
     { id: 'auditoria_ia', icon: '🧠', name: 'AUDITORÍA IA & COACHING', kpi: 'IA', color: '#a855f7', colorClass: 'text-purple-400', desc: 'Resumen semántico, detección de acuerdos, pauta objetiva y coaching LLM.' },
     { id: 'operacion', icon: '⚙️', name: 'OPERACIÓN & RATIOS', kpi: 'OPS', color: '#38bdf8', colorClass: 'text-sky-400', desc: 'Embudo de conversión: Gestiones CRM vs Grabaciones PBX vs Transcripciones Whisper vs QA.' },
     { id: 'bot_qa', icon: '🤖', name: 'QA BOT GUARDIAN', kpi: 'BOTS', color: '#10b981', colorClass: 'text-emerald-400', desc: 'Auditoría especializada de bots: falsos silencios, falsos compromisos, leyes Q y transcripciones.' },

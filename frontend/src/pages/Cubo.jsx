@@ -108,6 +108,8 @@ const DIMENSIONES = [
   { id: 'ejecutivo', label: 'Ejecutivo', emoji: '👤' },
   { id: 'empresa', label: 'Cartera', emoji: '🏢' },
   { id: 'mes', label: 'Mes', emoji: '🗓️' },
+  { id: 'semana', label: 'Semana', emoji: '📆' },
+  { id: 'dia_semana', label: 'Día Sem.', emoji: '🌗' },
   { id: 'fecha_id', label: 'Día', emoji: '📅' },
   { id: 'contacto', label: 'Contacto', emoji: '📞' },
 ];
@@ -149,14 +151,77 @@ const PRESETS = [
   },
 ];
 
+const CROSS_SCENARIOS = [
+  {
+    id: 'emp_cont',
+    label: 'Cartera × Contacto',
+    emoji: '🏢',
+    desc: 'Cruza carteras contra tipo de contacto (CP, CD, etc.)',
+    groupBy: 'empresa',
+    subGroup: '',
+    colGroup: 'contacto',
+    metrics: ['cal_nota_final', 'cal_copa', 'tiene_riesgo_pct', 'tasa_contencion'],
+    bars: ['cal_copa'],
+    lines: ['tiene_riesgo_pct'],
+  },
+  {
+    id: 'eje_emp',
+    label: 'Ejecutivo × Cartera',
+    emoji: '👤',
+    desc: 'Mismo ejecutivo desplegado por cartera (sub-filas)',
+    groupBy: 'ejecutivo',
+    subGroup: 'empresa',
+    colGroup: '',
+    metrics: ['cal_nota_final', 'cal_copa', 'tiene_riesgo_pct', 'tasa_contencion', 'ppm'],
+    bars: ['cal_nota_final'],
+    lines: ['cal_copa'],
+  },
+  {
+    id: 'dow_emp',
+    label: 'Día Sem. × Cartera',
+    emoji: '🌗',
+    desc: 'Patrón semanal Lun–Dom de clima y COPA por cartera',
+    groupBy: 'dia_semana',
+    subGroup: '',
+    colGroup: 'empresa',
+    metrics: ['cal_copa', 'emo_enojo', 'emo_saturacion', 'tasa_contencion', 'ppm'],
+    bars: ['cal_copa'],
+    lines: ['emo_saturacion'],
+  },
+  {
+    id: 'mes_emp',
+    label: 'Mes × Cartera',
+    emoji: '🗓️',
+    desc: 'Evolución mensual comparada entre carteras',
+    groupBy: 'mes',
+    subGroup: '',
+    colGroup: 'empresa',
+    metrics: ['cal_nota_final', 'cal_copa', 'tiene_riesgo_pct', 'ppm'],
+    bars: ['cal_nota_final'],
+    lines: ['tiene_riesgo_pct'],
+  },
+];
+
 const AGG_MODES = [
   { id: 'rate', label: 'Promedio / Tasa', desc: 'Promedio exacto ponderado por volumen' },
+  { id: 'delta', label: 'Δ vs Prom.', desc: 'Diferencia en puntos respecto al Total General' },
   { id: 'cases', label: 'Casos Est. (q)', desc: 'Cantidad estimada de gestiones con el evento' },
   { id: 'share', label: '% del Total', desc: 'Participación sobre el universo filtrado' },
 ];
 
+const WEEKDAY_LABELS = {
+  '1': '1. Lunes',
+  '2': '2. Martes',
+  '3': '3. Miércoles',
+  '4': '4. Jueves',
+  '5': '5. Viernes',
+  '6': '6. Sábado',
+  '7': '7. Domingo',
+};
+
 function fmtDimLabel(val, dimId) {
   const s = String(val ?? 'SIN DATO');
+  if (dimId === 'dia_semana') return WEEKDAY_LABELS[s] || 'SIN DATO';
   if (dimId === 'fecha_id' && s.length === 8) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
   if (dimId === 'mes' && s.length === 6) return `${s.slice(0, 4)}-${s.slice(4, 6)}`;
   return s;
@@ -189,12 +254,25 @@ function getMetricDisplayVal(row, meta, aggMode = 'rate', globalTotals = {}) {
     }
     return n;
   }
+  if (aggMode === 'delta') {
+    const gRaw = globalTotals?.[meta.key];
+    if (gRaw === null || gRaw === undefined || !Number.isFinite(Number(gRaw))) return null;
+    const gVal = Number(gRaw);
+    if (meta.key === 'ppm' && gVal <= 0) return null;
+    return n - gVal;
+  }
   return n;
 }
 
 function fmtCell(val, meta, aggMode = 'rate') {
   if (val === null || val === undefined || !Number.isFinite(Number(val))) return '—';
   const n = Number(val);
+  if (aggMode === 'delta') {
+    const sign = n > 0 ? '+' : '';
+    if (meta?.unit === 'q' || meta?.unit === 'PPM') return `${sign}${Math.round(n).toLocaleString('es-CL')}`;
+    if (meta?.unit === '%') return `${sign}${n.toFixed(1)} pp`;
+    return `${sign}${n.toFixed(1)}`;
+  }
   if (meta?.key === 'ppm' && n <= 0) return '—';
   if (aggMode === 'cases' && (meta?.unit === '%' || meta?.unit === 'q')) {
     return Math.round(n).toLocaleString('es-CL');
@@ -275,7 +353,8 @@ export default function Cubo({
     'cal_nota_final', 'cal_copa', 'tiene_riesgo_pct', 'tiene_motivo', 'tasa_contencion', 'ppm'
   ]);
   const [showInlineChart, setShowInlineChart] = useState(true);
-  const [aggMode, setAggMode] = useState('rate'); // 'rate' | 'cases' | 'share'
+  const [showHeatmap, setShowHeatmap] = useState(true);
+  const [aggMode, setAggMode] = useState('rate'); // 'rate' | 'delta' | 'cases' | 'share'
   const [showBuilder, setShowBuilder] = useState(true);
   const [activeMetricCat, setActiveMetricCat] = useState('Todas');
   const [metricSearch, setMetricSearch] = useState('');
@@ -509,7 +588,17 @@ export default function Cubo({
   }, [colDim, matrixData, activeSubDim, hierarchyGroups, rowsProcesadas, activeMetas, aggMode, globalTotals]);
 
   const getHeatmapStyle = (valor, meta) => {
-    if (valor === null || valor === undefined || !Number.isFinite(Number(valor))) return {};
+    if (!showHeatmap || valor === null || valor === undefined || !Number.isFinite(Number(valor))) return {};
+    if (aggMode === 'delta') {
+      if (meta?.polarity === 'neutral') return { backgroundColor: 'rgba(56, 189, 248, 0.06)', color: '#bae6fd' };
+      const v = Number(valor);
+      const isGood = meta?.polarity === 'lower_better' ? v <= 0 : v >= 0;
+      const absMag = Math.min(1, Math.abs(v) / (meta?.unit === 'PPM' ? 20 : 12));
+      const alpha = (0.08 + absMag * 0.16).toFixed(2);
+      return isGood
+        ? { backgroundColor: `rgba(16, 185, 129, ${alpha})`, color: '#6ee7b7', borderLeft: '2px solid rgba(16, 185, 129, 0.5)' }
+        : { backgroundColor: `rgba(244, 63, 94, ${alpha})`, color: '#fda4af', borderLeft: '2px solid rgba(244, 63, 94, 0.5)' };
+    }
     if (aggMode !== 'rate' || meta?.polarity === 'neutral') {
       return { backgroundColor: 'rgba(56, 189, 248, 0.06)', color: '#bae6fd' };
     }
@@ -632,6 +721,14 @@ export default function Cubo({
 
   const toggleMetrica = (key) => {
     setMetricasActivas((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  };
+
+  const applyCrossScenario = (sc) => {
+    setMetricasActivas(sc.metrics);
+    setChartBarMetrics(sc.bars || [sc.metrics[0]]);
+    setChartLineMetrics(sc.lines || []);
+    setShowInlineChart(true);
+    onChangeDimensions && onChangeDimensions(sc.groupBy, sc.subGroup || '', sc.colGroup || '');
   };
 
   const moveMetricOrder = (key, delta) => {
@@ -1250,6 +1347,32 @@ export default function Cubo({
                 </div>
               </div>
 
+              {/* Sub-fila media: Escenarios Cruzados 1-clic (dimensiones + métricas + gráfico) */}
+              <div className="flex flex-wrap items-center gap-1.5 pb-2.5 border-b border-[#283548]/70">
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-300 mr-1">
+                  ⚡ Escenarios Cruzados:
+                </span>
+                {CROSS_SCENARIOS.map((sc) => {
+                  const isActive = activeDim === sc.groupBy && activeSubDim === (sc.subGroup || '') && activeColDim === (sc.colGroup || '');
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      onClick={() => applyCrossScenario(sc)}
+                      title={sc.desc}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[10px] font-bold cursor-pointer transition-all ${
+                        isActive
+                          ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                          : 'bg-[#141D2F] border-[#283548] text-slate-300 hover:border-amber-400/40 hover:text-white'
+                      }`}
+                    >
+                      <AppleEmoji emoji={sc.emoji} size={11} />
+                      <span>{sc.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
               {/* Sub-fila inferior: Pestañas por categoría + buscador + pills horizontales */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1">
@@ -1624,9 +1747,22 @@ export default function Cubo({
                 </div>
               )}
 
+              <button
+                type="button"
+                onClick={() => setShowHeatmap((h) => !h)}
+                title="Activar o desactivar colores semáforo en las celdas"
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                  showHeatmap
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : 'bg-[#0B0F19] text-slate-400 border-[#283548] hover:text-white'
+                }`}
+              >
+                🎨 Heatmap
+              </button>
+
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] text-slate-400 font-semibold">Vol. mín:</span>
-                {[0, 10, 50].map((v) => (
+                {[0, 10, 50, 100].map((v) => (
                   <button
                     key={v}
                     type="button"

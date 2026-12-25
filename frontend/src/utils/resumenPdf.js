@@ -22,13 +22,13 @@ function drawResumenRankingPages(doc, wmRight, wmLeft, rankingRows, rankByExec) 
   const fixedRankW = 11;
   const fixedExecW = 58;
   const cols = [
-    { key: 'cantidad', label: 'GEST.', sub: 'Volumen', w: 18, fmt: (r) => Number(r.cantidad || 0).toLocaleString('es-CL') },
-    { key: 'cp_pct', label: '% CP', sub: 'Comprom.', w: 20, fmt: (r) => `${Number(r.cp_pct || 0).toFixed(1)}%` },
-    { key: 'calidad_pct', label: 'CALIDAD', sub: 'Pauta QA', w: 22, fmt: (r) => `${Number(r.calidad_pct || 0).toFixed(1)}%` },
-    { key: 'copa_pct', label: 'COPA', sub: 'Acuerdo', w: 20, fmt: (r) => `${Number(r.copa_pct || 0).toFixed(1)}%` },
-    { key: 'riesgo_pct', label: 'RIESGO', sub: 'Alerta', w: 20, fmt: (r) => `${Number(r.riesgo_pct || 0).toFixed(2)}%` },
-    { key: 'motivo_pct', label: 'MOTIVOS', sub: 'Objeción', w: 22, fmt: (r) => `${Number(r.motivo_pct || 0).toFixed(1)}%` },
-    { key: 'ppm_avg', label: 'PPM', sub: 'Ritmo', w: 20, fmt: (r) => `${Number(r.ppm_avg || 0).toFixed(1)}` }
+    { key: 'cantidad', label: 'GEST.', sub: 'Volumen', w: 20, fmt: (r) => Number(r.cantidad || 0).toLocaleString('es-CL') },
+    { key: 'share_pct', label: '% TOTAL', sub: 'Particip.', w: 18, fmt: (r) => `${Number(r.share_pct || 0).toFixed(1)}%` },
+    { key: 'cp_pct', label: '% CP', sub: 'Comprom.', w: 18, fmt: (r) => `${Number(r.cp_pct || 0).toFixed(1)}%` },
+    { key: 'casos_cp', label: 'CP (Q)', sub: 'Comprom.', w: 18, fmt: (r) => Number(r.casos_cp || 0).toLocaleString('es-CL') },
+    { key: 'casos_cd', label: 'CD (Q)', sub: 'Directo', w: 18, fmt: (r) => Number(r.casos_cd || 0).toLocaleString('es-CL') },
+    { key: 'casos_ci', label: 'CI (Q)', sub: 'Indirecto', w: 18, fmt: (r) => Number(r.casos_ci || 0).toLocaleString('es-CL') },
+    { key: 'conv_directa', label: 'CONV. DIR.', sub: 'CP/(CP+CD)', w: 22, fmt: (r) => `${Number(r.conv_directa || 0).toFixed(1)}%` }
   ];
   const scaleFactor = (USABLE_W - fixedRankW - fixedExecW) / cols.reduce((a, c) => a + c.w, 0);
 
@@ -42,8 +42,8 @@ function drawResumenRankingPages(doc, wmRight, wmLeft, rankingRows, rankByExec) 
     let y = drawCapturedSectionHeader(
       doc,
       CONTENT_TOP + 3,
-      `RANKING INTEGRAL DE EJECUTIVOS (${start + 1}–${Math.min(start + rowsPerPage, rankingRows.length)} de ${rankingRows.length})`,
-      'Consolidado de producción, cumplimiento de pauta QA, tasa COPA, riesgo legal y ritmo en PPM'
+      `PRODUCCIÓN OPERATIVA POR EJECUTIVO (${start + 1}–${Math.min(start + rowsPerPage, rankingRows.length)} de ${rankingRows.length})`,
+      'Volumen inicial cargado, participación, compromisos CRM (CP) y mix de contacto (CD / CI)'
     );
 
     doc.setFillColor(...COLORS.bgTopbar);
@@ -96,16 +96,11 @@ function drawResumenRankingPages(doc, wmRight, wmLeft, rankingRows, rankByExec) 
 
       for (const c of cols) {
         const cw = c.w * scaleFactor;
-        doc.setFont('helvetica', c.key === 'calidad_pct' || c.key === 'copa_pct' ? 'bold' : 'normal');
-        if (c.key === 'calidad_pct') {
-          const v = Number(exec.calidad_pct || 0);
-          doc.setTextColor(...(v >= 60 ? COLORS.emerald : v >= 45 ? COLORS.cyan : COLORS.amber));
-        } else if (c.key === 'riesgo_pct') {
-          const v = Number(exec.riesgo_pct || 0);
-          doc.setTextColor(...(v >= 10 ? COLORS.rose : v >= 4 ? COLORS.amber : COLORS.textMuted));
-        } else if (c.key === 'copa_pct') {
-          const v = Number(exec.copa_pct || 0);
-          doc.setTextColor(...(v >= 45 ? COLORS.emerald : COLORS.textLight));
+        doc.setFont('helvetica', c.key === 'cp_pct' || c.key === 'cantidad' ? 'bold' : 'normal');
+        if (c.key === 'cp_pct' || c.key === 'casos_cp') {
+          doc.setTextColor(...COLORS.emerald);
+        } else if (c.key === 'conv_directa') {
+          doc.setTextColor(...COLORS.cyan);
         } else {
           doc.setTextColor(...COLORS.textLight);
         }
@@ -148,7 +143,7 @@ export async function exportResumenPdf({
     eyebrow: 'TOK3M SUITE  ·  EXECUTIVE COMMAND CENTER & INTEGRATED BI',
     titleLine1: 'RESUMEN EJECUTIVO',
     titleLine2: '& CALENDARIO OPERATIVO',
-    subtitle: 'Tablero consolidado de volumen, calidad protocolar, compromisos COPA, riesgo legal, motivos y ritmo vocal.',
+    subtitle: 'Tablero consolidado de volumen inicial cargado, tipología CRM (CP/CD/CI), cobertura de audio y calendario operativo.',
     accent: COLORS.cyan,
   });
 
@@ -159,7 +154,7 @@ export async function exportResumenPdf({
       doc,
       CONTENT_TOP + 3,
       'INDICADORES GLOBALES & MAPA ANUAL DE ACTIVIDAD',
-      'Balance operativo integral y densidad diaria histórica de gestiones auditadas'
+      'Balance operativo inicial y densidad diaria histórica de gestiones cargadas'
     );
     if (capKpis) {
       const usedH = drawFittedImage(doc, capKpis, MARGIN_X, y, USABLE_W, 42);
@@ -176,8 +171,8 @@ export async function exportResumenPdf({
     const y = drawCapturedSectionHeader(
       doc,
       CONTENT_TOP + 3,
-      'TENDENCIA MULTIDIMENSIONAL & DISTRIBUCIÓN DE CONTACTO',
-      'Evolución diaria comparativa junto a tipología de contactabilidad y efectividad por canal'
+      'TENDENCIA DIARIA & DISTRIBUCIÓN DE CONTACTO CRM',
+      'Evolución diaria de volumen/CP junto a tipología inicial CP / CD / CI'
     );
     drawFittedImage(doc, capTendencia, MARGIN_X, y, USABLE_W, CONTENT_BOTTOM - y);
   }

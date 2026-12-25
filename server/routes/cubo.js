@@ -67,7 +67,9 @@ const DIM_COL_MAP = {
     empresa: 'empresa',
     fecha_id: 'ymd',
     contacto: 'codigo_contacto',
-    mes: 'CAST(ymd / 100 AS INTEGER)'
+    mes: 'CAST(ymd / 100 AS INTEGER)',
+    semana: `CASE WHEN ymd >= 19000101 THEN TO_CHAR(TO_DATE(CAST(ymd AS TEXT), 'YYYYMMDD'), 'IYYY-"S"IW') ELSE 'SIN DATO' END`,
+    dia_semana: `CASE WHEN ymd >= 19000101 THEN EXTRACT(ISODOW FROM TO_DATE(CAST(ymd AS TEXT), 'YYYYMMDD'))::INTEGER ELSE 0 END`
 };
 
 // Columnas ponderadas directamente por total_gestiones
