@@ -5,6 +5,7 @@ import {
 } from 'recharts';
 import AppleEmoji from '../components/AppleEmoji';
 import { exportCorrelacionPdf } from '../utils/correlacionPdf';
+import { formatFilterList } from '../utils/pdfTheme';
 
 // Iconos vectoriales ligeros alineados con la estética del Dashboard TOK3M
 const IconSvg = ({ name, className = 'w-4 h-4' }) => {
@@ -576,15 +577,17 @@ export default function Correlacion({
         nivelAgregacion === 'ejecutivo' ? 'Por Ejecutivo'
           : nivelAgregacion === 'empresa' ? 'Por Cartera'
           : nivelAgregacion === 'fecha' ? 'Por Día' : 'Detalle Granular';
+      const metaItems = [
+        ['PERÍODO AUDITADO', fechaInicio && fechaFin ? `${fechaInicio} a ${fechaFin}` : 'Histórico Completo'],
+        ['CARTERAS / MANDANTES', formatFilterList(empsSel, 'Todas las Carteras')],
+        ['EJECUTIVOS', formatFilterList(ejesSel, 'Todos los Ejecutivos')],
+        ['CONTACTABILIDAD', formatFilterList(contSel, 'Todos (CP / CD / CI)')],
+        ['UNIVERSO AUDITADO', `${totalGestionesUniverso.toLocaleString('es-CL')} gestiones (${agLabel})`],
+        ['MÉTODO ESTADÍSTICO', ponderado ? 'Pearson Ponderado (WLS)' : 'Pearson Simple (OLS)'],
+      ];
       await exportCorrelacionPdf({
         refs: { kpisRef, scatterRef, matrixRef },
-        meta: {
-          periodo: fechaInicio && fechaFin ? `${fechaInicio} a ${fechaFin}` : 'Histórico Completo',
-          carteras: empsSel.length > 0 ? empsSel.join(', ') : 'Todas las Carteras',
-          ejecutivos: ejesSel.length > 0 ? `${ejesSel.length} seleccionados` : 'Todos los Ejecutivos',
-          contactos: contSel.length > 0 ? contSel.join(', ') : 'Todos (CP / CD / CI)',
-          casos: totalGestionesUniverso,
-        },
+        meta: metaItems,
         topInsights,
         stats: scatterAnalysis.stats,
         varXMeta,
@@ -597,6 +600,7 @@ export default function Correlacion({
       });
     } catch (e) {
       console.error('Error exportando PDF Correlación:', e);
+      window.alert(`No se pudo generar el PDF de Correlación: ${e?.message || 'Error inesperado'}`);
     } finally {
       setExportingPdf(false);
     }
@@ -732,62 +736,71 @@ export default function Correlacion({
 
         {/* ── Toolbar de Configuración Analítica ── */}
         <div className="mt-5 pt-4 border-t border-[#283548]/80 grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
-          {/* Eje X */}
-          <div className="lg:col-span-3">
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-              Variable Eje X (Causa / Predictor)
-            </label>
-            <select
-              value={varX}
-              onChange={(e) => { setVarX(e.target.value); setSelectedEntity(null); }}
-              className="w-full px-3 py-2 rounded-xl bg-[#0B0F19] border border-[#283548] text-xs font-semibold text-white focus:outline-none focus:border-pink-500"
-            >
-              {CATEGORIAS_ORDEN.filter((c) => c !== 'Todas').map((cat) => (
-                <optgroup key={cat} label={`── ${cat} ──`} className="bg-[#0B0F19] text-slate-300">
-                  {CATALOGO_VARIABLES.filter((v) => v.cat === cat).map((v) => (
-                    <option key={v.key} value={v.key}>{v.label} ({v.unit})</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
+          {/* Ejes X ↔ Y */}
+          <div className="lg:col-span-6 flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+            <div className="flex-1 min-w-0">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 truncate">
+                Variable Eje X (Causa / Predictor)
+              </label>
+              <select
+                value={varX}
+                onChange={(e) => { setVarX(e.target.value); setSelectedEntity(null); }}
+                className="w-full px-3 py-2 rounded-xl bg-[#0B0F19] border border-[#283548] text-xs font-semibold text-white focus:outline-none focus:border-pink-500"
+              >
+                {CATEGORIAS_ORDEN.filter((c) => c !== 'Todas').map((cat) => (
+                  <optgroup key={cat} label={`── ${cat} ──`} className="bg-[#0B0F19] text-slate-300">
+                    {CATALOGO_VARIABLES.filter((v) => v.cat === cat).map((v) => (
+                      <option key={v.key} value={v.key}>{v.label} ({v.unit})</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
 
-          {/* Botón Swap */}
-          <div className="lg:col-span-1 flex justify-center">
             <button
+              type="button"
               onClick={handleSwapVars}
-              className="p-2 rounded-xl bg-[#0B0F19] border border-[#283548] text-slate-300 hover:text-pink-300 hover:border-pink-500/50 transition-all"
+              className="p-2 rounded-xl bg-[#0B0F19] border border-[#283548] text-slate-300 hover:text-pink-300 hover:border-pink-500/50 transition-all shrink-0 self-center sm:self-end cursor-pointer"
               title="Intercambiar Ejes X ↔ Y"
             >
               <IconSvg name="swap" className="w-4 h-4" />
             </button>
-          </div>
 
-          {/* Eje Y */}
-          <div className="lg:col-span-3">
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-              Variable Eje Y (Resultado / Impacto)
-            </label>
-            <select
-              value={varY}
-              onChange={(e) => { setVarY(e.target.value); setSelectedEntity(null); }}
-              className="w-full px-3 py-2 rounded-xl bg-[#0B0F19] border border-[#283548] text-xs font-semibold text-white focus:outline-none focus:border-purple-500"
-            >
-              {CATEGORIAS_ORDEN.filter((c) => c !== 'Todas').map((cat) => (
-                <optgroup key={cat} label={`── ${cat} ──`} className="bg-[#0B0F19] text-slate-300">
-                  {CATALOGO_VARIABLES.filter((v) => v.cat === cat).map((v) => (
-                    <option key={v.key} value={v.key}>{v.label} ({v.unit})</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+            <div className="flex-1 min-w-0">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 truncate">
+                Variable Eje Y (Resultado / Impacto)
+              </label>
+              <select
+                value={varY}
+                onChange={(e) => { setVarY(e.target.value); setSelectedEntity(null); }}
+                className="w-full px-3 py-2 rounded-xl bg-[#0B0F19] border border-[#283548] text-xs font-semibold text-white focus:outline-none focus:border-purple-500"
+              >
+                {CATEGORIAS_ORDEN.filter((c) => c !== 'Todas').map((cat) => (
+                  <optgroup key={cat} label={`── ${cat} ──`} className="bg-[#0B0F19] text-slate-300">
+                    {CATALOGO_VARIABLES.filter((v) => v.cat === cat).map((v) => (
+                      <option key={v.key} value={v.key}>{v.label} ({v.unit})</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* Nivel Agrupación */}
-          <div className="lg:col-span-3">
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-              Unidad de Observación (n = {datosFiltrados.length})
-            </label>
+          <div className="lg:col-span-3 relative z-30 min-w-0">
+            <div className="relative group inline-block mb-1 max-w-full">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 cursor-help inline-flex items-center gap-1 truncate">
+                <span>Agrupación (n = {datosFiltrados.length})</span>
+                <span className="text-cyan-400/80">ⓘ</span>
+              </label>
+              <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute left-0 top-full mt-1.5 w-80 max-w-[calc(100vw-2rem)] z-50 bg-[#0B0F19]/98 border border-cyan-400/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-[11px] font-normal text-slate-300 leading-relaxed space-y-1">
+                <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">Unidad de Observación (n = {datosFiltrados.length})</div>
+                <p>Define qué representa cada punto en el cálculo y gráfico:</p>
+                <p className="text-[10px] text-slate-400">
+                  <b className="text-white">Ejec.</b> = 1 punto por ejecutivo · <b className="text-white">Cart.</b> = 1 por cartera · <b className="text-white">Día</b> = 1 por fecha · <b className="text-white">Det.</b> = detalle diario (Ejecutivo × Cartera × Día).
+                </p>
+              </div>
+            </div>
             <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#0B0F19] border border-[#283548]">
               {[
                 { id: 'ejecutivo', label: 'Ejec.' },
@@ -816,38 +829,57 @@ export default function Correlacion({
           </div>
 
           {/* Ponderación + Volumen mínimo */}
-          <div className="lg:col-span-2 flex items-center justify-end gap-1.5">
-            <button
-              onClick={() => setPonderado((p) => !p)}
-              className={`px-2.5 py-2 rounded-xl text-[11px] font-bold border transition-all ${
-                ponderado
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                  : 'bg-[#0B0F19] text-slate-400 border-[#283548]'
-              }`}
-              title="Pondera cada punto por su volumen de gestiones (evita sesgo por muestras chicas)"
-            >
-              {ponderado ? '⚖️ Ponderado' : '⚖️ Simple'}
-            </button>
-            <select
-              value={minGestiones}
-              onChange={(e) => setMinGestiones(Number(e.target.value))}
-              className="px-2 py-2 rounded-xl bg-[#0B0F19] border border-[#283548] text-[11px] font-bold text-slate-300 focus:outline-none"
-              title="Mínimo de gestiones para incluir una entidad/grupo en la correlación"
-            >
-              <option value={0}>Todas (≥1)</option>
-              <option value={10}>Vol. ≥10</option>
-              <option value={30}>Vol. ≥30</option>
-            </select>
+          <div className="lg:col-span-3 flex items-center justify-start lg:justify-end gap-1.5 relative z-30 min-w-0">
+            <div className="relative group">
+              <button
+                type="button"
+                onClick={() => setPonderado((p) => !p)}
+                className={`px-2.5 py-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer inline-flex items-center gap-1 whitespace-nowrap ${
+                  ponderado
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : 'bg-[#0B0F19] text-slate-400 border-[#283548] hover:text-slate-200'
+                }`}
+              >
+                <span>{ponderado ? '⚖️ Ponderado' : '⚖️ Simple'}</span>
+                <span className="text-[9px] opacity-75">ⓘ</span>
+              </button>
+              <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-50 bg-[#0B0F19]/98 border border-emerald-400/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-[11px] font-normal text-slate-300 leading-relaxed space-y-1">
+                <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                  {ponderado ? 'Modo Ponderado por Volumen (Recomendado)' : 'Modo Simple (Sin Ponderar)'}
+                </div>
+                <p>
+                  <b className="text-emerald-300">Ponderado</b>: da más peso a ejecutivos/grupos con <b>más llamadas</b>, evitando que casos con 1–2 llamadas distorsionen la relación.
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  <b className="text-white">Simple</b>: trata todos los puntos por igual sin importar su volumen de gestiones.
+                </p>
+              </div>
+            </div>
+            <div className="relative group">
+              <select
+                value={minGestiones}
+                onChange={(e) => setMinGestiones(Number(e.target.value))}
+                className="px-2 py-2 rounded-xl bg-[#0B0F19] border border-[#283548] text-[11px] font-bold text-slate-300 focus:outline-none cursor-pointer"
+              >
+                <option value={0}>Mín. 1 llam.</option>
+                <option value={10}>Vol. ≥10</option>
+                <option value={30}>Vol. ≥30</option>
+              </select>
+              <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute right-0 top-full mt-2 w-72 z-50 bg-[#0B0F19]/98 border border-slate-500/40 rounded-2xl p-3 shadow-2xl backdrop-blur-xl text-[11px] font-normal text-slate-300 leading-relaxed">
+                <div className="text-[10px] font-black uppercase tracking-wider text-slate-200 mb-0.5">Filtro de Volumen Mínimo</div>
+                Excluye puntos con pocas llamadas (ej. &lt;10 o &lt;30) para evitar ruido estadístico en la correlación.
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
       {/* ── 4 Macro KPIs ── */}
-      <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 relative z-20">
         {/* KPI 1: Universo */}
-        <div className="rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg">
+        <div className="rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg relative group hover:border-cyan-500/40 transition-all cursor-help">
           <div className="flex items-center justify-between text-xs text-slate-400 font-semibold">
-            <span>UNIVERSO EVALUADO</span>
+            <span className="inline-flex items-center gap-1">UNIVERSO EVALUADO <span className="text-[10px] text-cyan-400/75">ⓘ</span></span>
             <IconSvg name="filter" className="w-4 h-4 text-cyan-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -863,12 +895,16 @@ export default function Correlacion({
           <p className="text-[11px] text-slate-400 mt-1.5">
             {totalGestionesUniverso.toLocaleString('es-CL')} gestiones totales · {minGestiones > 0 ? `Filtro ≥${minGestiones} llam.` : 'Sin recorte mínimo'}
           </p>
+          <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute left-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-50 bg-[#0B0F19]/98 border border-cyan-400/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-[11px] text-slate-300 leading-relaxed space-y-1">
+            <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">Universo de Puntos (n)</div>
+            <p>Total de entidades o grupos válidos incluidos en el análisis según la agrupación elegida y el filtro mínimo de llamadas.</p>
+          </div>
         </div>
 
         {/* KPI 2: Correlación Activa */}
-        <div className="rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg">
+        <div className="rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg relative group hover:border-emerald-500/40 transition-all cursor-help">
           <div className="flex items-center justify-between text-xs text-slate-400 font-semibold">
-            <span>PEARSON ACTIVO (r / R²)</span>
+            <span className="inline-flex items-center gap-1">PEARSON ACTIVO (r / R²) <span className="text-[10px] text-emerald-400/75">ⓘ</span></span>
             <IconSvg name={stats.r >= 0 ? 'trendUp' : 'trendDown'} className={`w-4 h-4 ${stats.r >= 0 ? 'text-emerald-400' : 'text-rose-400'}`} />
           </div>
           <div className="mt-2 flex items-baseline gap-2.5">
@@ -885,17 +921,22 @@ export default function Correlacion({
               {stats.significativo ? 'p < 0.05 ✓' : 'No signif.'}
             </span>
           </p>
+          <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute left-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-50 bg-[#0B0F19]/98 border border-emerald-400/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-[11px] text-slate-300 leading-relaxed space-y-1">
+            <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">¿Cómo leer r, R² y p &lt; 0.05?</div>
+            <p><b className="text-white">r (-1 a +1)</b>: + suben juntas, − si una sube la otra baja, cerca de 0 = sin relación.</p>
+            <p className="text-[10px] text-slate-400"><b className="text-white">R²</b> = % de variación de Y explicada por X · <b className="text-emerald-300">p &lt; 0.05</b> = relación estadísticamente real (no azar).</p>
+          </div>
         </div>
 
         {/* KPI 3: Mayor Descubrimiento */}
         <div
           onClick={() => bestInsight && handleSelectPair(bestInsight.xKey, bestInsight.yKey, true)}
-          className={`rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg transition-all ${
+          className={`rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg transition-all relative group ${
             bestInsight ? 'cursor-pointer hover:border-pink-500/50 hover:bg-[#182238]' : ''
           }`}
         >
           <div className="flex items-center justify-between text-xs text-slate-400 font-semibold">
-            <span>MAYOR CORRELACIÓN HALLADA</span>
+            <span className="inline-flex items-center gap-1">MAYOR CORRELACIÓN HALLADA <span className="text-[10px] text-pink-400/75">ⓘ</span></span>
             <IconSvg name="sparkles" className="w-4 h-4 text-pink-400" />
           </div>
           {bestInsight ? (
@@ -915,12 +956,16 @@ export default function Correlacion({
           ) : (
             <div className="mt-3 text-xs text-slate-500">Necesita ≥ 5 grupos con variación</div>
           )}
+          <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-50 bg-[#0B0F19]/98 border border-pink-400/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-[11px] text-slate-300 leading-relaxed space-y-1">
+            <div className="text-[10px] font-black uppercase tracking-wider text-pink-300">Hallazgo Automático Principal</div>
+            <p>El par de variables de distintos módulos con mayor fuerza de correlación (|r|) en el período actual. Haz clic para abrirlo en el gráfico de dispersión.</p>
+          </div>
         </div>
 
         {/* KPI 4: Balance de Cuadrantes */}
-        <div className="rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg">
+        <div className="rounded-2xl bg-[#141D2F] border border-[#283548] p-4 shadow-lg relative group hover:border-purple-500/40 transition-all cursor-help">
           <div className="flex items-center justify-between text-xs text-slate-400 font-semibold">
-            <span>CUADRANTES EXTREMOS</span>
+            <span className="inline-flex items-center gap-1">CUADRANTES EXTREMOS <span className="text-[10px] text-purple-400/75">ⓘ</span></span>
             <IconSvg name="check" className="w-4 h-4 text-purple-400" />
           </div>
           <div className="mt-2 flex items-center gap-3">
@@ -942,6 +987,10 @@ export default function Correlacion({
           <p className="text-[11px] text-slate-400 mt-1.5">
             Medias: X = {fmtValue(stats.avgX, varXMeta.unit)} · Y = {fmtValue(stats.avgY, varYMeta.unit)}
           </p>
+          <div className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-50 bg-[#0B0F19]/98 border border-purple-400/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-[11px] text-slate-300 leading-relaxed space-y-1">
+            <div className="text-[10px] font-black uppercase tracking-wider text-purple-300">Distribución en Cuadrantes (respecto al promedio)</div>
+            <p><b className="text-emerald-300">Q1 Óptimos</b>: sobre la media en X e Y · <b className="text-rose-300">Q3 Críticos</b>: bajo la media en ambos (prioridad de coaching).</p>
+          </div>
         </div>
       </div>
 
@@ -1053,12 +1102,23 @@ export default function Correlacion({
                 <table className="w-full border-collapse text-[11px]">
                   <thead>
                     <tr>
-                      <th className="sticky left-0 z-10 bg-[#141D2F] text-left p-2 text-slate-400 font-bold border-b border-[#283548] min-w-[140px]">
+                      <th className="sticky left-0 z-10 bg-[#141D2F] text-left p-2 text-slate-400 font-bold border-b border-[#283548] min-w-[165px] align-bottom">
                         Dimensión
                       </th>
                       {variablesMatriz.map((v) => (
-                        <th key={v.key} className="p-1.5 text-center font-bold text-slate-300 border-b border-[#283548] min-w-[54px]" title={v.label}>
-                          <span className="block truncate max-w-[60px] mx-auto">{v.short}</span>
+                        <th
+                          key={v.key}
+                          className="h-28 p-0 align-bottom font-bold text-slate-300 border-b border-[#283548] min-w-[46px] relative"
+                          title={v.label}
+                        >
+                          <div className="relative h-28 w-full flex items-end justify-center pb-2">
+                            <span
+                              className="block whitespace-nowrap text-[10px] font-bold text-slate-300 origin-bottom-left"
+                              style={{ transform: 'translateX(12px) rotate(-45deg)' }}
+                            >
+                              {v.short}
+                            </span>
+                          </div>
                         </th>
                       ))}
                     </tr>

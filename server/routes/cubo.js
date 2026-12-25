@@ -162,7 +162,7 @@ const formatAggRow = (row) => {
     return out;
 };
 
-// ENDPOINT ULTRA-RÁPIDO OLAP (Agregación SQL ponderada + Pivot 2D opcional)
+// ENDPOINT ULTRA-RÁPIDO OLAP (Agregación SQL ponderada + Jerarquía 2D/3D opcional)
 router.get('/aggregate', async (req, res) => {
     const t0 = Date.now();
     const pool = req.app.get('pool');
@@ -172,16 +172,28 @@ router.get('/aggregate', async (req, res) => {
     const subGroup = req.query.sub_group && DIM_COL_MAP[req.query.sub_group] && req.query.sub_group !== groupBy
         ? req.query.sub_group
         : null;
+    const colGroup = req.query.col_group && DIM_COL_MAP[req.query.col_group] && req.query.col_group !== groupBy && req.query.col_group !== subGroup
+        ? req.query.col_group
+        : null;
 
     const { whereClause, params } = buildWhere(req.query);
     const dimSql = DIM_COL_MAP[groupBy];
     const subSql = subGroup ? DIM_COL_MAP[subGroup] : null;
+    const colSql = colGroup ? DIM_COL_MAP[colGroup] : null;
 
     const aggSelect = buildAggSelect();
-    const groupSelect = subSql
-        ? `${dimSql} as dim_primary, ${subSql} as dim_secondary`
-        : `${dimSql} as dim_primary`;
-    const groupClause = subSql ? `GROUP BY ${dimSql}, ${subSql}` : `GROUP BY ${dimSql}`;
+    const selectParts = [`${dimSql} as dim_primary`];
+    const groupParts = [dimSql];
+    if (subSql) {
+        selectParts.push(`${subSql} as dim_secondary`);
+        groupParts.push(subSql);
+    }
+    if (colSql) {
+        selectParts.push(`${colSql} as dim_col`);
+        groupParts.push(colSql);
+    }
+    const groupSelect = selectParts.join(', ');
+    const groupClause = `GROUP BY ${groupParts.join(', ')}`;
 
     const qRows = `
         SELECT
@@ -212,6 +224,7 @@ router.get('/aggregate', async (req, res) => {
         res.json({
             group_by: groupBy,
             sub_group: subGroup,
+            col_group: colGroup,
             query_ms: Date.now() - t0,
             total_groups: rows.length,
             global_totals: globalTotals,

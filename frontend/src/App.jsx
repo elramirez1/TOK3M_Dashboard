@@ -107,7 +107,9 @@ function App() {
   const [datosCuboAgg, setDatosCuboAgg] = useState(null);
   const [cuboGroupBy, setCuboGroupBy] = useState('ejecutivo');
   const [cuboSubGroup, setCuboSubGroup] = useState('');
-  const cuboDimsRef = useRef({ groupBy: 'ejecutivo', subGroup: '' });
+  const [cuboColGroup, setCuboColGroup] = useState('');
+  const cuboDimsRef = useRef({ groupBy: 'ejecutivo', subGroup: '', colGroup: '' });
+  const cuboAggCacheRef = useRef(new Map());
   const [corrNivel, setCorrNivel] = useState('ejecutivo');
   const corrNivelRef = useRef('ejecutivo');
   const [datosCorrAgg, setDatosCorrAgg] = useState(null);
@@ -433,13 +435,28 @@ function App() {
         const resTM = await api.get('/textmining/data', { params: tmParams, ...config });
         setDatosTextMining(resTM.data);
       } else if (view === 'cubo') {
-        const cuboParams = {
-          ...params,
-          group_by: cuboDimsRef.current.groupBy,
-          ...(cuboDimsRef.current.subGroup ? { sub_group: cuboDimsRef.current.subGroup } : {})
-        };
-        const resAgg = await api.get('/cubo/aggregate', { params: cuboParams, ...config });
-        setDatosCuboAgg(resAgg.data);
+        const g = cuboDimsRef.current.groupBy;
+        const sg = cuboDimsRef.current.subGroup || '';
+        const cg = cuboDimsRef.current.colGroup || '';
+        const cacheKey = `${params.inicio}|${params.fin}|${params.empresas}|${params.ejecutivos}|${params.contactos}|${g}|${sg}|${cg}`;
+        const cached = cuboAggCacheRef.current.get(cacheKey);
+        if (cached) {
+          setDatosCuboAgg(cached);
+        } else {
+          const cuboParams = {
+            ...params,
+            group_by: g,
+            ...(sg ? { sub_group: sg } : {}),
+            ...(cg ? { col_group: cg } : {})
+          };
+          const resAgg = await api.get('/cubo/aggregate', { params: cuboParams, ...config });
+          if (cuboAggCacheRef.current.size >= 40) {
+            const firstKey = cuboAggCacheRef.current.keys().next().value;
+            cuboAggCacheRef.current.delete(firstKey);
+          }
+          cuboAggCacheRef.current.set(cacheKey, resAgg.data);
+          setDatosCuboAgg(resAgg.data);
+        }
       } else if (view === 'correlacion') {
         const nivel = corrNivelRef.current;
         if (nivel === 'registro') {
@@ -518,12 +535,47 @@ function App() {
     }
   }, [token, view, fechaInicio, fechaFin, empsSel, ejesSel, contSel]);
 
-  const handleCuboDimensionsChange = useCallback(async (nextGroup, nextSub = '') => {
+  const handleCuboDimensionsChange = useCallback(async (nextGroup, nextSub = '', nextCol = '') => {
     const cleanSub = nextSub && nextSub !== nextGroup ? nextSub : '';
-    cuboDimsRef.current = { groupBy: nextGroup, subGroup: cleanSub };
+    const cleanCol = nextCol && nextCol !== nextGroup && nextCol !== cleanSub ? nextCol : '';
+    cuboDimsRef.current = { groupBy: nextGroup, subGroup: cleanSub, colGroup: cleanCol };
     setCuboGroupBy(nextGroup);
     setCuboSubGroup(cleanSub);
+    setCuboColGroup(cleanCol);
     if (!token || view !== 'cubo') return;
+
+    const baseKey = `${fechaInicio}|${fechaFin}|${empsSel.join(',')}|${ejesSel.join(',')}|${contSel.join(',')}`;
+    const cacheKey = `${baseKey}|${nextGroup}|${cleanSub}|${cleanCol}`;
+    const cached = cuboAggCacheRef.current.get(cacheKey);
+    if (cached) {
+      setDatosCuboAgg({ ...cached, query_ms: 0, client_cached: true });
+      return;
+    }
+
+    // Reutilización instantánea al transponer 1 fila ↔ 1 columna (0 ms, 0 egress)
+    if (!cleanSub && cleanCol) {
+      const transposedKey = `${baseKey}|${cleanCol}||${nextGroup}`;
+      const transposedSource = cuboAggCacheRef.current.get(transposedKey);
+      if (transposedSource && Array.isArray(transposedSource.rows)) {
+        const transposedPayload = {
+          ...transposedSource,
+          group_by: nextGroup,
+          sub_group: null,
+          col_group: cleanCol,
+          query_ms: 0,
+          client_cached: true,
+          rows: transposedSource.rows.map((r) => ({
+            ...r,
+            dim_primary: r.dim_col,
+            dim_col: r.dim_primary
+          }))
+        };
+        cuboAggCacheRef.current.set(cacheKey, transposedPayload);
+        setDatosCuboAgg(transposedPayload);
+        return;
+      }
+    }
+
     setCargando(true);
     try {
       const config = { headers: { Authorization: `Bearer ${token}` } };
@@ -534,9 +586,15 @@ function App() {
         ejecutivos: ejesSel.join(','),
         contactos: contSel.join(','),
         group_by: nextGroup,
-        ...(cleanSub ? { sub_group: cleanSub } : {})
+        ...(cleanSub ? { sub_group: cleanSub } : {}),
+        ...(cleanCol ? { col_group: cleanCol } : {})
       };
       const resAgg = await api.get('/cubo/aggregate', { params, ...config });
+      if (cuboAggCacheRef.current.size >= 40) {
+        const firstKey = cuboAggCacheRef.current.keys().next().value;
+        cuboAggCacheRef.current.delete(firstKey);
+      }
+      cuboAggCacheRef.current.set(cacheKey, resAgg.data);
       setDatosCuboAgg(resAgg.data);
     } catch (err) {
       console.error('Error actualizando dimensiones Cubo OLAP:', err);
@@ -1061,6 +1119,7 @@ function App() {
                   isFetching={cargando}
                   groupBy={cuboGroupBy}
                   subGroup={cuboSubGroup}
+                  colGroup={cuboColGroup}
                   onChangeDimensions={handleCuboDimensionsChange}
                   fechaInicio={fechaInicio}
                   fechaFin={fechaFin}

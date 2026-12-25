@@ -63,7 +63,7 @@ export async function createRotatedWatermark(src, alpha, deg) {
 }
 
 export async function loadLogoDataUrl() {
-  const img = (await loadImage('/Logo_QA.png')) || (await loadImage('/LogoTok3m.png')) || (await loadImage('/Logo_agente.png'));
+  const img = (await loadImage('/LogoTok3m.png')) || (await loadImage('/Logo_agente.png'));
   if (!img) return null;
   const canvas = document.createElement('canvas');
   canvas.width = img.width;
@@ -250,15 +250,26 @@ export function drawCoverPage(
 
 export async function captureElementPng(el) {
   if (!el) return null;
-  const dataUrl = await toPng(el, {
-    pixelRatio: 2,
-    backgroundColor: '#0B0F19',
-    skipFonts: true,
-    cacheBust: true,
-  });
-  const img = await loadImage(dataUrl);
-  if (!img) return null;
-  return { dataUrl, wPx: img.width, hPx: img.height };
+  try {
+    const dataUrl = await toPng(el, {
+      pixelRatio: 2,
+      backgroundColor: '#0B0F19',
+      skipFonts: true,
+      cacheBust: true,
+      filter: (node) => {
+        if (node?.classList && node.classList.contains('opacity-0') && node.classList.contains('invisible')) {
+          return false;
+        }
+        return true;
+      },
+    });
+    const img = await loadImage(dataUrl);
+    if (!img) return null;
+    return { dataUrl, wPx: img.width, hPx: img.height };
+  } catch (err) {
+    console.warn('captureElementPng fallback (sin captura):', err?.message || err);
+    return null;
+  }
 }
 
 export function drawCapturedSectionHeader(doc, y, title, subtitle) {
