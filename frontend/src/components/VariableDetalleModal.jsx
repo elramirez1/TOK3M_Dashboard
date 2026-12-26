@@ -646,7 +646,7 @@ export default function VariableDetalleModal({
 
                   <div className={`border border-white/10 rounded-2xl ${isExporting ? 'max-h-none overflow-visible' : 'overflow-x-auto max-h-[260px] overflow-y-auto'}`}>
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-[#0B0F19] text-[10px] uppercase text-slate-400 sticky top-0">
+                      <thead className={`bg-[#0B0F19] text-[10px] uppercase text-slate-400 ${isExporting ? '' : 'sticky top-0'}`}>
                         <tr>
                           <th className="py-2 px-3">Empresa / Cartera</th>
                           <th className="py-2 px-3 text-right">Gestiones</th>
@@ -970,9 +970,9 @@ export default function VariableDetalleModal({
                   </div>
                 )}
 
-                <div className={`overflow-x-auto border border-white/10 rounded-2xl ${isExporting ? 'max-h-none overflow-visible' : 'max-h-[340px] overflow-y-auto'}`}>
+                <div className={`border border-white/10 rounded-2xl ${isExporting ? 'max-h-none overflow-visible' : 'overflow-x-auto max-h-[340px] overflow-y-auto'}`}>
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#0B0F19] text-[10px] uppercase text-slate-400 sticky top-0 z-10">
+                    <thead className={`bg-[#0B0F19] text-[10px] uppercase text-slate-400 ${isExporting ? '' : 'sticky top-0 z-10'}`}>
                       <tr>
                         <th className="py-2.5 px-3">#</th>
                         <th className="py-2.5 px-3">Ejecutivo</th>
