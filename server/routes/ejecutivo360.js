@@ -1,6 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const sqlite3 = require('sqlite3').verbose();
+const { queryEmbudoCorteFromMaster } = require('../utils/corteHelper');
 
 const router = express.Router();
 const DB_PATH = process.env.SQLITE_DB_PATH || 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
@@ -371,6 +372,28 @@ router.get('/', async (req, res) => {
                     iaParams
                 ).catch(() => []),
             ]);
+        } else {
+            // Fallback PostgreSQL (otro PC / Railway sin TOKEM.db local)
+            const [ppmBandRes, corteMaster] = await Promise.all([
+                pool.query(`
+                    SELECT CASE
+                               WHEN "PPM_PROMEDIO" < 110 THEN '<110 Muy Lento'
+                               WHEN "PPM_PROMEDIO" < 130 THEN '110-130 Pausado'
+                               WHEN "PPM_PROMEDIO" <= 165 THEN '130-165 Óptimo'
+                               WHEN "PPM_PROMEDIO" <= 190 THEN '165-190 Rápido'
+                               ELSE '>190 Acelerado'
+                           END as banda,
+                           SUM(total_gestiones)::int as casos,
+                           ROUND((SUM(COALESCE("FINAL", 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0))::numeric, 1) as calidad,
+                           ROUND((SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE("COPA", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0))::numeric, 1) as copa
+                    FROM resumen_maestro
+                    ${execWhereSql ? `${execWhereSql} AND` : 'WHERE'} COALESCE("PPM_PROMEDIO", 0) > 0
+                    GROUP BY 1
+                `).catch(() => ({ rows: [] })),
+                queryEmbudoCorteFromMaster(pool, execWhereSql).catch(() => ({ total: 0, fases: [] })),
+            ]);
+            ppmBandas = ppmBandRes.rows || [];
+            embudoCorte = corteMaster.fases || [];
         }
 
         const execAgg = execAggRes.rows?.[0] || {};

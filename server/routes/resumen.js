@@ -1,4 +1,7 @@
 const express = require('express');
+const fs = require('fs');
+const sqlite3 = require('sqlite3').verbose();
+const { queryEmbudoCorteFromMaster } = require('../utils/corteHelper');
 const router = express.Router();
 
 const round1 = (v) => Math.round(parseFloat(v || 0) * 10) / 10;
@@ -47,12 +50,60 @@ router.get('/graficos', async (req, res) => {
     const where = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';
 
     try {
-        const [dia, eje, emp, con] = await Promise.all([
+        const [dia, eje, emp, con, corteMaster] = await Promise.all([
             pool.query(`SELECT "ymd" as "FECHA", ${AGG_METRICS_SQL} FROM "resumen_maestro" ${where} GROUP BY "ymd" ORDER BY "ymd" ASC`),
             pool.query(`SELECT "nombre_ejecutivo" as "NOMBRE_EJECUTIVO", ${AGG_METRICS_SQL} FROM "resumen_maestro" ${where} GROUP BY "nombre_ejecutivo" ORDER BY "cantidad" DESC`),
             pool.query(`SELECT "empresa" as "EMPRESA", ${AGG_METRICS_SQL} FROM "resumen_maestro" ${where} GROUP BY "empresa" ORDER BY "cantidad" DESC`),
-            pool.query(`SELECT "codigo_contacto" as "CODIGO_CONTACTO", ${AGG_METRICS_SQL} FROM "resumen_maestro" ${where} GROUP BY "codigo_contacto" ORDER BY "cantidad" DESC`)
+            pool.query(`SELECT "codigo_contacto" as "CODIGO_CONTACTO", ${AGG_METRICS_SQL} FROM "resumen_maestro" ${where} GROUP BY "codigo_contacto" ORDER BY "cantidad" DESC`),
+            queryEmbudoCorteFromMaster(pool, where).catch(() => ({ total: 0, fases: [] }))
         ]);
+
+        const dbPath = process.env.SQLITE_DB_PATH || 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
+        let embudo_corte = corteMaster;
+        if ((!embudo_corte || embudo_corte.total === 0) && fs.existsSync(dbPath)) {
+            embudo_corte = await new Promise((resolve) => {
+                const db = new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY, (openErr) => {
+                    if (openErr) return resolve({ total: 0, fases: [] });
+                    const tpParts = ['FASE_CORTE IS NOT NULL'];
+                    const tpParams = [];
+                    if (inicio && fin) {
+                        tpParts.push('YMD BETWEEN ? AND ?');
+                        tpParams.push(parseInt(String(inicio).replace(/-/g, ''), 10), parseInt(String(fin).replace(/-/g, ''), 10));
+                    }
+                    if (empresas && empresas !== 'null') {
+                        const arr = String(empresas).split(',').map((s) => s.trim()).filter(Boolean);
+                        if (arr.length) { tpParts.push(`EMPRESA IN (${arr.map(() => '?').join(',')})`); tpParams.push(...arr); }
+                    }
+                    if (ejecutivos && ejecutivos !== 'null') {
+                        const arr = String(ejecutivos).split(',').map((s) => s.trim()).filter(Boolean);
+                        if (arr.length) { tpParts.push(`[NOMBRE EJECUTIVO] IN (${arr.map(() => '?').join(',')})`); tpParams.push(...arr); }
+                    }
+                    if (contactos && contactos !== 'null') {
+                        const arr = String(contactos).split(',').map((s) => s.trim()).filter(Boolean);
+                        if (arr.length) { tpParts.push(`[CODIGO CONTACTO] IN (${arr.map(() => '?').join(',')})`); tpParams.push(...arr); }
+                    }
+                    db.all(
+                        `SELECT FASE_CORTE as fase_corte, COUNT(*) as total, ROUND(AVG(DUR), 1) as duracion_prom_seg
+                         FROM TRANSCRIPCION_PROCESADA WHERE ${tpParts.join(' AND ')} GROUP BY FASE_CORTE ORDER BY FASE_CORTE ASC`,
+                        tpParams,
+                        (err, rows) => {
+                            db.close();
+                            if (err || !rows?.length) return resolve({ total: 0, fases: [] });
+                            const tot = rows.reduce((a, r) => a + Number(r.total || 0), 0);
+                            resolve({
+                                total: tot,
+                                fases: rows.map((r) => ({
+                                    fase_corte: r.fase_corte,
+                                    total: Number(r.total || 0),
+                                    duracion_prom_seg: Number(r.duracion_prom_seg || 0),
+                                    porcentaje: tot > 0 ? Number(((Number(r.total || 0) * 100) / tot).toFixed(1)) : 0,
+                                })),
+                            });
+                        }
+                    );
+                });
+            });
+        }
 
         const mesesCortos = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
@@ -116,6 +167,7 @@ router.get('/graficos', async (req, res) => {
             por_ejecutivo,
             por_empresa,
             por_contacto,
+            embudo_corte,
             kpis: {
                 total_gestiones,
                 dias_count,

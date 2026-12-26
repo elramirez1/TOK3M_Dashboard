@@ -10,6 +10,7 @@ import {
   AreaChart,
   Area,
   ComposedChart,
+  BarChart,
   Bar,
   Line,
   XAxis,
@@ -31,6 +32,15 @@ const DONUT_COLORS = {
   CI: '#F59E0B',
   NC: '#EF4444',
   DEFAULT: '#8B5CF6'
+};
+
+const CORTE_FASE_META = {
+  '0_SIN_CONTACTO_RUIDO': { label: '0. Ruido / <10s', color: '#f43f5e' },
+  '1_CORTE_APERTURA': { label: '1. Apertura', color: '#fb923c' },
+  '2_CORTE_EMPRESA_MOTIVO': { label: '2. Empresa', color: '#f59e0b' },
+  '3_CORTE_EN_DEUDA': { label: '3. En Deuda', color: '#38bdf8' },
+  '4_CORTE_NEGOCIACION': { label: '4. Negociación', color: '#818cf8' },
+  '5_CIERRE_LIMPIO': { label: '5. Cierre Limpio', color: '#10b981' },
 };
 
 const PALETTE = ['#10B981', '#06B6D4', '#F59E0B', '#8B5CF6', '#EC4899'];
@@ -886,6 +896,85 @@ GESTIONES: ${exec.cantidad.toLocaleString('es-CL')} (${exec.share_pct.toFixed(1)
               </div>
             </div>
           </div>
+
+          {/* EMBUDO DE CORTE DE LLAMADAS (CAPA 1 DETERMINISTA) */}
+          {Array.isArray(graficos?.embudo_corte?.fases) && graficos.embudo_corte.fases.length > 0 && (() => {
+            const fasesCorte = graficos.embudo_corte.fases.map((f) => {
+              const key = f.fase_corte || f.fase;
+              const meta = CORTE_FASE_META[key] || { label: key, color: '#64748b' };
+              return {
+                ...f,
+                key,
+                label: meta.label,
+                color: meta.color,
+                total: Number(f.total || 0),
+                porcentaje: Number(f.porcentaje || 0),
+              };
+            });
+            const totalCorte = Number(graficos.embudo_corte.total || fasesCorte.reduce((a, b) => a + b.total, 0));
+            return (
+              <div className="bg-[#141d2f]/85 backdrop-blur-md p-6 rounded-3xl border border-white/10 shadow-2xl space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-cyan-400">Flujo de Llamadas Transcritas</span>
+                    <h3 className="text-lg font-black text-white uppercase tracking-tight">
+                      Embudo de Corte (En Qué Fase Terminan las Llamadas)
+                    </h3>
+                  </div>
+                  <span className="px-3 py-1 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-xs font-mono font-bold text-cyan-300">
+                    {totalCorte.toLocaleString('es-CL')} llamadas
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
+                  <div className="xl:col-span-7 h-[220px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={fasesCorte} margin={{ top: 10, right: 12, left: -12, bottom: 22 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" vertical={false} />
+                        <XAxis dataKey="label" stroke="#9CA3AF" fontSize={10} interval={0} angle={-12} textAnchor="end" height={42} tickLine={false} />
+                        <YAxis stroke="#64748B" fontSize={10} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} />
+                        <Tooltip
+                          cursor={{ fill: 'rgba(56, 189, 248, 0.06)' }}
+                          content={({ active, payload }) => {
+                            if (!active || !payload?.length) return null;
+                            const p = payload[0]?.payload;
+                            return (
+                              <div className="bg-[#0B0F19]/95 border border-cyan-500/40 p-3 rounded-xl shadow-2xl text-xs space-y-1">
+                                <p className="font-black text-white">{p.label}</p>
+                                <p className="font-mono text-cyan-300">
+                                  <b>{p.total.toLocaleString('es-CL')}</b> llamadas (<b>{p.porcentaje}%</b>)
+                                </p>
+                              </div>
+                            );
+                          }}
+                        />
+                        <Bar dataKey="porcentaje" radius={[6, 6, 0, 0]} maxBarSize={42} isAnimationActive={false}>
+                          {fasesCorte.map((entry) => (
+                            <Cell key={entry.key} fill={entry.color} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="xl:col-span-5 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-2 gap-2.5">
+                    {fasesCorte.map((f) => (
+                      <div key={f.key} className="p-3 rounded-2xl bg-[#0B0F19]/85 border border-white/10 space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: f.color }} />
+                          <span className="text-[10px] font-black text-white truncate">{f.label}</span>
+                        </div>
+                        <div className="flex items-baseline justify-between font-mono">
+                          <span className="text-base font-black text-white">{f.porcentaje}%</span>
+                          <span className="text-[10px] text-slate-400">{f.total.toLocaleString('es-CL')}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

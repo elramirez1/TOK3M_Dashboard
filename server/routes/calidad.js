@@ -1,5 +1,6 @@
 const express = require('express');
 const fs = require('fs');
+const { queryEmbudoCorteFromMaster } = require('../utils/corteHelper');
 const router = express.Router();
 const { fetchEvidenciaCasos } = require('../utils/evidenciaHelper');
 
@@ -448,7 +449,14 @@ router.get('/resumen-kpi', async (req, res) => {
 router.get('/embudo-corte', async (req, res) => {
     const DB_PATH = process.env.SQLITE_DB_PATH || 'C:/Users/akros/Documents/Tok3m/database/TOKEM.db';
     if (!fs.existsSync(DB_PATH)) {
-        return res.json({ total: 0, fases: [], local_only: true });
+        try {
+            const pool = req.app.get('pool');
+            const w = getFilters(req);
+            const master = await queryEmbudoCorteFromMaster(pool, w);
+            return res.json({ total: master.total, fases: master.fases });
+        } catch {
+            return res.json({ total: 0, fases: [] });
+        }
     }
     const sqlite3 = require('sqlite3').verbose();
     const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY, (openErr) => {
