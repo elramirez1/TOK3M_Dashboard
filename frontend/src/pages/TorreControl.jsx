@@ -4,6 +4,7 @@ import AppleEmoji from '../components/AppleEmoji';
 import EvidenciaCasosModal from '../components/EvidenciaCasosModal';
 import { exportTorreControlPdf } from '../utils/torreControlPdf';
 import { SERVER_URL } from '../utils/apiUrl';
+import { useTheme } from '../context/ThemeContext';
 
 const api = axios.create({ baseURL: SERVER_URL });
 
@@ -368,6 +369,7 @@ export default function TorreControl({
   contSel = [],
   onInvestigate,
 }) {
+  const { isLight } = useTheme();
   const [data, setData] = useState(null);
   const [matrizRows, setMatrizRows] = useState([]);
   const [groupBy, setGroupBy] = useState('jerarquia'); // 'jerarquia' | 'ejecutivo' | 'empresa'
@@ -543,6 +545,11 @@ export default function TorreControl({
 
     if (domain === 'calidad') {
       const { low, high } = heatmapCfg.calidad;
+      if (isLight) {
+        if (v < low) return { backgroundColor: 'rgba(244, 63, 94, 0.14)', color: '#9f1239', borderLeft: '3px solid #e11d48', fontWeight: 700 };
+        if (v < high) return { backgroundColor: 'rgba(245, 158, 11, 0.16)', color: '#92400e', borderLeft: '3px solid #d97706', fontWeight: 700 };
+        return { backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#065f46', borderLeft: '3px solid #059669', fontWeight: 700 };
+      }
       if (v < low) return { backgroundColor: 'rgba(244, 63, 94, 0.22)', color: '#fecdd3', borderLeft: '2px solid rgba(244, 63, 94, 0.7)' };
       if (v < high) return { backgroundColor: 'rgba(245, 158, 11, 0.18)', color: '#fde68a', borderLeft: '2px solid rgba(245, 158, 11, 0.65)' };
       return { backgroundColor: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', borderLeft: '2px solid rgba(16, 185, 129, 0.65)' };
@@ -550,11 +557,21 @@ export default function TorreControl({
 
     if (domain === 'riesgo') {
       if (mode === 'count') {
+        if (isLight) {
+          if (v >= 3) return { backgroundColor: 'rgba(239, 68, 68, 0.16)', color: '#991b1b', borderLeft: '3px solid #dc2626', fontWeight: 700 };
+          if (v > 0) return { backgroundColor: 'rgba(249, 115, 22, 0.15)', color: '#9a3412', borderLeft: '3px solid #ea580c', fontWeight: 700 };
+          return { backgroundColor: '#f8fafc', color: '#64748b' };
+        }
         if (v >= 3) return { backgroundColor: 'rgba(239, 68, 68, 0.26)', color: '#fecaca', borderLeft: '2px solid rgba(239, 68, 68, 0.8)' };
         if (v > 0) return { backgroundColor: 'rgba(249, 115, 22, 0.18)', color: '#fed7aa', borderLeft: '2px solid rgba(249, 115, 22, 0.65)' };
         return { backgroundColor: 'rgba(15, 23, 42, 0.3)', color: '#64748b' };
       }
       const { low, high } = heatmapCfg.riesgo;
+      if (isLight) {
+        if (v >= high) return { backgroundColor: 'rgba(239, 68, 68, 0.16)', color: '#991b1b', borderLeft: '3px solid #dc2626', fontWeight: 700 };
+        if (v > low) return { backgroundColor: 'rgba(245, 158, 11, 0.16)', color: '#92400e', borderLeft: '3px solid #d97706', fontWeight: 700 };
+        return { backgroundColor: 'rgba(20, 184, 166, 0.12)', color: '#115e59', borderLeft: '3px solid #0d9488' };
+      }
       if (v >= high) return { backgroundColor: 'rgba(239, 68, 68, 0.25)', color: '#fecaca', borderLeft: '2px solid rgba(239, 68, 68, 0.75)' };
       if (v > low) return { backgroundColor: 'rgba(245, 158, 11, 0.18)', color: '#fde68a', borderLeft: '2px solid rgba(245, 158, 11, 0.65)' };
       return { backgroundColor: 'rgba(20, 184, 166, 0.14)', color: '#99f6e4', borderLeft: '2px solid rgba(20, 184, 166, 0.5)' };
@@ -562,6 +579,11 @@ export default function TorreControl({
 
     if (domain === 'motivos') {
       const { low, high } = heatmapCfg.motivos;
+      if (isLight) {
+        if (v >= high) return { backgroundColor: 'rgba(234, 88, 12, 0.15)', color: '#9a3412', borderLeft: '3px solid #ea580c', fontWeight: 700 };
+        if (v >= low) return { backgroundColor: 'rgba(245, 158, 11, 0.14)', color: '#92400e', borderLeft: '3px solid #d97706' };
+        return { backgroundColor: 'rgba(99, 102, 241, 0.08)', color: '#3730a3', borderLeft: '3px solid #6366f1' };
+      }
       if (v >= high) return { backgroundColor: 'rgba(234, 88, 12, 0.24)', color: '#fed7aa', borderLeft: '2px solid rgba(234, 88, 12, 0.75)' };
       if (v >= low) return { backgroundColor: 'rgba(245, 158, 11, 0.16)', color: '#fde68a', borderLeft: '2px solid rgba(245, 158, 11, 0.6)' };
       return { backgroundColor: 'rgba(99, 102, 241, 0.10)', color: '#c7d2fe', borderLeft: '2px solid rgba(99, 102, 241, 0.35)' };
@@ -570,14 +592,29 @@ export default function TorreControl({
     if (domain === 'emocional') {
       const { low, high } = heatmapCfg.emocional;
       if (mode === 'lower_better') {
+        if (isLight) {
+          if (v >= high) return { backgroundColor: 'rgba(236, 72, 153, 0.14)', color: '#9d174d', borderLeft: '3px solid #db2777', fontWeight: 700 };
+          if (v >= low) return { backgroundColor: 'rgba(168, 85, 247, 0.12)', color: '#6b21a8', borderLeft: '3px solid #9333ea' };
+          return { backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#065f46', borderLeft: '3px solid #059669', fontWeight: 700 };
+        }
         if (v >= high) return { backgroundColor: 'rgba(236, 72, 153, 0.24)', color: '#fbcfe8', borderLeft: '2px solid rgba(236, 72, 153, 0.75)' };
         if (v >= low) return { backgroundColor: 'rgba(168, 85, 247, 0.18)', color: '#e9d5ff', borderLeft: '2px solid rgba(168, 85, 247, 0.6)' };
         return { backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#a7f3d0', borderLeft: '2px solid rgba(16, 185, 129, 0.45)' };
       }
       if (mode === 'balance') {
+        if (isLight) {
+          if (v < 0) return { backgroundColor: 'rgba(236, 72, 153, 0.14)', color: '#9d174d', borderLeft: '3px solid #db2777', fontWeight: 700 };
+          if (v < 10) return { backgroundColor: 'rgba(168, 85, 247, 0.12)', color: '#6b21a8', borderLeft: '3px solid #9333ea' };
+          return { backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#065f46', borderLeft: '3px solid #059669', fontWeight: 700 };
+        }
         if (v < 0) return { backgroundColor: 'rgba(236, 72, 153, 0.22)', color: '#fbcfe8', borderLeft: '2px solid rgba(236, 72, 153, 0.7)' };
         if (v < 10) return { backgroundColor: 'rgba(168, 85, 247, 0.16)', color: '#e9d5ff', borderLeft: '2px solid rgba(168, 85, 247, 0.5)' };
         return { backgroundColor: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', borderLeft: '2px solid rgba(16, 185, 129, 0.65)' };
+      }
+      if (isLight) {
+        if (v < low) return { backgroundColor: 'rgba(236, 72, 153, 0.14)', color: '#9d174d', borderLeft: '3px solid #db2777', fontWeight: 700 };
+        if (v < high) return { backgroundColor: 'rgba(168, 85, 247, 0.12)', color: '#6b21a8', borderLeft: '3px solid #9333ea' };
+        return { backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#065f46', borderLeft: '3px solid #059669', fontWeight: 700 };
       }
       if (v < low) return { backgroundColor: 'rgba(236, 72, 153, 0.22)', color: '#fbcfe8', borderLeft: '2px solid rgba(236, 72, 153, 0.7)' };
       if (v < high) return { backgroundColor: 'rgba(168, 85, 247, 0.18)', color: '#e9d5ff', borderLeft: '2px solid rgba(168, 85, 247, 0.6)' };
@@ -587,17 +624,26 @@ export default function TorreControl({
     if (domain === 'ppm') {
       const { low, high, corteHigh } = heatmapCfg.ppm;
       if (mode === 'corte') {
+        if (isLight) {
+          if (v >= corteHigh) return { backgroundColor: 'rgba(244, 63, 94, 0.14)', color: '#9f1239', borderLeft: '3px solid #e11d48', fontWeight: 700 };
+          if (v >= corteHigh / 2) return { backgroundColor: 'rgba(56, 189, 248, 0.14)', color: '#075985', borderLeft: '3px solid #0284c7' };
+          return { backgroundColor: 'rgba(6, 182, 212, 0.07)', color: '#334155' };
+        }
         if (v >= corteHigh) return { backgroundColor: 'rgba(244, 63, 94, 0.22)', color: '#fecdd3', borderLeft: '2px solid rgba(244, 63, 94, 0.7)' };
         if (v >= corteHigh / 2) return { backgroundColor: 'rgba(56, 189, 248, 0.14)', color: '#bae6fd', borderLeft: '2px solid rgba(56, 189, 248, 0.5)' };
         return { backgroundColor: 'rgba(6, 182, 212, 0.08)', color: '#94a3b8' };
       }
       if (v <= 0) return {};
+      if (isLight) {
+        if (v >= low && v <= high) return { backgroundColor: 'rgba(6, 182, 212, 0.14)', color: '#155e75', borderLeft: '3px solid #0891b2', fontWeight: 700 };
+        return { backgroundColor: 'rgba(99, 102, 241, 0.14)', color: '#3730a3', borderLeft: '3px solid #4f46e5', fontWeight: 700 };
+      }
       if (v >= low && v <= high) return { backgroundColor: 'rgba(6, 182, 212, 0.18)', color: '#a5f3fc', borderLeft: '2px solid rgba(6, 182, 212, 0.65)' };
       return { backgroundColor: 'rgba(99, 102, 241, 0.20)', color: '#c7d2fe', borderLeft: '2px solid rgba(99, 102, 241, 0.65)' };
     }
 
     return {};
-  }, [heatmapEnabled, heatmapCfg]);
+  }, [heatmapEnabled, heatmapCfg, isLight]);
 
   const toggleSort = useCallback((key) => {
     setSortCfg((prev) => ({

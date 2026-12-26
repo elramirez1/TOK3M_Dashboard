@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import axios from 'axios';
 import { SERVER_URL } from '../utils/apiUrl';
+import { useTheme } from '../context/ThemeContext';
 
 const Login = ({ onLogin }) => {
+  const { isLight, toggleTheme } = useTheme();
   const [form, setForm] = useState({ username: '', password: '' });
   const [error, setError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -54,6 +56,17 @@ const Login = ({ onLogin }) => {
   return (
     <div className="h-screen w-screen flex items-center justify-center bg-black p-6 relative overflow-hidden font-['Montserrat'] text-white">
 
+      {/* SELECTOR DÍA / NOCHE */}
+      <button
+        type="button"
+        onClick={toggleTheme}
+        title={isLight ? 'Cambiar a Modo Noche' : 'Cambiar a Modo Día'}
+        aria-label={isLight ? 'Cambiar a Modo Noche' : 'Cambiar a Modo Día'}
+        className="fixed top-5 right-5 z-50 w-10 h-10 flex items-center justify-center rounded-xl bg-[#111827]/90 border border-amber-500/30 hover:border-amber-500/60 hover:scale-105 text-lg shadow-lg transition-all cursor-pointer"
+      >
+        <span>{isLight ? '🌙' : '☀️'}</span>
+      </button>
+
       {/* --- MARCAS DE AGUA TIPO HUB --- */}
       <div className="fixed -right-[300px] md:-right-[400px] top-1/2 -translate-y-1/2 w-[700px] md:w-[900px] h-auto pointer-events-none opacity-[0.07] z-0 select-none rotate-6">
         <img
@@ -76,7 +89,7 @@ const Login = ({ onLogin }) => {
       {/* LOGO DE EMPRESA (Fondo Superior Centro, solo visible en escritorio) */}
       <div className="hidden lg:block absolute top-10 left-1/2 -translate-x-1/2 w-[600px] pointer-events-none opacity-[0.07] z-0 select-none">
         <img
-          src="/LogoTok3m.png"
+          src={isLight ? '/Logo_BRAIN_LIGHT.png' : '/LogoTok3m.png'}
           alt=""
           className="w-full h-auto object-contain"
           onError={(e) => { e.currentTarget.style.display = 'none'; }}
@@ -88,7 +101,7 @@ const Login = ({ onLogin }) => {
         {/* CONTENEDOR DE LOGO SUPERIOR (h-32 fijos para estabilidad) */}
         <div className="relative h-32 w-full flex justify-center mb-6">
           <img
-            src="/Logo_QA.png"
+            src={isLight ? '/Logo_QA_LIGHT.png' : '/Logo_QA.png'}
             alt="TOK3M QA"
             className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-[45%] h-[200px] w-auto object-contain brightness-110 drop-shadow-[0_0_20px_rgba(59,130,246,0.3)] z-20"
             onError={(e) => { e.currentTarget.src = '/Logo_agente.png'; }}

@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import {
   ComposedChart, BarChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine, Legend
 } from 'recharts';
+import { useTheme } from '../context/ThemeContext';
 
 const PIVOT_COL_COLORS = ['#22d3ee', '#a855f7', '#10b981', '#f59e0b', '#f43f5e', '#3b82f6'];
 const LINE_AXIS_COLORS = ['#fbbf24', '#f472b6', '#38bdf8', '#34d399'];
@@ -348,6 +349,7 @@ export default function Cubo({
   ejesSel = [],
   contSel = [],
 }) {
+  const { isLight } = useTheme();
   const [activeTab, setActiveTab] = useState('tabla'); // 'tabla' | 'chart'
   const [metricasActivas, setMetricasActivas] = useState([
     'cal_nota_final', 'cal_copa', 'tiene_riesgo_pct', 'tiene_motivo', 'tasa_contencion', 'ppm'
@@ -590,17 +592,28 @@ export default function Cubo({
   const getHeatmapStyle = (valor, meta) => {
     if (!showHeatmap || valor === null || valor === undefined || !Number.isFinite(Number(valor))) return {};
     if (aggMode === 'delta') {
-      if (meta?.polarity === 'neutral') return { backgroundColor: 'rgba(56, 189, 248, 0.06)', color: '#bae6fd' };
+      if (meta?.polarity === 'neutral') {
+        return isLight
+          ? { backgroundColor: 'rgba(14, 116, 144, 0.08)', color: '#0e7490', fontWeight: 600 }
+          : { backgroundColor: 'rgba(56, 189, 248, 0.06)', color: '#bae6fd' };
+      }
       const v = Number(valor);
       const isGood = meta?.polarity === 'lower_better' ? v <= 0 : v >= 0;
       const absMag = Math.min(1, Math.abs(v) / (meta?.unit === 'PPM' ? 20 : 12));
       const alpha = (0.08 + absMag * 0.16).toFixed(2);
+      if (isLight) {
+        return isGood
+          ? { backgroundColor: `rgba(16, 185, 129, ${alpha})`, color: '#065f46', borderLeft: '3px solid #059669', fontWeight: 700 }
+          : { backgroundColor: `rgba(244, 63, 94, ${alpha})`, color: '#9f1239', borderLeft: '3px solid #e11d48', fontWeight: 700 };
+      }
       return isGood
         ? { backgroundColor: `rgba(16, 185, 129, ${alpha})`, color: '#6ee7b7', borderLeft: '2px solid rgba(16, 185, 129, 0.5)' }
         : { backgroundColor: `rgba(244, 63, 94, ${alpha})`, color: '#fda4af', borderLeft: '2px solid rgba(244, 63, 94, 0.5)' };
     }
     if (aggMode !== 'rate' || meta?.polarity === 'neutral') {
-      return { backgroundColor: 'rgba(56, 189, 248, 0.06)', color: '#bae6fd' };
+      return isLight
+        ? { backgroundColor: 'rgba(14, 116, 144, 0.08)', color: '#0e7490', fontWeight: 600 }
+        : { backgroundColor: 'rgba(56, 189, 248, 0.06)', color: '#bae6fd' };
     }
     const rng = rangos[meta.key];
     if (!rng || rng.max === rng.min) return {};
@@ -608,6 +621,14 @@ export default function Cubo({
     if (meta.polarity === 'lower_better') ratio = 1 - ratio;
     const r = ratio < 0.5 ? 244 : Math.floor(244 * (1 - ratio) * 2);
     const g = ratio > 0.5 ? 200 : Math.floor(200 * ratio * 2);
+    if (isLight) {
+      return {
+        backgroundColor: `rgba(${r}, ${g}, 40, 0.13)`,
+        color: ratio >= 0.6 ? '#065f46' : ratio <= 0.35 ? '#9f1239' : '#92400e',
+        borderLeft: `3px solid rgba(${r}, ${g}, 40, 0.72)`,
+        fontWeight: 700,
+      };
+    }
     return {
       backgroundColor: `rgba(${r}, ${g}, 40, 0.14)`,
       color: ratio >= 0.6 ? '#6ee7b7' : ratio <= 0.35 ? '#fda4af' : '#fde68a',
@@ -2204,12 +2225,18 @@ export default function Cubo({
                   type="category"
                   dataKey="name"
                   width={185}
-                  tick={{ fill: '#e2e8f0', fontSize: 11, fontWeight: 600 }}
-                  stroke="#334155"
+                  tick={{ fill: isLight ? '#0f172a' : '#e2e8f0', fontSize: 11, fontWeight: 600 }}
+                  stroke={isLight ? '#cbd5e1' : '#334155'}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(255,255,255,0.04)' }}
-                  contentStyle={{ backgroundColor: '#0B0F19', borderColor: '#334155', borderRadius: '12px', fontSize: '12px', color: '#f8fafc' }}
+                  cursor={{ fill: isLight ? 'rgba(15,23,42,0.04)' : 'rgba(255,255,255,0.04)' }}
+                  contentStyle={{
+                    backgroundColor: isLight ? '#ffffff' : '#0B0F19',
+                    borderColor: isLight ? '#cbd5e1' : '#334155',
+                    borderRadius: '12px',
+                    fontSize: '12px',
+                    color: isLight ? '#0f172a' : '#f8fafc',
+                  }}
                   formatter={(v) => [fmtCell(v, activeChartMeta, aggMode), activeChartMeta.label]}
                 />
                 {aggMode === 'rate' && globalTotals[activeChartMeta.key] !== null && globalTotals[activeChartMeta.key] !== undefined && (

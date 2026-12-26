@@ -5,6 +5,7 @@ import AppleEmoji from './components/AppleEmoji';
 import Login from './components/Login';
 import logo from './assets/logo.jpg';
 import { SERVER_URL } from './utils/apiUrl';
+import { useTheme } from './context/ThemeContext';
 
 const Resumen = lazy(() => import('./pages/Resumen'));
 const Calidad = lazy(() => import('./pages/Calidad'));
@@ -130,6 +131,7 @@ function App() {
   const listasLoadedRef = useRef(false);
 
   const username = (localStorage.getItem('user') || 'USER').toUpperCase();
+  const { isLight, toggleTheme } = useTheme();
 
   const syncSessionProfile = useCallback(async () => {
     const activeToken = localStorage.getItem('token');
@@ -707,7 +709,7 @@ function App() {
         {/* LOGO: Extremo izquierdo */}
         <div className="relative flex items-center justify-center lg:justify-start w-full lg:w-[180px] h-[80px] lg:h-full shrink-0">
           <img
-            src="/Logo_QA.png"
+            src={isLight ? '/Logo_QA_LIGHT.png' : '/Logo_QA.png'}
             alt="TOK3M QA Logo"
             className="lg:absolute lg:top-1/2 lg:left-0 lg:-translate-y-[60%] h-[100px] lg:h-[150px] w-auto object-contain z-[60] transform transition-all duration-300 cursor-pointer"
             onClick={() => setView('menu')}
@@ -763,6 +765,15 @@ function App() {
               HUB
             </button>
             <button
+              type="button"
+              onClick={toggleTheme}
+              title={isLight ? 'Cambiar a Modo Noche' : 'Cambiar a Modo Día'}
+              aria-label={isLight ? 'Cambiar a Modo Noche' : 'Cambiar a Modo Día'}
+              className="px-2.5 py-2 rounded-xl text-sm border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 transition-all cursor-pointer shrink-0 flex items-center justify-center"
+            >
+              {isLight ? '🌙' : '☀️'}
+            </button>
+            <button
               onClick={() => { localStorage.clear(); window.location.reload(); }}
               className="bg-red-900/20 text-red-500 px-4 py-2 rounded-xl text-xs font-bold border border-red-500/20 uppercase tracking-tight hover:bg-red-600 hover:text-white transition-all flex-1 lg:flex-none cursor-pointer"
             >
@@ -800,10 +811,10 @@ function App() {
                 <div
                   key={m.id}
                   onClick={() => setView(m.id)}
-                  className="relative bg-[#141d2f] backdrop-blur-md border border-white/10 rounded-2xl lg:rounded-3xl hover:border-blue-500/50 cursor-pointer group transition-all duration-500 flex flex-col justify-center items-center w-full aspect-square shadow-[0_15px_35px_rgba(0,0,0,0.4)] overflow-hidden p-4 sm:p-6 hover:shadow-[0_20px_45px_rgba(24,224,250,0.15)] hover:-translate-y-1"
+                  className="hub-module-card relative bg-[#141d2f] backdrop-blur-md border border-white/10 rounded-2xl lg:rounded-3xl hover:border-blue-500/50 cursor-pointer group transition-all duration-500 flex flex-col justify-center items-center w-full aspect-square shadow-[0_15px_35px_rgba(0,0,0,0.4)] overflow-hidden p-4 sm:p-6 hover:shadow-[0_20px_45px_rgba(24,224,250,0.15)] hover:-translate-y-1"
                 >
                   {/* OVERLAY DESCRIPCIÓN */}
-                  <div className="absolute inset-0 z-30 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center rounded-2xl lg:rounded-3xl p-3 lg:p-3.5 gap-2">
+                  <div className="hub-card-overlay absolute inset-0 z-30 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center rounded-2xl lg:rounded-3xl p-3 lg:p-3.5 gap-2">
                     <p className="text-[10px] lg:text-[11px] font-bold text-center leading-snug text-blue-200 font-montserrat overflow-hidden">
                       {m.desc}
                     </p>
