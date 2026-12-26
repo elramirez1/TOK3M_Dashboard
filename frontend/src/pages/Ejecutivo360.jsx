@@ -7,8 +7,10 @@ import { exportEjecutivo360Pdf } from '../utils/ejecutivo360Pdf';
 import { SERVER_URL } from '../utils/apiUrl';
 import {
   ResponsiveContainer,
+  ComposedChart,
   BarChart,
   Bar,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -19,27 +21,28 @@ import {
   ReferenceArea,
   LabelList,
   Cell,
+  Legend,
 } from 'recharts';
 
 const api = axios.create({ baseURL: SERVER_URL });
 
 const CAL_META = {
-  SALUDO: { name: 'Saludo Protocolar', fase: 'Fase 1: Apertura & Legal', faseId: '1', icon: '👋', color: '#0ea5e9', applies: 'CI·CD·CP' },
-  PRESENTACION: { name: 'Presentación Ejecutivo', fase: 'Fase 1: Apertura & Legal', faseId: '1', icon: '👨‍💼', color: '#38bdf8', applies: 'CI·CD·CP' },
-  EMPEX: { name: 'Empresa / Mandante', fase: 'Fase 1: Apertura & Legal', faseId: '1', icon: '🏢', color: '#0284c7', applies: 'CI·CD·CP' },
-  ENCARGO: { name: 'Empresa Externa', fase: 'Fase 1: Apertura & Legal', faseId: '1', icon: '🏛️', color: '#2563eb', applies: 'CI·CD·CP' },
-  GRABADO: { name: 'Aviso de Grabación', fase: 'Fase 1: Apertura & Legal', faseId: '1', icon: '🎙️', color: '#6366f1', applies: 'CD·CP' },
-  TITULAR: { name: 'Validación Titular', fase: 'Fase 2: Contacto & Trato', faseId: '2', icon: '👤', color: '#10b981', applies: 'CI·CD·CP' },
-  FAMILIAR: { name: 'Indagación Familiar', fase: 'Fase 2: Contacto & Trato', faseId: '2', icon: '👥', color: '#34d399', applies: 'CI' },
-  CORDIALIDAD: { name: 'Trato Cordial', fase: 'Fase 2: Contacto & Trato', faseId: '2', icon: '🤝', color: '#14b8a6', applies: 'CI·CD·CP' },
-  RECADO: { name: 'Recado Estructurado', fase: 'Fase 2: Contacto & Trato', faseId: '2', icon: '📝', color: '#059669', applies: 'CI' },
-  INFORMACION: { name: 'Información de Deuda', fase: 'Fase 3: Negociación', faseId: '3', icon: '💳', color: '#f59e0b', applies: 'CD·CP' },
-  MOTIVO: { name: 'Indagación Motivo', fase: 'Fase 3: Negociación', faseId: '3', icon: '🔎', color: '#fbbf24', applies: 'CD·CP' },
-  OFERTA: { name: 'Oferta de Solución', fase: 'Fase 3: Negociación', faseId: '3', icon: '💡', color: '#f97316', applies: 'CD·CP' },
-  CANALES: { name: 'Canales de Pago', fase: 'Fase 3: Negociación', faseId: '3', icon: '🌐', color: '#fb923c', applies: 'CD·CP' },
-  COPA: { name: 'Compromiso Pago (COPA)', fase: 'Fase 4: Cierre & Acuerdos', faseId: '4', icon: '✅', color: '#a855f7', applies: 'CP' },
-  DUDAS: { name: 'Cierre de Dudas', fase: 'Fase 4: Cierre & Acuerdos', faseId: '4', icon: '❓', color: '#c084fc', applies: 'CP' },
-  CIERRE: { name: 'Despedida Formal', fase: 'Fase 4: Cierre & Acuerdos', faseId: '4', icon: '🏁', color: '#8b5cf6', applies: 'CI·CD·CP' },
+  SALUDO: { name: 'Saludo Protocolar', fase: 'Fase 1: Apertura & Legal', faseId: '1', icon: '👋', color: '#0ea5e9', applies: 'CI·CD·CP', desc: 'Saludo cordial inicial ("buenos días/tardes", "hola") al iniciar el contacto.' },
+  PRESENTACION: { name: 'Presentación Ejecutivo', fase: 'Fase 1: Apertura & Legal', faseId: '1', icon: '👨‍💼', color: '#38bdf8', applies: 'CI·CD·CP', desc: 'El ejecutivo se identifica con su nombre y/o apellido al cliente.' },
+  EMPEX: { name: 'Empresa / Mandante', fase: 'Fase 1: Apertura & Legal', faseId: '1', icon: '🏢', color: '#0284c7', applies: 'CI·CD·CP', desc: 'Menciona explícitamente la empresa acreedora o mandante de la deuda.' },
+  ENCARGO: { name: 'Empresa Externa', fase: 'Fase 1: Apertura & Legal', faseId: '1', icon: '🏛️', color: '#2563eb', applies: 'CI·CD·CP', desc: 'Indica el nombre de la empresa de cobranza externa que realiza la gestión.' },
+  GRABADO: { name: 'Aviso de Grabación', fase: 'Fase 1: Apertura & Legal', faseId: '1', icon: '🎙️', color: '#6366f1', applies: 'CD·CP', desc: 'Informa al inicio de la llamada que la conversación está siendo grabada.' },
+  TITULAR: { name: 'Validación Titular', fase: 'Fase 2: Contacto & Trato', faseId: '2', icon: '👤', color: '#10b981', applies: 'CI·CD·CP', desc: 'Valida identidad del interlocutor (nombre completo, RUT o confirmación de titular).' },
+  FAMILIAR: { name: 'Indagación Familiar', fase: 'Fase 2: Contacto & Trato', faseId: '2', icon: '👥', color: '#34d399', applies: 'CI', desc: 'En contacto con tercero, consulta vínculo o relación con el titular sin revelar deuda.' },
+  CORDIALIDAD: { name: 'Trato Cordial', fase: 'Fase 2: Contacto & Trato', faseId: '2', icon: '🤝', color: '#14b8a6', applies: 'CI·CD·CP', desc: 'Mantiene trato respetuoso y cortés ("por favor", "muchas gracias", "disculpe").' },
+  RECADO: { name: 'Recado Estructurado', fase: 'Fase 2: Contacto & Trato', faseId: '2', icon: '📝', color: '#059669', applies: 'CI', desc: 'Deja mensaje claro solicitando que el titular devuelva el llamado con teléfono/horario.' },
+  INFORMACION: { name: 'Información de Deuda', fase: 'Fase 3: Negociación', faseId: '3', icon: '💳', color: '#f59e0b', applies: 'CD·CP', desc: 'Entrega detalle concreto de la deuda: monto, cuotas, días de mora o producto.' },
+  MOTIVO: { name: 'Indagación Motivo', fase: 'Fase 3: Negociación', faseId: '3', icon: '🔎', color: '#fbbf24', applies: 'CD·CP', desc: 'Consulta activamente la razón o dificultad por la cual no se ha podido pagar.' },
+  OFERTA: { name: 'Oferta de Solución', fase: 'Fase 3: Negociación', faseId: '3', icon: '💡', color: '#f97316', applies: 'CD·CP', desc: 'Propone alternativa de regularización (abono, repactación, descuento o cuota).' },
+  CANALES: { name: 'Canales de Pago', fase: 'Fase 3: Negociación', faseId: '3', icon: '🌐', color: '#fb923c', applies: 'CD·CP', desc: 'Indica dónde o cómo pagar (sucursal, portal web, transferencia, Servipag, etc.).' },
+  COPA: { name: 'Compromiso Pago (COPA)', fase: 'Fase 4: Cierre & Acuerdos', faseId: '4', icon: '✅', color: '#a855f7', applies: 'CP', desc: 'Confirma y recapitula monto, fecha exacta y medio de pago del compromiso.' },
+  DUDAS: { name: 'Cierre de Dudas', fase: 'Fase 4: Cierre & Acuerdos', faseId: '4', icon: '❓', color: '#c084fc', applies: 'CP', desc: 'Consulta si el cliente tiene alguna duda adicional antes de finalizar.' },
+  CIERRE: { name: 'Despedida Formal', fase: 'Fase 4: Cierre & Acuerdos', faseId: '4', icon: '🏁', color: '#8b5cf6', applies: 'CI·CD·CP', desc: 'Realiza despedida formal y cordial al término de la llamada.' },
 };
 
 const RISK_META = {
@@ -51,29 +54,29 @@ const RISK_META = {
 };
 
 const MOT_META = {
-  CESANTE: { name: 'Cesantía / Sin Empleo', icon: '💼', color: '#f59e0b' },
-  ILIQUIDEZ: { name: 'Falta Liquidez / Espera Sueldo', icon: '⏳', color: '#fbbf24' },
-  SOBREENDEUDADO: { name: 'Sobreendeudamiento', icon: '💳', color: '#f97316' },
-  ENFERMEDAD: { name: 'Enfermedad / Salud', icon: '⚠️', color: '#fb7185' },
-  DESCONOCE: { name: 'Desconoce Deuda', icon: '❓', color: '#38bdf8' },
-  SINIESTRO: { name: 'Siniestro / Robo', icon: '🚨', color: '#ef4444' },
-  'FUERA PAIS': { name: 'Fuera del País', icon: '🌐', color: '#22d3ee' },
-  OLVIDO: { name: 'Olvido / Boleta', icon: '📅', color: '#a855f7' },
-  FALLECIDO: { name: 'Fallecimiento', icon: '📜', color: '#94a3b8' },
-  CATASTROFE: { name: 'Catástrofe / Emergencia', icon: '🔥', color: '#6366f1' },
-  'NO QUIERE': { name: 'Renuencia / No Quiere', icon: '🚫', color: '#f43f5e' },
+  CESANTE: { name: 'Cesantía / Sin Empleo', icon: '💼', color: '#f59e0b', desc: 'Titular declara pérdida de empleo, término de contrato, finiquito o falta de fuente laboral.' },
+  ILIQUIDEZ: { name: 'Falta Liquidez / Espera Sueldo', icon: '⏳', color: '#fbbf24', desc: 'Falta temporal de caja o espera de fecha de sueldo, quincena o depósito para abonar.' },
+  SOBREENDEUDADO: { name: 'Sobreendeudamiento', icon: '💳', color: '#f97316', desc: 'Carga de múltiples deudas o prioridad en gastos básicos del hogar que impiden pagar.' },
+  ENFERMEDAD: { name: 'Enfermedad / Salud', icon: '⚠️', color: '#fb7185', desc: 'Licencia médica, hospitalización o problema de salud propio o de un familiar cercano.' },
+  DESCONOCE: { name: 'Desconoce Deuda', icon: '❓', color: '#38bdf8', desc: 'El interlocutor niega haber contratado el producto, el monto o la vigencia de la deuda.' },
+  SINIESTRO: { name: 'Siniestro / Robo', icon: '🚨', color: '#ef4444', desc: 'Robo, hurto, fraude, accidente o pérdida del bien asociado a la obligación.' },
+  'FUERA PAIS': { name: 'Fuera del País', icon: '🌐', color: '#22d3ee', desc: 'Estadía temporal o residencia en el extranjero que dificulta la regularización.' },
+  OLVIDO: { name: 'Olvido / Boleta', icon: '📅', color: '#a855f7', desc: 'Descuido de fecha de vencimiento o falta de recepción de la boleta/estado de cuenta.' },
+  FALLECIDO: { name: 'Fallecimiento', icon: '📜', color: '#94a3b8', desc: 'Se informa el fallecimiento del titular de la deuda.' },
+  CATASTROFE: { name: 'Catástrofe / Emergencia', icon: '🔥', color: '#6366f1', desc: 'Afectación por incendio, terremoto, temporal u otra emergencia mayor.' },
+  'NO QUIERE': { name: 'Renuencia / No Quiere', icon: '🚫', color: '#f43f5e', desc: 'Negativa directa y explícita a pagar sin manifestar incapacidad económica.' },
 };
 
 const EMO_META = {
-  ALIVIO: { name: 'Alivio', tipo: 'Positiva', color: '#10b981' },
-  COLABORACION: { name: 'Colaboración Cliente', tipo: 'Positiva', color: '#34d399' },
-  EMPATIA_EJEC: { name: 'Empatía Ejecutivo', tipo: 'Positiva', color: '#22d3ee' },
-  PREOCUPACION: { name: 'Preocupación', tipo: 'Tensión', color: '#f59e0b' },
-  SATURACION: { name: 'Saturación Cobranza', tipo: 'Tensión', color: '#fb923c' },
-  ENOJO: { name: 'Enojo / Molestia', tipo: 'Tensión', color: '#ef4444' },
-  EVASION: { name: 'Evasión / Resistencia', tipo: 'Tensión', color: '#a855f7' },
-  TRISTEZA: { name: 'Tristeza / Afectación', tipo: 'Tensión', color: '#60a5fa' },
-  MIEDO: { name: 'Miedo / Temor Legal', tipo: 'Tensión', color: '#f472b6' },
+  ALIVIO: { name: 'Alivio', tipo: 'Positiva', color: '#10b981', desc: 'Expresiones de tranquilidad o alivio del cliente tras recibir una solución clara.' },
+  COLABORACION: { name: 'Colaboración Cliente', tipo: 'Positiva', color: '#34d399', desc: 'Disposición activa del cliente para escuchar opciones, entregar datos y avanzar.' },
+  EMPATIA_EJEC: { name: 'Empatía Ejecutivo', tipo: 'Positiva', color: '#22d3ee', desc: 'Validación emocional y tono comprensivo del ejecutivo frente a la situación del cliente.' },
+  PREOCUPACION: { name: 'Preocupación', tipo: 'Tensión', color: '#f59e0b', desc: 'Inquietud declarada por intereses, cobranza, DICOM o impacto financiero.' },
+  SATURACION: { name: 'Saturación Cobranza', tipo: 'Tensión', color: '#fb923c', desc: 'Molestia por insistencia de llamados o reiteración de contactos previos.' },
+  ENOJO: { name: 'Enojo / Molestia', tipo: 'Tensión', color: '#ef4444', desc: 'Irritación, tono elevado o frustración manifiesta durante la llamada.' },
+  EVASION: { name: 'Evasión / Resistencia', tipo: 'Tensión', color: '#a855f7', desc: 'Respuestas evasivas, postergación ambigua o intento de cortar sin acordar.' },
+  TRISTEZA: { name: 'Tristeza / Afectación', tipo: 'Tensión', color: '#60a5fa', desc: 'Afectación anímica o emocional declarada por problemas personales/económicos.' },
+  MIEDO: { name: 'Miedo / Temor Legal', tipo: 'Tensión', color: '#f472b6', desc: 'Temor frente a embargo, demanda judicial o consecuencias crediticias.' },
 };
 
 const IA_7_LABELS = [
@@ -137,6 +140,19 @@ const PhaseRadialRing = ({ label, value, teamValue, color }) => {
   );
 };
 
+const MiniCardHoverTip = ({ title, badge, desc }) => {
+  if (!desc) return null;
+  return (
+    <div className="hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-64 z-50 pointer-events-none bg-[#0B0F19]/95 border border-cyan-400/45 rounded-xl p-3 shadow-2xl backdrop-blur-xl text-left">
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <span className="text-[11px] font-black text-cyan-300 leading-tight">{title}</span>
+        {badge && <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">{badge}</span>}
+      </div>
+      <p className="text-[11px] text-slate-200 leading-relaxed">{desc}</p>
+    </div>
+  );
+};
+
 const DeltaPill = ({ diff, suffix = ' pts', invert = false }) => {
   if (diff === null || diff === undefined || Number.isNaN(Number(diff))) return null;
   const n = Number(diff);
@@ -149,6 +165,153 @@ const DeltaPill = ({ diff, suffix = ' pts', invert = false }) => {
     }`}>
       {n > 0 ? `+${n.toFixed(1)}` : n.toFixed(1)}{suffix} vs eq.
     </span>
+  );
+};
+
+const MiniEvolutionSparkline = ({ series = [], dataKey, color = '#22d3ee', unit = '%', gradId }) => {
+  const validSeries = (series || []).filter((d) => d[dataKey] !== null && d[dataKey] !== undefined && Number.isFinite(Number(d[dataKey])));
+  if (validSeries.length < 2) return null;
+  const chartData = validSeries.map((d) => ({
+    dia: `${String(d.fecha || '').slice(6, 8)}/${String(d.fecha || '').slice(4, 6)}`,
+    val: Number(d[dataKey]),
+  }));
+  return (
+    <div className="h-[38px] w-full pt-1">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={chartData} margin={{ top: 2, right: 2, left: 2, bottom: 0 }}>
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor={color} stopOpacity={0.4} />
+              <stop offset="95%" stopColor={color} stopOpacity={0.0} />
+            </linearGradient>
+          </defs>
+          <Tooltip
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const p = payload[0]?.payload;
+              return (
+                <div className="bg-[#0B0F19]/95 border border-white/15 px-2 py-1 rounded-lg text-[10px] font-mono text-white shadow-xl">
+                  <span className="text-slate-400 mr-1.5">{p.dia}:</span>
+                  <b style={{ color }}>{unit === '' ? Math.round(p.val).toLocaleString('es-CL') : `${p.val}${unit}`}</b>
+                </div>
+              );
+            }}
+          />
+          <Area type="monotone" dataKey="val" stroke={color} strokeWidth={1.8} fill={`url(#${gradId})`} isAnimationActive={false} dot={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
+
+const ExecVsTeamBarChart = ({
+  items = [],
+  metaMap = {},
+  domain = [0, 100],
+  height = 260,
+  bottomMargin = 45,
+  getBarColor,
+  isItemBetter,
+  decimals = 0,
+  refLines = [],
+}) => {
+  if (!items || !items.length) return null;
+  const chartData = items.map((r) => ({ ...r, label: metaMap[r.key]?.name || r.key }));
+  return (
+    <div className="space-y-1.5">
+      <div className="w-full bg-[#0B0F19]/60 rounded-2xl p-3 border border-white/5" style={{ height }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={chartData} margin={{ top: 20, right: 10, left: -15, bottom: bottomMargin }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+            <XAxis dataKey="label" tick={{ fill: '#cbd5e1', fontSize: 9.5, fontWeight: 700 }} angle={-30} textAnchor="end" interval={0} />
+            <YAxis domain={domain} tick={{ fill: '#94a3b8', fontSize: 10 }} tickFormatter={(v) => `${v}%`} />
+            <Tooltip
+              cursor={{ fill: 'rgba(56, 189, 248, 0.06)' }}
+              content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const row = payload[0]?.payload || {};
+                const execVal = Number(row.exec || 0);
+                const teamVal = Number(row.team || 0);
+                const diff = Number((execVal - teamVal).toFixed(decimals > 0 ? decimals : 1));
+                const better = typeof isItemBetter === 'function' ? isItemBetter(row) : execVal >= teamVal;
+                return (
+                  <div className="bg-[#0B0F19]/95 border border-cyan-500/40 p-3 rounded-xl shadow-2xl backdrop-blur-xl min-w-[210px] space-y-1.5">
+                    <p className="text-xs font-black text-cyan-300 leading-tight">{row.label}</p>
+                    <div className="space-y-0.5 text-[11px] font-mono">
+                      <div className="flex justify-between gap-4">
+                        <span className="text-slate-300">Ejecutivo:</span>
+                        <b className="text-white">{execVal}%</b>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <span className="text-slate-300">Equipo:</span>
+                        <b className="text-slate-200">{teamVal}%</b>
+                      </div>
+                      <div className="flex justify-between gap-4 pt-1 border-t border-white/10">
+                        <span className="text-slate-400">Diferencia:</span>
+                        <b className={better ? 'text-emerald-300' : 'text-rose-300'}>
+                          {diff >= 0 ? `+${diff}` : diff} pts {better ? '▲' : '▼'}
+                        </b>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }}
+            />
+            {refLines.map((rl) => (
+              <ReferenceLine key={rl.y} y={rl.y} stroke={rl.stroke} strokeDasharray="3 3" />
+            ))}
+            <Bar dataKey="exec" name="exec" radius={[6, 6, 0, 0]} maxBarSize={26} isAnimationActive={false}>
+              {chartData.map((entry) => (
+                <Cell key={entry.key} fill={typeof getBarColor === 'function' ? getBarColor(entry) : '#38bdf8'} />
+              ))}
+              <LabelList
+                dataKey="exec"
+                content={(props) => {
+                  const { x, y, width, value, index } = props;
+                  const item = chartData[index];
+                  if (!item || x === undefined || y === undefined) return null;
+                  const isAbove = Number(item.exec || 0) >= Number(item.team || 0);
+                  const better = typeof isItemBetter === 'function' ? isItemBetter(item) : isAbove;
+                  const cx = x + width / 2;
+                  const numTxt = decimals > 0 ? Number(value || 0).toFixed(decimals) : Math.round(Number(value || 0));
+                  return (
+                    <g>
+                      <text
+                        x={cx}
+                        y={Math.max(10, y - 13)}
+                        textAnchor="middle"
+                        fill={better ? '#34d399' : '#fb7185'}
+                        fontSize={9}
+                        fontWeight={900}
+                      >
+                        {isAbove ? '▲' : '▼'}
+                      </text>
+                      <text
+                        x={cx}
+                        y={Math.max(19, y - 4)}
+                        textAnchor="middle"
+                        fill="#f8fafc"
+                        fontSize={9}
+                        fontWeight={800}
+                        fontFamily="monospace"
+                      >
+                        {numTxt}%
+                      </text>
+                    </g>
+                  );
+                }}
+              />
+            </Bar>
+            <Bar dataKey="team" name="team" fill="#64748b" radius={[6, 6, 0, 0]} maxBarSize={12} opacity={0.5} isAnimationActive={false} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-4 text-[10px] font-bold text-slate-400">
+        <span className="inline-flex items-center gap-1 text-emerald-300">▲/▼ Verde = Mejor que equipo</span>
+        <span className="inline-flex items-center gap-1 text-rose-300">▲/▼ Rojo = Peor que equipo</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-slate-500/60 inline-block" /> Barra gris = Equipo</span>
+      </div>
+    </div>
   );
 };
 
@@ -168,6 +331,9 @@ export default function Ejecutivo360({
   const [data, setData] = useState(null);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingData, setLoadingData] = useState(false);
+  const [histVis, setHistVis] = useState({
+    calidad: true, copa: true, ppm: true, riesgo: true, motivos: true, balance: true,
+  });
   const [copyToast, setCopyToast] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [coachingModalOpen, setCoachingModalOpen] = useState(false);
@@ -687,54 +853,66 @@ export default function Ejecutivo360({
         <>
           {/* KPIs MAESTROS TRANSVERSALES (SIEMPRE VISIBLES) */}
           <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-[#141d2f]/90 border border-white/10 rounded-3xl p-5 space-y-2 shadow-xl">
-              <div className="flex justify-between items-center">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Volumen &amp; Contactabilidad</span>
-                <AppleEmoji emoji="📞" className="w-4 h-4" />
+            <div className="bg-[#141d2f]/90 border border-white/10 rounded-3xl p-5 space-y-2 shadow-xl flex flex-col justify-between">
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Volumen &amp; Contactabilidad</span>
+                  <AppleEmoji emoji="📞" className="w-4 h-4" />
+                </div>
+                <p className="text-3xl font-black font-mono text-white">{k.total_gestiones.toLocaleString('es-CL')}</p>
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                  <span className="px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30">CI {k.ci}</span>
+                  <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">CD {k.cd}</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">CP {k.cp}</span>
+                </div>
               </div>
-              <p className="text-3xl font-black font-mono text-white">{k.total_gestiones.toLocaleString('es-CL')}</p>
-              <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
-                <span className="px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30">CI {k.ci}</span>
-                <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">CD {k.cd}</span>
-                <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">CP {k.cp}</span>
-              </div>
+              <MiniEvolutionSparkline series={data.evolucion} dataKey="gestiones" color="#38bdf8" unit="" gradId="e360-vol" />
             </div>
 
-            <div className="bg-[#141d2f]/90 border border-cyan-500/30 rounded-3xl p-5 space-y-2 shadow-xl">
-              <div className="flex justify-between items-center">
-                <span className="text-[10px] font-black uppercase tracking-widest text-cyan-300">Calidad QA &amp; Nota Justa</span>
-                <AppleEmoji emoji="🎯" className="w-4 h-4" />
+            <div className="bg-[#141d2f]/90 border border-cyan-500/30 rounded-3xl p-5 space-y-2 shadow-xl flex flex-col justify-between">
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-cyan-300">Calidad QA &amp; Nota Justa</span>
+                  <AppleEmoji emoji="🎯" className="w-4 h-4" />
+                </div>
+                <div className="flex items-baseline gap-2.5">
+                  <p className="text-3xl font-black font-mono text-cyan-300">{k.calidad_final}%</p>
+                  <span className="text-xs font-mono text-slate-400">/ Justa <b className="text-white">{k.nota_justa_pct}%</b></span>
+                </div>
+                <DeltaPill diff={k.calidad_final - k.calidad_team} />
               </div>
-              <div className="flex items-baseline gap-2.5">
-                <p className="text-3xl font-black font-mono text-cyan-300">{k.calidad_final}%</p>
-                <span className="text-xs font-mono text-slate-400">/ Justa <b className="text-white">{k.nota_justa_pct}%</b></span>
-              </div>
-              <DeltaPill diff={k.calidad_final - k.calidad_team} />
+              <MiniEvolutionSparkline series={data.evolucion} dataKey="calidad" color="#22d3ee" unit="%" gradId="e360-cal" />
             </div>
 
-            <div className="bg-[#141d2f]/90 border border-emerald-500/30 rounded-3xl p-5 space-y-2 shadow-xl">
-              <div className="flex justify-between items-center">
-                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-300">Efectividad COPA (CP)</span>
-                <AppleEmoji emoji="✅" className="w-4 h-4" />
+            <div className="bg-[#141d2f]/90 border border-emerald-500/30 rounded-3xl p-5 space-y-2 shadow-xl flex flex-col justify-between">
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-emerald-300">Efectividad COPA (CP)</span>
+                  <AppleEmoji emoji="✅" className="w-4 h-4" />
+                </div>
+                <div className="flex items-baseline gap-2.5">
+                  <p className="text-3xl font-black font-mono text-emerald-300">{k.copa}%</p>
+                  <span className="text-xs font-mono text-slate-400">Corte abrupto <b className="text-amber-300">{k.corte_abrupto_pct}%</b></span>
+                </div>
+                <DeltaPill diff={k.copa - k.copa_team} />
               </div>
-              <div className="flex items-baseline gap-2.5">
-                <p className="text-3xl font-black font-mono text-emerald-300">{k.copa}%</p>
-                <span className="text-xs font-mono text-slate-400">Corte abrupto <b className="text-amber-300">{k.corte_abrupto_pct}%</b></span>
-              </div>
-              <DeltaPill diff={k.copa - k.copa_team} />
+              <MiniEvolutionSparkline series={data.evolucion} dataKey="copa" color="#10b981" unit="%" gradId="e360-copa" />
             </div>
 
-            <div className="bg-[#141d2f]/90 border border-rose-500/30 rounded-3xl p-5 space-y-2 shadow-xl">
-              <div className="flex justify-between items-center">
-                <span className="text-[10px] font-black uppercase tracking-widest text-rose-300">Riesgo, Ritmo &amp; Clima</span>
-                <AppleEmoji emoji="🚨" className="w-4 h-4" />
+            <div className="bg-[#141d2f]/90 border border-rose-500/30 rounded-3xl p-5 space-y-2 shadow-xl flex flex-col justify-between">
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-rose-300">Riesgo, Ritmo &amp; Clima</span>
+                  <AppleEmoji emoji="🚨" className="w-4 h-4" />
+                </div>
+                <div className="flex items-baseline gap-3">
+                  <p className="text-3xl font-black font-mono text-rose-300">{k.riesgo_pct}%</p>
+                  <span className="text-xs font-mono text-amber-300">{k.ppm_prom} PPM</span>
+                  <span className="text-xs font-mono text-pink-300">Cont. {k.contencion_pct ?? '—'}%</span>
+                </div>
+                <DeltaPill diff={k.riesgo_pct - k.riesgo_team} suffix="%" invert />
               </div>
-              <div className="flex items-baseline gap-3">
-                <p className="text-3xl font-black font-mono text-rose-300">{k.riesgo_pct}%</p>
-                <span className="text-xs font-mono text-amber-300">{k.ppm_prom} PPM</span>
-                <span className="text-xs font-mono text-pink-300">Cont. {k.contencion_pct ?? '—'}%</span>
-              </div>
-              <DeltaPill diff={k.riesgo_pct - k.riesgo_team} suffix="%" invert />
+              <MiniEvolutionSparkline series={data.evolucion} dataKey="riesgo" color="#f43f5e" unit="%" gradId="e360-risk" />
             </div>
           </div>
 
@@ -777,33 +955,130 @@ export default function Ejecutivo360({
                 </div>
               </div>
 
-              {data.evolucion?.length > 0 && (
-                <div ref={evolucionRef} className="bg-[#141d2f]/85 border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xl">
-                  <div className="flex flex-wrap justify-between items-center gap-2">
-                    <h4 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2">
-                      <AppleEmoji emoji="📈" className="w-4 h-4" /> Evolución Histórica del Ejecutivo (Calidad %, COPA % y Zonas de Estado)
-                    </h4>
-                    <span className="text-[10px] font-mono text-slate-400">{data.evolucion.length} días registrados</span>
+              {data.evolucion?.length > 0 && (() => {
+                const top3Motivos = [...(data.motivos || [])]
+                  .sort((a, b) => Number(b.exec || 0) - Number(a.exec || 0))
+                  .slice(0, 3);
+                const motColors = ['#f59e0b', '#fb923c', '#a855f7'];
+                const histData = data.evolucion.map((d) => {
+                  const row = {
+                    ...d,
+                    dia: `${String(d.fecha).slice(6, 8)}/${String(d.fecha).slice(4, 6)}`,
+                  };
+                  top3Motivos.forEach((m, idx) => {
+                    row[`__M${idx}__`] = d[m.key] !== null && d[m.key] !== undefined ? Number(d[m.key]) : 0;
+                  });
+                  return row;
+                });
+                const toggleHist = (kName) => setHistVis((p) => ({ ...p, [kName]: !p[kName] }));
+
+                return (
+                  <div ref={evolucionRef} className="bg-[#141d2f]/85 border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xl">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div>
+                        <h4 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2">
+                          <AppleEmoji emoji="📈" className="w-4 h-4" /> Evolución Histórica Integral 360° (Multi-Escala Sincronizada)
+                        </h4>
+                        <p className="text-[11px] text-slate-400">
+                          Dos paneles sincronizados por día para que escalas pequeñas (Riesgo %, Top 3 Motivos, Balance) no queden aplastadas por Calidad/PPM.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[
+                          { id: 'calidad', label: 'Calidad %', cls: 'bg-sky-500/20 text-sky-200 border-sky-400/50' },
+                          { id: 'copa', label: 'COPA %', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50' },
+                          { id: 'ppm', label: 'PPM', cls: 'bg-amber-500/20 text-amber-200 border-amber-400/50' },
+                          { id: 'riesgo', label: 'Riesgo %', cls: 'bg-rose-500/20 text-rose-200 border-rose-400/50' },
+                          { id: 'motivos', label: 'Top 3 Motivos', cls: 'bg-orange-500/20 text-orange-200 border-orange-400/50' },
+                          { id: 'balance', label: 'Bal. Emocional', cls: 'bg-pink-500/20 text-pink-200 border-pink-400/50' },
+                        ].map((b) => (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => toggleHist(b.id)}
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-black uppercase border cursor-pointer transition-all ${
+                              histVis[b.id] ? b.cls : 'bg-[#0B0F19] text-slate-500 border-white/10'
+                            }`}
+                          >
+                            {b.label}
+                          </button>
+                        ))}
+                        <span className="text-[10px] font-mono text-slate-400 ml-1">{data.evolucion.length}d</span>
+                      </div>
+                    </div>
+
+                    {/* Panel 1: Calidad %, COPA % (Eje Izq 0-100) + PPM (Eje Der) */}
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
+                        1. Desempeño Protocolar &amp; Ritmo (Calidad % / COPA % · Eje Der: PPM)
+                      </div>
+                      <div className="h-[210px] w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ComposedChart data={histData} syncId="e360-hist" margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                            <ReferenceArea yAxisId="left" y1={85} y2={100} fill="#10b981" fillOpacity={0.07} />
+                            <ReferenceArea yAxisId="left" y1={65} y2={85} fill="#f59e0b" fillOpacity={0.05} />
+                            <ReferenceArea yAxisId="left" y1={0} y2={65} fill="#ef4444" fillOpacity={0.06} />
+                            <XAxis dataKey="dia" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                            <YAxis yAxisId="left" domain={[0, 100]} tick={{ fill: '#94a3b8', fontSize: 10 }} tickFormatter={(v) => `${v}%`} />
+                            <YAxis yAxisId="right" orientation="right" domain={['dataMin - 15', 'dataMax + 15']} tick={{ fill: '#fbbf24', fontSize: 10 }} />
+                            <Tooltip
+                              contentStyle={{ backgroundColor: '#0B0F19', border: '1px solid #334155', borderRadius: 12, fontSize: 11, color: '#f8fafc' }}
+                              labelStyle={{ color: '#38bdf8', fontWeight: 800, marginBottom: 4 }}
+                              itemStyle={{ color: '#f8fafc', fontWeight: 700 }}
+                            />
+                            <Legend verticalAlign="top" wrapperStyle={{ fontSize: '10px', paddingBottom: '4px' }} />
+                            <ReferenceLine yAxisId="left" y={85} stroke="#10b981" strokeDasharray="3 3" />
+                            <ReferenceLine yAxisId="left" y={65} stroke="#ef4444" strokeDasharray="3 3" />
+                            {histVis.calidad && <Area yAxisId="left" type="monotone" dataKey="calidad" name="Calidad QA %" stroke="#38bdf8" fill="#38bdf824" strokeWidth={2.4} isAnimationActive={false} />}
+                            {histVis.copa && <Line yAxisId="left" type="monotone" dataKey="copa" name="COPA %" stroke="#10b981" strokeWidth={2.2} dot={{ r: 2.5 }} isAnimationActive={false} />}
+                            {histVis.ppm && <Line yAxisId="right" type="monotone" dataKey="ppm" name="PPM (Eje Der.)" stroke="#fbbf24" strokeWidth={2} strokeDasharray="4 2" dot={{ r: 2 }} isAnimationActive={false} />}
+                          </ComposedChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+
+                    {/* Panel 2: % Riesgos + Top 3 Motivos (Eje Izq) + Balance Emocional (Eje Der con 0) */}
+                    <div className="space-y-1 pt-2 border-t border-white/10">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-rose-300">
+                        2. Riesgo %, Top 3 Motivos ({top3Motivos.map((m) => MOT_META[m.key]?.name || m.key).join(' · ') || '—'}) &amp; Balance Emocional (Eje Der.)
+                      </div>
+                      <div className="h-[205px] w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ComposedChart data={histData} syncId="e360-hist" margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                            <XAxis dataKey="dia" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                            <YAxis yAxisId="left" domain={[0, 'auto']} tick={{ fill: '#fda4af', fontSize: 10 }} tickFormatter={(v) => `${v}%`} />
+                            <YAxis yAxisId="right" orientation="right" tick={{ fill: '#f472b6', fontSize: 10 }} />
+                            <Tooltip
+                              contentStyle={{ backgroundColor: '#0B0F19', border: '1px solid #334155', borderRadius: 12, fontSize: 11, color: '#f8fafc' }}
+                              labelStyle={{ color: '#38bdf8', fontWeight: 800, marginBottom: 4 }}
+                              itemStyle={{ color: '#f8fafc', fontWeight: 700 }}
+                            />
+                            <Legend verticalAlign="top" wrapperStyle={{ fontSize: '10px', paddingBottom: '4px' }} />
+                            <ReferenceLine yAxisId="right" y={0} stroke="#64748b" strokeDasharray="3 3" />
+                            {histVis.motivos && top3Motivos.map((m, idx) => (
+                              <Bar
+                                key={m.key}
+                                yAxisId="left"
+                                dataKey={`__M${idx}__`}
+                                stackId="mot"
+                                name={MOT_META[m.key]?.name || m.key}
+                                fill={motColors[idx % motColors.length]}
+                                maxBarSize={16}
+                                fillOpacity={0.78}
+                                isAnimationActive={false}
+                              />
+                            ))}
+                            {histVis.riesgo && <Line yAxisId="left" type="monotone" dataKey="riesgo" name="Riesgo %" stroke="#f43f5e" strokeWidth={2.5} dot={{ r: 3, fill: '#f43f5e' }} isAnimationActive={false} />}
+                            {histVis.balance && <Line yAxisId="right" type="monotone" dataKey="balance_neto" name="Balance Emocional (Eje Der.)" stroke="#ec4899" strokeWidth={2.2} dot={{ r: 2.5, fill: '#ec4899' }} isAnimationActive={false} />}
+                          </ComposedChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
                   </div>
-                  <div className="h-[240px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={data.evolucion.map((d) => ({ ...d, dia: `${String(d.fecha).slice(6, 8)}/${String(d.fecha).slice(4, 6)}` }))} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                        <ReferenceArea y1={85} y2={100} fill="#10b981" fillOpacity={0.07} />
-                        <ReferenceArea y1={65} y2={85} fill="#f59e0b" fillOpacity={0.05} />
-                        <ReferenceArea y1={0} y2={65} fill="#ef4444" fillOpacity={0.06} />
-                        <XAxis dataKey="dia" tick={{ fill: '#94a3b8', fontSize: 10 }} />
-                        <YAxis domain={[0, 100]} tick={{ fill: '#94a3b8', fontSize: 10 }} />
-                        <Tooltip contentStyle={{ backgroundColor: '#0B0F19', border: '1px solid #334155', borderRadius: 12, fontSize: 12 }} />
-                        <ReferenceLine y={85} stroke="#10b981" strokeDasharray="3 3" />
-                        <ReferenceLine y={65} stroke="#ef4444" strokeDasharray="3 3" />
-                        <Area type="monotone" dataKey="calidad" name="Calidad QA %" stroke="#38bdf8" fill="#38bdf828" strokeWidth={2.5} />
-                        <Area type="monotone" dataKey="copa" name="COPA %" stroke="#10b981" fill="#10b98118" strokeWidth={2} />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           )}
 
@@ -836,28 +1111,16 @@ export default function Ejecutivo360({
               </div>
 
               {/* Matriz BarChart */}
-              <div className="h-[260px] w-full bg-[#0B0F19]/60 rounded-2xl p-3 border border-white/5">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={data.calidad_16.map((r) => ({ ...r, label: CAL_META[r.key]?.name || r.key }))} margin={{ top: 18, right: 10, left: -15, bottom: 45 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fill: '#cbd5e1', fontSize: 9.5, fontWeight: 700 }} angle={-32} textAnchor="end" interval={0} />
-                    <YAxis domain={[0, 100]} tick={{ fill: '#94a3b8', fontSize: 10 }} />
-                    <Tooltip
-                      contentStyle={{ backgroundColor: '#0B0F19', border: '1px solid #334155', borderRadius: 12, fontSize: 12 }}
-                      formatter={(val, name) => [`${val}%`, name === 'exec' ? 'Ejecutivo' : 'Equipo']}
-                    />
-                    <ReferenceLine y={85} stroke="#10b981" strokeDasharray="3 3" />
-                    <ReferenceLine y={65} stroke="#ef4444" strokeDasharray="3 3" />
-                    <Bar dataKey="exec" name="exec" radius={[6, 6, 0, 0]} maxBarSize={26}>
-                      {data.calidad_16.map((entry) => (
-                        <Cell key={entry.key} fill={entry.exec >= 85 ? '#10b981' : entry.exec >= 65 ? '#f59e0b' : '#f43f5e'} />
-                      ))}
-                      <LabelList dataKey="exec" position="top" formatter={(v) => `${Math.round(v)}%`} style={{ fill: '#f8fafc', fontSize: 9, fontWeight: 800, fontFamily: 'monospace' }} />
-                    </Bar>
-                    <Bar dataKey="team" name="team" fill="#64748b" radius={[6, 6, 0, 0]} maxBarSize={12} opacity={0.5} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              <ExecVsTeamBarChart
+                items={data.calidad_16}
+                metaMap={CAL_META}
+                domain={[0, 100]}
+                height={265}
+                bottomMargin={45}
+                refLines={[{ y: 85, stroke: '#10b981' }, { y: 65, stroke: '#ef4444' }]}
+                getBarColor={(e) => (e.exec >= 85 ? '#10b981' : e.exec >= 65 ? '#f59e0b' : '#f43f5e')}
+                isItemBetter={(e) => Number(e.exec || 0) >= Number(e.team || 0)}
+              />
 
               {/* Tarjetas individuales 16 protocolos con botón Ver No Cumplen */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -871,7 +1134,8 @@ export default function Ejecutivo360({
                     ? 'bg-amber-500/[0.08] border-amber-500/30'
                     : 'bg-rose-500/[0.10] border-rose-500/35';
                   return (
-                    <div key={v.key} className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 ${cardTone}`}>
+                    <div key={v.key} className={`group relative hover:z-40 rounded-2xl border p-4 flex flex-col justify-between gap-3 ${cardTone}`}>
+                      <MiniCardHoverTip title={meta.name} badge={meta.applies} desc={meta.desc} />
                       <div>
                         <div className="flex justify-between items-center gap-1 mb-2">
                           <span className="text-[9px] font-black uppercase text-slate-400">{meta.fase}</span>
@@ -887,6 +1151,9 @@ export default function Ejecutivo360({
                         </div>
                         <div className="w-full h-1.5 bg-[#0B0F19] rounded-full overflow-hidden mt-2">
                           <div className="h-full rounded-full" style={{ width: `${Math.min(100, v.exec)}%`, backgroundColor: meta.color }} />
+                        </div>
+                        <div className="mt-1.5">
+                          <MiniEvolutionSparkline series={data.evolucion} dataKey={v.key} color={meta.color} unit="%" gradId={`e360-item-${v.key}`} />
                         </div>
                       </div>
                       <button
@@ -925,6 +1192,17 @@ export default function Ejecutivo360({
                 </span>
               </div>
 
+              <ExecVsTeamBarChart
+                items={data.riesgo}
+                metaMap={RISK_META}
+                domain={[0, 'auto']}
+                height={235}
+                bottomMargin={34}
+                decimals={2}
+                getBarColor={(e) => RISK_META[e.key]?.color || '#ef4444'}
+                isItemBetter={(e) => Number(e.exec || 0) <= Number(e.team || 0)}
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 {data.riesgo.map((r) => {
                   const meta = RISK_META[r.key] || { name: r.key, icon: '🚨', color: '#ef4444', sev: 'ALTA', desc: '' };
@@ -932,36 +1210,39 @@ export default function Ejecutivo360({
                   const mod = r.exec >= 2.0 && r.exec < 5.0;
                   const tone = safe ? 'bg-emerald-500/[0.08] border-emerald-500/30' : mod ? 'bg-amber-500/[0.09] border-amber-500/30' : 'bg-rose-500/[0.12] border-rose-500/40';
                   return (
-                    <div key={r.key} className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 ${tone}`}>
+                    <div key={r.key} className={`group relative hover:z-40 rounded-2xl border p-4 flex flex-col justify-between gap-2.5 ${tone}`}>
+                      <MiniCardHoverTip title={meta.name} badge={`Sev. ${meta.sev}`} desc={meta.desc} />
                       <div className="space-y-2">
                         <div className="flex justify-between items-center">
                           <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-slate-300">Sev. {meta.sev}</span>
                           <span className="text-[9px] font-mono text-slate-400">Eq. {r.team}%</span>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <AppleEmoji emoji={meta.icon} className="w-4 h-4" />
+                        <div className="flex items-center gap-2 min-h-[2rem]">
+                          <AppleEmoji emoji={meta.icon} className="w-4 h-4 shrink-0" />
                           <span className="text-xs font-black text-white leading-snug">{meta.name}</span>
                         </div>
-                        <p className="text-[11px] text-slate-300/80 leading-relaxed">{meta.desc}</p>
-                        <div className="flex items-baseline justify-between">
+                      </div>
+                      <div className="space-y-2 mt-auto">
+                        <div className="flex items-baseline justify-between gap-1">
                           <span className="text-2xl font-black font-mono" style={{ color: meta.color }}>{r.exec}%</span>
                           <DeltaPill diff={r.diff} suffix="%" invert />
                         </div>
+                        <MiniEvolutionSparkline series={data.evolucion} dataKey={r.key} color={meta.color} unit="%" gradId={`e360-risk-${r.key}`} />
+                        <button
+                          type="button"
+                          onClick={() => setEvidenciaModal({
+                            open: true,
+                            endpoint: '/riesgo/evidencia',
+                            tipo: r.key,
+                            title: `Evidencia "${meta.name}" — ${selectedExec}`,
+                            subtitle: meta.desc,
+                            accentColor: meta.color,
+                          })}
+                          className="w-full py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-black uppercase text-white cursor-pointer flex items-center justify-center gap-1"
+                        >
+                          <AppleEmoji emoji="🔍" className="w-3 h-3" /> Ver Casos Reales
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setEvidenciaModal({
-                          open: true,
-                          endpoint: '/riesgo/evidencia',
-                          tipo: r.key,
-                          title: `Evidencia "${meta.name}" — ${selectedExec}`,
-                          subtitle: meta.desc,
-                          accentColor: meta.color,
-                        })}
-                        className="w-full py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-black uppercase text-white cursor-pointer flex items-center justify-center gap-1"
-                      >
-                        <AppleEmoji emoji="🔍" className="w-3 h-3" /> Ver Casos Reales
-                      </button>
                     </div>
                   );
                 })}
@@ -984,11 +1265,23 @@ export default function Ejecutivo360({
                 </span>
               </div>
 
+              <ExecVsTeamBarChart
+                items={data.motivos}
+                metaMap={MOT_META}
+                domain={[0, 'auto']}
+                height={245}
+                bottomMargin={44}
+                decimals={1}
+                getBarColor={(e) => MOT_META[e.key]?.color || '#f59e0b'}
+                isItemBetter={(e) => Number(e.exec || 0) <= Number(e.team || 0)}
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {data.motivos.map((m) => {
                   const meta = MOT_META[m.key] || { name: m.key, icon: '💰', color: '#f59e0b' };
                   return (
-                    <div key={m.key} className="bg-[#0B0F19]/80 border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-2.5">
+                    <div key={m.key} className="group relative hover:z-40 bg-[#0B0F19]/80 border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-2.5">
+                      <MiniCardHoverTip title={meta.name} badge="CD+CP" desc={meta.desc} />
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
                           <div className="flex items-center gap-2">
@@ -1003,6 +1296,9 @@ export default function Ejecutivo360({
                         </div>
                         <div className="w-full h-1.5 bg-[#141d2f] rounded-full overflow-hidden mt-2">
                           <div className="h-full rounded-full" style={{ width: `${Math.min(100, m.exec * 6)}%`, backgroundColor: meta.color }} />
+                        </div>
+                        <div className="mt-1.5">
+                          <MiniEvolutionSparkline series={data.evolucion} dataKey={m.key} color={meta.color} unit="%" gradId={`e360-mot-${m.key}`} />
                         </div>
                       </div>
                       <button
@@ -1056,21 +1352,39 @@ export default function Ejecutivo360({
                 ))}
               </div>
 
+              <ExecVsTeamBarChart
+                items={data.emocional}
+                metaMap={EMO_META}
+                domain={[0, 'auto']}
+                height={245}
+                bottomMargin={42}
+                decimals={1}
+                getBarColor={(e) => EMO_META[e.key]?.color || '#ec4899'}
+                isItemBetter={(e) => {
+                  const isPos = EMO_META[e.key]?.tipo === 'Positiva';
+                  return isPos ? Number(e.exec || 0) >= Number(e.team || 0) : Number(e.exec || 0) <= Number(e.team || 0);
+                }}
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {data.emocional.map((e) => {
                   const meta = EMO_META[e.key] || { name: e.key, tipo: 'Señal', color: '#ec4899' };
                   return (
-                    <div key={e.key} className="bg-[#0B0F19]/75 border border-white/10 rounded-2xl px-4 py-3 flex items-center justify-between">
-                      <div>
-                        <span className={`text-[9px] font-black uppercase ${meta.tipo === 'Positiva' ? 'text-emerald-300' : 'text-amber-300'}`}>
-                          {meta.tipo}
-                        </span>
-                        <p className="text-xs font-black text-white">{meta.name}</p>
+                    <div key={e.key} className="group relative hover:z-40 bg-[#0B0F19]/75 border border-white/10 rounded-2xl px-4 py-3 flex flex-col gap-1.5">
+                      <MiniCardHoverTip title={meta.name} badge={meta.tipo} desc={meta.desc} />
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className={`text-[9px] font-black uppercase ${meta.tipo === 'Positiva' ? 'text-emerald-300' : 'text-amber-300'}`}>
+                            {meta.tipo}
+                          </span>
+                          <p className="text-xs font-black text-white">{meta.name}</p>
+                        </div>
+                        <div className="text-right font-mono">
+                          <p className="text-lg font-black" style={{ color: meta.color }}>{e.exec}%</p>
+                          <p className="text-[10px] text-slate-500">Eq. {e.team}%</p>
+                        </div>
                       </div>
-                      <div className="text-right font-mono">
-                        <p className="text-lg font-black" style={{ color: meta.color }}>{e.exec}%</p>
-                        <p className="text-[10px] text-slate-500">Eq. {e.team}%</p>
-                      </div>
+                      <MiniEvolutionSparkline series={data.evolucion} dataKey={e.key} color={meta.color} unit="%" gradId={`e360-emo-${e.key}`} />
                     </div>
                   );
                 })}

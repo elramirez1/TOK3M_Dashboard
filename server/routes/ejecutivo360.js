@@ -241,7 +241,20 @@ router.get('/', async (req, res) => {
                        ROUND((SUM(COALESCE("FINAL", 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0))::numeric, 1) as calidad,
                        ROUND((SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE("COPA", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0))::numeric, 1) as copa,
                        ROUND((SUM(COALESCE(tiene_riesgo, 0)) * 100.0 / NULLIF(SUM(total_gestiones), 0))::numeric, 2) as riesgo,
-                       ROUND((SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN "PPM_PROMEDIO" * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN total_gestiones ELSE 0 END), 0))::numeric, 0) as ppm
+                       ROUND((SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN "PPM_PROMEDIO" * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN total_gestiones ELSE 0 END), 0))::numeric, 0) as ppm,
+                       ${CAL_COLS.map((c) => {
+                           const allowed = CONTACT_RULES[c].map((x) => `'${x}'`).join(',');
+                           return `ROUND((SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN total_gestiones ELSE 0 END), 0))::numeric, 1) as "${c}"`;
+                       }).join(',\n                       ')},
+                       ${RISK_COLS.map((c) =>
+                           `ROUND((SUM(COALESCE("${c}", 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0))::numeric, 2) as "${c}"`
+                       ).join(',\n                       ')},
+                       ${MOT_COLS.map((c) =>
+                           `ROUND((SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0))::numeric, 1) as "${c}"`
+                       ).join(',\n                       ')},
+                       ${EMO_COLS.map((c) =>
+                           `ROUND((SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0))::numeric, 1) as "${c}"`
+                       ).join(',\n                       ')}
                 FROM resumen_maestro
                 ${execWhereSql}
                 GROUP BY ymd
@@ -371,14 +384,26 @@ router.get('/', async (req, res) => {
             riesgo: Number(c.riesgo || 0),
             ppm: Number(c.ppm || 0),
         }));
-        const evolucion = (evolucionRes.rows || []).map((ev) => ({
-            fecha: ev.fecha,
-            gestiones: Number(ev.gestiones || 0),
-            calidad: Number(ev.calidad || 0),
-            copa: Number(ev.copa || 0),
-            riesgo: Number(ev.riesgo || 0),
-            ppm: Number(ev.ppm || 0),
-        }));
+        const evolucion = (evolucionRes.rows || []).map((ev) => {
+            const out = {
+                fecha: ev.fecha,
+                gestiones: Number(ev.gestiones || 0),
+                calidad: Number(ev.calidad || 0),
+                copa: Number(ev.copa || 0),
+                riesgo: Number(ev.riesgo || 0),
+                ppm: Number(ev.ppm || 0),
+            };
+            [...CAL_COLS, ...RISK_COLS, ...MOT_COLS, ...EMO_COLS].forEach((c) => {
+                out[c] = (ev[c] !== null && ev[c] !== undefined) ? Number(ev[c]) : null;
+            });
+            out.balance_neto = out.ALIVIO !== null
+                ? Number((
+                    (out.ALIVIO || 0) + (out.COLABORACION || 0) -
+                    ((out.PREOCUPACION || 0) + (out.SATURACION || 0) + (out.ENOJO || 0) + (out.TRISTEZA || 0) + (out.MIEDO || 0))
+                ).toFixed(1))
+                : null;
+            return out;
+        });
 
         const IA_KEYS = [
             ['p1', 'saludo_y_presentacion'],

@@ -230,18 +230,18 @@ function App() {
   );
 
   const allModules = useMemo(() => [
-    { id: 'torre_control', icon: '🛡️', name: 'TORRE DE CONTROL', kpi: 'CTRL', color: '#22d3ee', colorClass: 'text-cyan-400', desc: 'Vista total de todos los indicadores, triage de incidencias y salto directo a investigación.' },
     { id: 'pipeline', icon: '⚡', name: 'PIPELINE CORE', kpi: 'CORE', color: '#06b6d4', colorClass: 'text-cyan-400', desc: 'Descarga SFTP, cruce BBDD, transcripción Whisper Turbo GPU y scoring híbrido v2.4.' },
     { id: 'resumen', icon: '📊', name: 'RESUMEN EJECUTIVO', kpi: 'LIVE', color: '#3b82f6', colorClass: 'text-blue-400', desc: 'Panel macro integral: calendario anual, tendencia, calidad, COPA, riesgo y rankings.' },
-    { id: 'ejecutivo360', icon: '👨‍💼', name: 'FICHA 360° EJECUTIVO', kpi: '360°', color: '#38bdf8', colorClass: 'text-sky-400', desc: 'Radiografía integral de un ejecutivo: Calidad, COPA, Riesgo, Emocional, PPM, Corte, IA y Coaching.' },
     { id: 'calidad', icon: '🎯', name: 'PAUTA DE CALIDAD', kpi: 'CALI', color: '#8b5cf6', colorClass: 'text-purple-400', desc: 'Cumplimiento normativo, notas por protocolo, saludo, validación legal y embudo de corte.' },
     { id: 'pago', icon: '💰', name: 'MOTIVOS DE PAGO', kpi: 'PAGO', color: '#f59e0b', colorClass: 'text-amber-400', desc: 'Clasificación de objeciones, cesantía, insolvencia y excusas de deuda.' },
     { id: 'riesgo', icon: '🚨', name: 'MATRIZ DE RIESGO', kpi: 'RISK', color: '#ef4444', colorClass: 'text-red-400', desc: 'Alertas de reclamos Sernac, CMF, amenazas judiciales y trato agresivo.' },
     { id: 'emocional', icon: '🎭', name: 'ANÁLISIS EMOCIONAL', kpi: 'EMOC', color: '#ec4899', colorClass: 'text-pink-400', desc: 'Clima conversacional, posturas del cliente, saturación, colaboración y empatía.' },
     { id: 'ppm', icon: '⏱️', name: 'PPM Y RITMO', kpi: 'TIME', color: '#22d3ee', colorClass: 'text-cyan-400', desc: 'Velocidad de locución en PPM, bandas óptimas (130-165) e impacto en calidad/COPA.' },
     { id: 'textmining', icon: '🔍', name: 'TEXT MINING', kpi: 'TEXT', color: '#14b8a6', colorClass: 'text-teal-400', desc: 'Nube polarizada, red PMI, trigramas, Fightin\' Words CP vs CD, tendencias y KWIC forense.' },
+    { id: 'torre_control', icon: '🛡️', name: 'TORRE DE CONTROL', kpi: 'CTRL', color: '#22d3ee', colorClass: 'text-cyan-400', desc: 'Vista total de todos los indicadores, triage de incidencias y salto directo a investigación.' },
     { id: 'correlacion', icon: '📐', name: 'CORRELACIÓN & DISPERSIÓN', kpi: 'R²', color: '#f472b6', colorClass: 'text-pink-400', desc: 'Pearson ponderado, R², regresión lineal, matriz v2.5 y cuadrantes de desempeño.' },
     { id: 'cubo', icon: '🧊', name: 'CUBO OLAP', kpi: '3D', color: '#6366f1', colorClass: 'text-indigo-400', desc: 'Explorador multidimensional en tiempo real con tabla dinámica 3D, agregación SQL ponderada y métricas v2.5.' },
+    { id: 'ejecutivo360', icon: '👤', name: 'FICHA 360° EJECUTIVO', kpi: '360°', color: '#38bdf8', colorClass: 'text-sky-400', desc: 'Radiografía integral de un ejecutivo: Calidad, COPA, Riesgo, Emocional, PPM, Corte, IA y Coaching.' },
     { id: 'auditoria_ia', icon: '🧠', name: 'AUDITORÍA IA & COACHING', kpi: 'IA', color: '#a855f7', colorClass: 'text-purple-400', desc: 'Resumen semántico, detección de acuerdos, pauta objetiva y coaching LLM.' },
     { id: 'operacion', icon: '⚙️', name: 'OPERACIÓN & RATIOS', kpi: 'OPS', color: '#38bdf8', colorClass: 'text-sky-400', desc: 'Embudo de conversión: Gestiones CRM vs Grabaciones PBX vs Transcripciones Whisper vs QA.' },
     { id: 'bot_qa', icon: '🤖', name: 'QA BOT GUARDIAN', kpi: 'BOTS', color: '#10b981', colorClass: 'text-emerald-400', desc: 'Auditoría especializada de bots: falsos silencios, falsos compromisos, leyes Q y transcripciones.' },
