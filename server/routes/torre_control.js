@@ -219,13 +219,13 @@ router.get('/', async (req, res) => {
 
         const calExprs = CAL_COLS.map((c) => {
             const allowed = CONTACT_RULES[c].map((x) => `'${x}'`).join(',');
-            return `COALESCE(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`;
+            return `(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN total_gestiones ELSE 0 END), 0)) as "${c}"`;
         });
         const motExprs = MOT_COLS.map((c) =>
-            `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`
+            `(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0)) as "${c}"`
         );
         const emoExprs = EMO_COLS.map((c) =>
-            `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`
+            `(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0)) as "${c}"`
         );
 
         const rmSelect = `
@@ -678,7 +678,9 @@ router.get('/', async (req, res) => {
 
 // Matriz Maestra Gigante Cross-Módulo por Ejecutivo o Empresa con Alertas (compatible PostgreSQL + SQLite)
 router.get('/matriz', async (req, res) => {
-    const groupBy = String(req.query.groupBy || 'ejecutivo').toLowerCase() === 'empresa' ? 'empresa' : 'ejecutivo';
+    const rawGroup = String(req.query.groupBy || 'ejecutivo').toLowerCase();
+    const groupBy = rawGroup === 'jerarquia' ? 'jerarquia' : (rawGroup === 'empresa' ? 'empresa' : 'ejecutivo');
+    const isHier = groupBy === 'jerarquia';
     const rmCol = groupBy === 'empresa' ? 'empresa' : 'nombre_ejecutivo';
     const tpCol = groupBy === 'empresa' ? 'EMPRESA' : '[NOMBRE EJECUTIVO]';
     const iaCol = groupBy === 'empresa' ? 'empresa' : 'nombre_ejecutivo';
@@ -692,23 +694,33 @@ router.get('/matriz', async (req, res) => {
 
         const calExprs = CAL_COLS.map((c) => {
             const allowed = CONTACT_RULES[c].map((x) => `'${x}'`).join(',');
-            return `COALESCE(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`;
+            return `(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN (${allowed}) THEN total_gestiones ELSE 0 END), 0)) as "${c}"`;
         });
         const motExprs = MOT_COLS.map((c) =>
-            `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`
+            `(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0)) as "${c}"`
         );
         const emoExprs = EMO_COLS.map((c) =>
-            `COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as "${c}"`
+            `(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("${c}", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0)) as "${c}"`
         );
 
+        const rmSelectEnt = isHier
+            ? `empresa as emp_key, nombre_ejecutivo as eje_key, COALESCE(NULLIF(TRIM(codigo_contacto), ''), 'OTRO') as cont_key`
+            : `${rmCol} as entidad`;
+        const rmWhereExtra = isHier
+            ? `empresa IS NOT NULL AND TRIM(empresa) != '' AND nombre_ejecutivo IS NOT NULL AND TRIM(nombre_ejecutivo) != ''`
+            : `${rmCol} IS NOT NULL AND TRIM(${rmCol}) != ''`;
+        const rmGroupClause = isHier
+            ? `GROUP BY empresa, nombre_ejecutivo, COALESCE(NULLIF(TRIM(codigo_contacto), ''), 'OTRO')`
+            : `GROUP BY ${rmCol}`;
+
         const rmSql = `
-            SELECT ${rmCol} as entidad,
+            SELECT ${rmSelectEnt},
                    COALESCE(SUM(total_gestiones), 0) as gestiones,
                    COALESCE(SUM(CASE WHEN codigo_contacto = 'CI' THEN total_gestiones ELSE 0 END), 0) as ci,
                    COALESCE(SUM(CASE WHEN codigo_contacto = 'CD' THEN total_gestiones ELSE 0 END), 0) as cd,
                    COALESCE(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0) as cp,
                    COALESCE(SUM(COALESCE("FINAL", 0) * total_gestiones) * 1.0 / NULLIF(SUM(total_gestiones), 0), 0) as calidad,
-                   COALESCE(SUM(CASE WHEN codigo_contacto = 'CP' THEN COALESCE("COPA", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto = 'CP' THEN total_gestiones ELSE 0 END), 0), 0) as copa,
+                   (SUM(CASE WHEN codigo_contacto IN ('CP') THEN COALESCE("COPA", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CP') THEN total_gestiones ELSE 0 END), 0)) as copa,
                    COALESCE(SUM(COALESCE(tiene_riesgo, 0)) * 100.0 / NULLIF(SUM(total_gestiones), 0), 0) as riesgo_pct,
                    COALESCE(SUM(COALESCE(tiene_riesgo, 0)), 0) as casos_riesgo,
                    ROUND(COALESCE(SUM(COALESCE("INCUMPLIMIENTO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_incumplimiento,
@@ -717,7 +729,7 @@ router.get('/matriz', async (req, res) => {
                    ROUND(COALESCE(SUM(COALESCE("EQUIVOCADO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_equivocado,
                    ROUND(COALESCE(SUM(COALESCE("YA PAGO", 0) * total_gestiones) / 100.0, 0)::numeric, 0) as est_yapago,
                    COALESCE(SUM(CASE WHEN COALESCE("PROMEDIO_SEGUNDOS", 0) > 0 THEN COALESCE("PROMEDIO_SEGUNDOS", 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN COALESCE("PROMEDIO_SEGUNDOS", 0) > 0 THEN total_gestiones ELSE 0 END), 0), 0) as prom_seg,
-                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(tiene_motivo, 0) ELSE 0 END) * 100.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as motivos_pct,
+                   COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE(tiene_motivo, 0) * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN total_gestiones ELSE 0 END), 0), 0) as motivos_pct,
                    COALESCE(SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN "PPM_PROMEDIO" * total_gestiones ELSE 0 END) * 1.0 / NULLIF(SUM(CASE WHEN "PPM_PROMEDIO" > 0 THEN total_gestiones ELSE 0 END), 0), 0) as ppm_prom,
                    COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("CASOS_TENSION", 0) ELSE 0 END), 0) as casos_tension,
                    COALESCE(SUM(CASE WHEN codigo_contacto IN ('CD','CP') THEN COALESCE("CASOS_CONTENIDOS", 0) ELSE 0 END), 0) as casos_contenidos,
@@ -729,8 +741,8 @@ router.get('/matriz', async (req, res) => {
                    ${motExprs.join(',\n')},
                    ${emoExprs.join(',\n')}
             FROM resumen_maestro
-            ${rmWhereSql ? `${rmWhereSql} AND` : 'WHERE'} ${rmCol} IS NOT NULL AND TRIM(${rmCol}) != ''
-            GROUP BY ${rmCol}
+            ${rmWhereSql ? `${rmWhereSql} AND` : 'WHERE'} ${rmWhereExtra}
+            ${rmGroupClause}
             HAVING SUM(total_gestiones) >= 1
         `;
 
@@ -768,10 +780,30 @@ router.get('/matriz', async (req, res) => {
             }
             const iaWhere = iaParts.length ? `WHERE ${iaParts.join(' AND ')}` : '';
 
+            const tpSelectEnt = isHier
+                ? `EMPRESA as emp_key, [NOMBRE EJECUTIVO] as eje_key, COALESCE(NULLIF(TRIM([CODIGO CONTACTO]), ''), 'OTRO') as cont_key`
+                : `${tpCol} as entidad`;
+            const tpWhereExtra = isHier
+                ? `EMPRESA IS NOT NULL AND TRIM(EMPRESA) != '' AND [NOMBRE EJECUTIVO] IS NOT NULL AND TRIM([NOMBRE EJECUTIVO]) != ''`
+                : `${tpCol} IS NOT NULL AND TRIM(${tpCol}) != ''`;
+            const tpGroupClause = isHier
+                ? `GROUP BY EMPRESA, [NOMBRE EJECUTIVO], COALESCE(NULLIF(TRIM([CODIGO CONTACTO]), ''), 'OTRO')`
+                : `GROUP BY ${tpCol}`;
+
+            const iaSelectEnt = isHier
+                ? `empresa as emp_key, nombre_ejecutivo as eje_key, COALESCE(NULLIF(TRIM(codigo_contacto), ''), 'OTRO') as cont_key`
+                : `${iaCol} as entidad`;
+            const iaWhereExtra = isHier
+                ? `empresa IS NOT NULL AND TRIM(empresa) != '' AND nombre_ejecutivo IS NOT NULL AND TRIM(nombre_ejecutivo) != ''`
+                : `${iaCol} IS NOT NULL AND TRIM(${iaCol}) != ''`;
+            const iaGroupClause = isHier
+                ? `GROUP BY empresa, nombre_ejecutivo, COALESCE(NULLIF(TRIM(codigo_contacto), ''), 'OTRO')`
+                : `GROUP BY ${iaCol}`;
+
             [tpRows, iaRows] = await Promise.all([
                 queryAll(
                     db,
-                    `SELECT ${tpCol} as entidad, COUNT(*) as total_tp,
+                    `SELECT ${tpSelectEnt}, COUNT(*) as total_tp,
                             SUM(CASE WHEN COALESCE(INCUMPLIMIENTO, 0) > 0 THEN 1 ELSE 0 END) as incumplimiento,
                             SUM(CASE WHEN COALESCE(RECLAMO, 0) > 0 THEN 1 ELSE 0 END) as reclamo,
                             SUM(CASE WHEN COALESCE(INSULTO, 0) > 0 THEN 1 ELSE 0 END) as insulto,
@@ -784,30 +816,32 @@ router.get('/matriz', async (req, res) => {
                             SUM(CASE WHEN PPM > 0 AND (PPM < 110 OR PPM > 190) THEN 1 ELSE 0 END) as ppm_fuera_banda,
                             SUM(CASE WHEN PPM > 0 THEN 1 ELSE 0 END) as ppm_con_dato
                      FROM TRANSCRIPCION_PROCESADA
-                     ${tpWhere.whereSql ? `${tpWhere.whereSql} AND` : 'WHERE'} ${tpCol} IS NOT NULL AND TRIM(${tpCol}) != ''
-                     GROUP BY ${tpCol}`,
+                     ${tpWhere.whereSql ? `${tpWhere.whereSql} AND` : 'WHERE'} ${tpWhereExtra}
+                     ${tpGroupClause}`,
                     tpWhere.params
                 ),
                 queryAll(
                     db,
-                    `SELECT ${iaCol} as entidad, COUNT(*) as ia_auditadas,
+                    `SELECT ${iaSelectEnt}, COUNT(*) as ia_auditadas,
                             ROUND(AVG(CASE WHEN COALESCE(nota_calidad_ia, 0) > 0 THEN nota_calidad_ia END), 1) as ia_nota_prom,
                             SUM(CASE WHEN infraccion_ley = 1 OR (tipo_riesgo IS NOT NULL AND LOWER(TRIM(tipo_riesgo)) NOT IN ('', 'ninguno', 'no aplica', 'sin riesgo', 'n/a') AND tipo_riesgo NOT LIKE '%|%') THEN 1 ELSE 0 END) as ia_alertas
                      FROM TRANSCRIPCION_IA
-                     ${iaWhere ? `${iaWhere} AND` : 'WHERE'} ${iaCol} IS NOT NULL AND TRIM(${iaCol}) != ''
+                     ${iaWhere ? `${iaWhere} AND` : 'WHERE'} ${iaWhereExtra}
                        AND COALESCE(items_fallados, '') != 'Audio breve / Sin contacto efectivo'
-                     GROUP BY ${iaCol}`,
+                     ${iaGroupClause}`,
                     iaParams
                 ).catch(() => []),
             ]);
         }
 
-        const tpMap = new Map(tpRows.map((r) => [r.entidad, r]));
-        const iaMap = new Map(iaRows.map((r) => [r.entidad, r]));
+        const keyOf = (r) => (isHier ? `${r.emp_key}|||${r.eje_key}|||${r.cont_key}` : r.entidad);
+        const tpMap = new Map(tpRows.map((r) => [keyOf(r), r]));
+        const iaMap = new Map(iaRows.map((r) => [keyOf(r), r]));
 
         const rows = rmRows.map((r) => {
-            const tp = tpMap.get(r.entidad);
-            const ia = iaMap.get(r.entidad) || {};
+            const rowKey = keyOf(r);
+            const tp = tpMap.get(rowKey);
+            const ia = iaMap.get(rowKey) || {};
 
             const gest = Number(r.gestiones || 0);
             const cp = Number(r.cp || 0);
@@ -842,6 +876,9 @@ router.get('/matriz', async (req, res) => {
             const contencionPct = cTen > 0 ? Number(((cCon * 100) / cTen).toFixed(1)) : null;
             const postTot = Number(r.postura_tensa || 0) + Number(r.postura_colab || 0) + Number(r.postura_evasiva || 0) + Number(r.postura_neutra || 0);
             const posturaTensaPct = postTot > 0 ? Number(((Number(r.postura_tensa || 0) * 100) / postTot).toFixed(1)) : 0;
+            const posturaColabPct = postTot > 0 ? Number(((Number(r.postura_colab || 0) * 100) / postTot).toFixed(1)) : 0;
+            const posturaEvasivaPct = postTot > 0 ? Number(((Number(r.postura_evasiva || 0) * 100) / postTot).toFixed(1)) : 0;
+            const posturaNeutraPct = postTot > 0 ? Number(((Number(r.postura_neutra || 0) * 100) / postTot).toFixed(1)) : 0;
             const empatiaPct = Number(Number(r.EMPATIA_EJEC || 0).toFixed(1));
             const balanceNeto = Number((
                 Number(r.ALIVIO || 0) + Number(r.COLABORACION || 0) -
@@ -876,8 +913,14 @@ router.get('/matriz', async (req, res) => {
 
             const alertasCriticas = alertas.filter((a) => a.sev === 'crit').length;
 
+            const extraVars = {};
+            for (const c of CAL_COLS) extraVars[c] = (r[c] !== null && r[c] !== undefined) ? Number(Number(r[c]).toFixed(1)) : null;
+            for (const m of MOT_COLS) extraVars[m] = (r[m] !== null && r[m] !== undefined) ? Number(Number(r[m]).toFixed(1)) : null;
+            for (const em of EMO_COLS) extraVars[em] = (r[em] !== null && r[em] !== undefined) ? Number(Number(r[em]).toFixed(1)) : null;
+
             return {
-                entidad: r.entidad,
+                entidad: rowKey,
+                ...(isHier ? { empresa: r.emp_key, ejecutivo: r.eje_key, contacto: r.cont_key } : {}),
                 gestiones: gest,
                 ci: Number(r.ci || 0),
                 cd: Number(r.cd || 0),
@@ -898,9 +941,17 @@ router.get('/matriz', async (req, res) => {
                 insulto,
                 equivocado,
                 yapago,
+                incumplimiento_pct: gest > 0 ? Number(((incumplimiento * 100) / gest).toFixed(2)) : 0,
+                reclamo_pct: gest > 0 ? Number(((reclamo * 100) / gest).toFixed(2)) : 0,
+                insulto_pct: gest > 0 ? Number(((insulto * 100) / gest).toFixed(2)) : 0,
+                equivocado_pct: gest > 0 ? Number(((equivocado * 100) / gest).toFixed(2)) : 0,
+                yapago_pct: gest > 0 ? Number(((yapago * 100) / gest).toFixed(2)) : 0,
                 motivos_pct: motivosPct,
                 top_motivo: topMotVal > 0 ? `${topMot} (${topMotVal.toFixed(1)}%)` : '—',
                 contencion_pct: contencionPct,
+                postura_colab_pct: posturaColabPct,
+                postura_neutra_pct: posturaNeutraPct,
+                postura_evasiva_pct: posturaEvasivaPct,
                 postura_tensa_pct: posturaTensaPct,
                 empatia_pct: empatiaPct,
                 balance_neto: balanceNeto,
@@ -910,6 +961,7 @@ router.get('/matriz', async (req, res) => {
                 ia_auditadas: Number(ia.ia_auditadas || 0),
                 ia_nota_prom: Number(ia.ia_nota_prom || 0),
                 ia_alertas: iaAlertas,
+                ...extraVars,
                 alertas,
                 alertas_criticas: alertasCriticas,
                 alertas_total: alertas.length,
