@@ -86,16 +86,6 @@ const Login = ({ onLogin }) => {
         />
       </div>
 
-      {/* LOGO DE EMPRESA (Fondo Superior Centro, solo visible en escritorio) */}
-      <div className="hidden lg:block absolute top-10 left-1/2 -translate-x-1/2 w-[600px] pointer-events-none opacity-[0.07] z-0 select-none">
-        <img
-          src={isLight ? '/Logo_BRAIN_LIGHT.png' : '/LogoTok3m.png'}
-          alt=""
-          className="w-full h-auto object-contain"
-          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-        />
-      </div>
-
       <div className="w-full max-w-md relative z-10 flex flex-col items-center">
 
         {/* CONTENEDOR DE LOGO SUPERIOR (h-32 fijos para estabilidad) */}
