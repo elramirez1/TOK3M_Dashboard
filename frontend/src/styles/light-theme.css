@@ -356,15 +356,15 @@ html[data-theme="light"] .bg-black\/60 {
   background-color: rgba(15, 23, 42, 0.45) !important;
 }
 
-/* Tarjetas del HUB en Modo Día */
+/* Tarjetas del HUB en Modo Día: sombra elevada y destello celeste estilo Brain TOK3M */
 html[data-theme="light"] .hub-module-card {
   background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-  box-shadow: 0 10px 26px -8px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.35) !important;
 }
 
 html[data-theme="light"] .hub-module-card:hover {
-  box-shadow: 0 20px 42px -6px rgba(6, 182, 212, 0.24), 0 0 0 1.5px rgba(14, 165, 233, 0.45) !important;
+  box-shadow: 0 20px 42px -6px rgba(6, 182, 212, 0.28), 0 0 0 1.5px rgba(14, 165, 233, 0.45) !important;
   border-color: rgba(14, 165, 233, 0.55) !important;
 }
 
