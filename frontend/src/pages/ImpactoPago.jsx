@@ -840,7 +840,7 @@ export default function ImpactoPago({
           <div className="space-y-4">
             <div className="flex items-center gap-2 px-1">
               <AppleEmoji emoji="⏱️" className="w-5 h-5" />
-              <h3 className="text-base font-black text-white tracking-tight">5. Ritmo (PPM), Cortes &amp; Conversión por Ejecutivo</h3>
+              <h3 className="text-base font-black text-white tracking-tight">5. Ritmo (PPM) &amp; Fases de Corte vs Pago</h3>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
@@ -940,38 +940,6 @@ export default function ImpactoPago({
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-              </div>
-            </div>
-
-            <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
-              <h4 className="text-sm font-black text-white">Ranking Ejecutivos: Nota QA vs Conversión Real a Pago</h4>
-              <div className="overflow-x-auto max-h-96 overflow-y-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="sticky top-0 bg-[#0B0F19] text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800">
-                    <tr>
-                      <SortableTh label="Ejecutivo" sortKey="nombre" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} />
-                      <SortableTh label="RUTs" sortKey="ruts" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                      <SortableTh label="Pagaron" sortKey="pagaron" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                      <SortableTh label="Tasa Pago" sortKey="tasa_pago_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                      <SortableTh label="Nota QA" sortKey="nota_qa_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                      <SortableTh label="COPA Cumplida" sortKey="copa_cumplida_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/70">
-                    {sortRows(data.por_ejecutivo || [], ejSort.key, ejSort.dir).map((ej) => (
-                      <tr key={ej.nombre} className="hover:bg-[#1E293B]/40">
-                        <td className="px-3 py-2 font-bold text-white">{ej.nombre}</td>
-                        <td className="px-3 py-2 text-right font-mono text-slate-300">{ej.ruts}</td>
-                        <td className="px-3 py-2 text-right font-mono text-emerald-300 font-bold">{ej.pagaron}</td>
-                        <td className="px-3 py-2 text-right font-mono font-black text-emerald-400">{ej.tasa_pago_pct}%</td>
-                        <td className="px-3 py-2 text-right font-mono text-cyan-300">{ej.nota_qa_pct}%</td>
-                        <td className="px-3 py-2 text-right font-mono text-indigo-300">
-                          {ej.copa_ruts > 0 ? `${ej.copa_cumplida_pct}% (${ej.copa_ruts})` : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
               </div>
             </div>
           </div>
@@ -1140,6 +1108,204 @@ export default function ImpactoPago({
               </div>
             </div>
           </div>
+          {/* BLOQUE 8: RESUMEN EJECUTIVO & RANKING EJECUTIVOS (AL FINAL) */}
+          {(() => {
+            const allEjs = data.por_ejecutivo || [];
+            const ejsVal = allEjs.filter((e) => e.ruts >= 10 && e.nota_qa_pct > 0);
+            let pearsonR = 0;
+            let avgNotaEj = 0;
+            let avgPagoEj = 0;
+            if (ejsVal.length >= 2) {
+              avgNotaEj = Math.round((ejsVal.reduce((s, e) => s + e.nota_qa_pct, 0) / ejsVal.length) * 10) / 10;
+              avgPagoEj = Math.round((ejsVal.reduce((s, e) => s + e.tasa_pago_pct, 0) / ejsVal.length) * 10) / 10;
+              let num = 0, dx2 = 0, dy2 = 0;
+              for (const e of ejsVal) {
+                const dx = e.nota_qa_pct - avgNotaEj;
+                const dy = e.tasa_pago_pct - avgPagoEj;
+                num += dx * dy;
+                dx2 += dx * dx;
+                dy2 += dy * dy;
+              }
+              const den = Math.sqrt(dx2 * dy2);
+              pearsonR = den > 0 ? Math.round((num / den) * 100) / 100 : 0;
+            }
+            const liderPago = [...ejsVal].sort((a, b) => b.tasa_pago_pct - a.tasa_pago_pct)[0];
+            const liderInfo = [...ejsVal].sort((a, b) => (b.info_pct || 0) - (a.info_pct || 0))[0];
+            const focoCoaching = [...ejsVal]
+              .filter((e) => e.ruts >= 25)
+              .sort((a, b) => a.tasa_pago_pct - b.tasa_pago_pct)[0];
+
+            const corrLabel =
+              pearsonR >= 0.35
+                ? 'Positiva (mayor QA acompaña más pago)'
+                : pearsonR <= -0.35
+                  ? 'Inversa (QA formal no garantiza pago)'
+                  : 'Débil / Neutra (pesan más las variables clave que la nota global)';
+
+            return (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2 px-1">
+                  <AppleEmoji emoji="🏆" className="w-5 h-5" />
+                  <h3 className="text-base font-black text-white tracking-tight">
+                    8. Resumen del Equipo &amp; Ranking Ejecutivos (Nota QA vs Conversión Real)
+                  </h3>
+                </div>
+
+                {/* 4 Tarjetas de síntesis ejecutiva */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div className="bg-[#111827] border border-cyan-500/30 rounded-2xl p-4 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Relación Nota QA ↔ Tasa Pago</div>
+                    <div className="text-2xl font-black text-cyan-300">r = {pearsonR}</div>
+                    <div className="text-[11px] text-slate-300">{corrLabel}</div>
+                  </div>
+
+                  <div className="bg-[#111827] border border-emerald-500/30 rounded-2xl p-4 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Líder en Conversión Real</div>
+                    <div className="text-base font-black text-white truncate" title={liderPago?.nombre}>{liderPago?.nombre || '—'}</div>
+                    <div className="text-xs text-emerald-300 font-bold">
+                      {liderPago ? `${liderPago.tasa_pago_pct}% pago (${liderPago.pagaron}/${liderPago.ruts}) · QA ${liderPago.nota_qa_pct}%` : 'Sin datos'}
+                    </div>
+                  </div>
+
+                  <div className="bg-[#111827] border border-indigo-500/30 rounded-2xl p-4 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mejor en Info Deuda (Driver #1)</div>
+                    <div className="text-base font-black text-white truncate" title={liderInfo?.nombre}>{liderInfo?.nombre || '—'}</div>
+                    <div className="text-xs text-indigo-300 font-bold">
+                      {liderInfo ? `${liderInfo.info_pct}% Info Deuda · ${liderInfo.tasa_pago_pct}% pago` : 'Sin datos'}
+                    </div>
+                  </div>
+
+                  <div className="bg-[#111827] border border-amber-500/30 rounded-2xl p-4 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Oportunidad de Coaching</div>
+                    <div className="text-base font-black text-white truncate" title={focoCoaching?.nombre}>{focoCoaching?.nombre || '—'}</div>
+                    <div className="text-xs text-amber-300 font-bold">
+                      {focoCoaching ? `${focoCoaching.tasa_pago_pct}% pago (${focoCoaching.pagaron}/${focoCoaching.ruts}) · Info ${focoCoaching.info_pct}%` : 'Sin datos'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Gráfico de apoyo: Dispersión Nota QA vs Tasa de Pago */}
+                <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
+                  <div>
+                    <h4 className="text-sm font-black text-white">Gráfico de Apoyo: Posicionamiento Nota QA vs Tasa de Pago por Ejecutivo</h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Ejecutivos con ≥ 10 RUTs. Arriba derecha: alta Nota QA y alta conversión · Arriba izquierda: convierten bien pese a nota media · Tamaño = volumen de RUTs.
+                    </p>
+                  </div>
+                  <div className="h-80">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ScatterChart margin={{ top: 18, right: 28, left: 6, bottom: 18 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                        <XAxis
+                          type="number"
+                          dataKey="nota_qa_pct"
+                          name="Nota QA"
+                          unit="%"
+                          domain={['auto', 'auto']}
+                          tick={{ fill: '#94A3B8', fontSize: 11 }}
+                          label={{ value: 'Nota QA Promedio (%)', position: 'insideBottom', offset: -10, fill: '#94A3B8', fontSize: 11 }}
+                        />
+                        <YAxis
+                          type="number"
+                          dataKey="tasa_pago_pct"
+                          name="Tasa de Pago"
+                          unit="%"
+                          domain={['auto', 'auto']}
+                          tick={{ fill: '#94A3B8', fontSize: 11 }}
+                          label={{ value: 'Tasa de Pago (%)', angle: -90, position: 'insideLeft', fill: '#94A3B8', fontSize: 11 }}
+                        />
+                        <ZAxis type="number" dataKey="ruts" range={[80, 420]} name="RUTs" />
+                        {avgNotaEj > 0 && (
+                          <ReferenceLine
+                            x={avgNotaEj}
+                            stroke="#06b6d4"
+                            strokeDasharray="4 4"
+                            label={{ value: `Prom QA ${avgNotaEj}%`, position: 'top', fill: '#22d3ee', fontSize: 10 }}
+                          />
+                        )}
+                        {avgPagoEj > 0 && (
+                          <ReferenceLine
+                            y={avgPagoEj}
+                            stroke="#10b981"
+                            strokeDasharray="4 4"
+                            label={{ value: `Prom Pago ${avgPagoEj}%`, position: 'insideTopRight', fill: '#34d399', fontSize: 10 }}
+                          />
+                        )}
+                        <Tooltip
+                          cursor={{ strokeDasharray: '3 3', stroke: '#64748B' }}
+                          content={({ active, payload }) => {
+                            if (!active || !payload?.length) return null;
+                            const e = payload[0].payload;
+                            return (
+                              <div className="bg-[#0F172A] border border-slate-700 rounded-xl p-2.5 text-xs shadow-xl space-y-1">
+                                <div className="font-black text-white">{e.nombre}</div>
+                                <div className="text-emerald-300 font-bold">
+                                  Tasa Pago: {e.tasa_pago_pct}% ({e.pagaron}/{e.ruts} RUTs)
+                                </div>
+                                <div className="text-cyan-300">
+                                  Nota QA: {e.nota_qa_pct}% · Info Deuda: {e.info_pct}% · Cordialidad: {e.cord_pct}%
+                                </div>
+                                <div className="text-slate-400">
+                                  PPM: {e.ppm_prom} · COPA Cumplida: {e.copa_ruts > 0 ? `${e.copa_cumplida_pct}% (${e.copa_ruts})` : '—'}
+                                </div>
+                              </div>
+                            );
+                          }}
+                        />
+                        <Scatter name="Ejecutivos" data={ejsVal} fill="#10b981">
+                          <LabelList
+                            dataKey="nombre"
+                            position="top"
+                            formatter={(val) => String(val || '').split(' ').slice(0, 2).join(' ')}
+                            style={{ fill: '#E2E8F0', fontSize: 9.5, fontWeight: 700 }}
+                          />
+                        </Scatter>
+                      </ScatterChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* Tabla Ranking Ejecutivos */}
+                <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
+                  <h4 className="text-sm font-black text-white">Tabla Detallada: Ranking Ejecutivos</h4>
+                  <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0 bg-[#0B0F19] text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                        <tr>
+                          <SortableTh label="Ejecutivo" sortKey="nombre" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} />
+                          <SortableTh label="RUTs" sortKey="ruts" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh label="Pagaron" sortKey="pagaron" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh label="Tasa Pago" sortKey="tasa_pago_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh label="Nota QA" sortKey="nota_qa_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh label="Info Deuda" sortKey="info_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh label="Cordialidad" sortKey="cord_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh label="PPM" sortKey="ppm_prom" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh label="COPA Cumplida" sortKey="copa_cumplida_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {sortRows(allEjs, ejSort.key, ejSort.dir).map((ej) => (
+                          <tr key={ej.nombre} className="hover:bg-[#1E293B]/40">
+                            <td className="px-3 py-2 font-bold text-white">{ej.nombre}</td>
+                            <td className="px-3 py-2 text-right font-mono text-slate-300">{ej.ruts}</td>
+                            <td className="px-3 py-2 text-right font-mono text-emerald-300 font-bold">{ej.pagaron}</td>
+                            <td className="px-3 py-2 text-right font-mono font-black text-emerald-400">{ej.tasa_pago_pct}%</td>
+                            <td className="px-3 py-2 text-right font-mono text-cyan-300">{ej.nota_qa_pct}%</td>
+                            <td className="px-3 py-2 text-right font-mono text-indigo-300">{ej.info_pct ?? 0}%</td>
+                            <td className="px-3 py-2 text-right font-mono text-slate-300">{ej.cord_pct ?? 0}%</td>
+                            <td className="px-3 py-2 text-right font-mono text-slate-400">{ej.ppm_prom ?? 0}</td>
+                            <td className="px-3 py-2 text-right font-mono text-indigo-300">
+                              {ej.copa_ruts > 0 ? `${ej.copa_cumplida_pct}% (${ej.copa_ruts})` : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </>
       )}
     </div>

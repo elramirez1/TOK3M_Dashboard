@@ -1021,6 +1021,12 @@ router.get('/resumen', async (req, res) => {
                         evalN: 0,
                         copaRuts: 0,
                         copaPag: 0,
+                        infoSi: 0,
+                        infoN: 0,
+                        cordSi: 0,
+                        cordN: 0,
+                        ppmSum: 0,
+                        ppmN: 0,
                         llamadas: 0,
                     });
                 }
@@ -1036,6 +1042,18 @@ router.get('/resumen', async (req, res) => {
                     g.copaRuts += 1;
                     if (r.pago) g.copaPag += 1;
                 }
+                if (r.qa.INFORMACION !== null && r.qa.INFORMACION !== undefined) {
+                    g.infoN += 1;
+                    if (r.qa.INFORMACION === 1) g.infoSi += 1;
+                }
+                if (r.qa.CORDIALIDAD !== null && r.qa.CORDIALIDAD !== undefined) {
+                    g.cordN += 1;
+                    if (r.qa.CORDIALIDAD === 1) g.cordSi += 1;
+                }
+                if (r.ppm_prom > 0) {
+                    g.ppmSum += r.ppm_prom;
+                    g.ppmN += 1;
+                }
             }
             return Array.from(mp.values())
                 .map((g) => ({
@@ -1045,6 +1063,9 @@ router.get('/resumen', async (req, res) => {
                     pagaron: g.pagaron,
                     tasa_pago_pct: g.ruts > 0 ? round1((g.pagaron * 100) / g.ruts) : 0,
                     nota_qa_pct: g.evalN > 0 ? round1(g.evalSum / g.evalN) : 0,
+                    info_pct: g.infoN > 0 ? round1((g.infoSi * 100) / g.infoN) : 0,
+                    cord_pct: g.cordN > 0 ? round1((g.cordSi * 100) / g.cordN) : 0,
+                    ppm_prom: g.ppmN > 0 ? round1(g.ppmSum / g.ppmN) : 0,
                     copa_ruts: g.copaRuts,
                     copa_cumplida_pct: g.copaRuts > 0 ? round1((g.copaPag * 100) / g.copaRuts) : 0,
                 }))
