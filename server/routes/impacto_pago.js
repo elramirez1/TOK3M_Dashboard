@@ -1083,17 +1083,17 @@ router.get('/resumen', async (req, res) => {
             };
         }).sort((a, b) => b.ruts - a.ruts);
 
-        // 8. Ranking Ejecutivos & Carteras (columnas dinámicas según variables con mayor peso real en el filtro)
+        // 8. Ranking Ejecutivos & Carteras (columnas dinámicas priorizando impulsores POSITIVOS con mayor peso real Chi2)
         const qaRankedByChi = [...impactoQa]
             .filter((x) => x.key !== 'COPA' && x.n_si >= 10 && x.n_no >= 10)
-            .sort((a, b) => (b.significativo - a.significativo) || (b.chi2 - a.chi2));
+            .sort((a, b) => ((b.lift_pts > 0 ? 1 : 0) - (a.lift_pts > 0 ? 1 : 0)) || (b.significativo - a.significativo) || (b.chi2 - a.chi2));
         const qaFallback = (k) => impactoQa.find((x) => x.key === k) || { key: k, label: k, lift_pts: 0, chi2: 0 };
         const topQa1 = qaRankedByChi[0] || qaFallback('INFORMACION');
         const topQa2 = qaRankedByChi[1] || qaFallback('CORDIALIDAD');
 
         const emoRankedByChi = [...impactoEmociones]
             .filter((x) => x.n_si >= 10 && x.n_no >= 10)
-            .sort((a, b) => (b.significativo - a.significativo) || (b.chi2 - a.chi2));
+            .sort((a, b) => ((b.lift_pts > 0 ? 1 : 0) - (a.lift_pts > 0 ? 1 : 0)) || (b.significativo - a.significativo) || (b.chi2 - a.chi2));
         const topEmo1 = emoRankedByChi[0] || impactoEmociones[0] || { key: 'EMPATIA_EJEC', label: 'Empatía del Ejecutivo', lift_pts: 0, chi2: 0 };
 
         const groupRank = (keyGetter) => {
