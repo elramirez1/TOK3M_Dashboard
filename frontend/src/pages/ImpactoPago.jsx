@@ -47,21 +47,23 @@ const nextSort = (prev, key) =>
     ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' }
     : { key, dir: 'desc' };
 
-function SortableTh({ label, sortKey, sortState, onSort, align = 'left', compact = false }) {
+function SortableTh({ label, subLabel = null, sortKey, sortState, onSort, align = 'left', compact = false, widthClass = '' }) {
   const active = sortState.key === sortKey;
   const alignCls = align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left';
+  const justifyCls = align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : 'justify-start';
   return (
     <th
       onClick={() => onSort(sortKey)}
-      className={`${compact ? 'px-1 py-2' : 'px-3 py-2.5'} cursor-pointer select-none hover:text-white transition-colors ${compact ? '' : 'whitespace-nowrap'} ${alignCls} ${
-        active ? 'text-emerald-300' : ''
-      }`}
+      className={`${compact ? 'px-1.5 py-2' : 'px-3 py-2.5'} cursor-pointer select-none hover:text-white transition-colors align-bottom ${
+        compact ? '' : 'whitespace-nowrap'
+      } ${alignCls} ${widthClass} ${active ? 'text-emerald-300' : ''}`}
       title="Clic para ordenar"
     >
-      <span className="inline-flex items-center gap-1">
-        {label}
-        <span className="text-[9px] opacity-80">{active ? (sortState.dir === 'asc' ? '▲' : '▼') : '⇅'}</span>
-      </span>
+      <div className={`flex items-center gap-1 ${justifyCls}`}>
+        <span className="leading-tight">{label}</span>
+        <span className="text-[9px] opacity-80 shrink-0">{active ? (sortState.dir === 'asc' ? '▲' : '▼') : '⇅'}</span>
+      </div>
+      {subLabel && <div className="text-[9px] font-mono font-bold mt-0.5 leading-none">{subLabel}</div>}
     </th>
   );
 }
@@ -1431,37 +1433,76 @@ export default function ImpactoPago({
                       Las 2 columnas QA y la emoción se seleccionan <strong className="text-emerald-300">dinámicamente</strong> según las variables de mayor peso estadístico (χ²) en el filtro actual.
                     </p>
                   </div>
-                  <div className="overflow-x-auto max-h-96 overflow-y-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="sticky top-0 bg-[#0B0F19] text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                  <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+                    <table className="w-full table-fixed text-left border-collapse text-[11px] min-w-[920px]">
+                      <thead className="sticky top-0 z-10 bg-[#0B0F19] text-[10px] font-bold uppercase tracking-tight text-slate-400 border-b border-slate-800">
                         <tr>
-                          <SortableTh compact label="Ejecutivo" sortKey="nombre" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} />
-                          <SortableTh compact label="RUTs" sortKey="ruts" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh compact label="Pagaron" sortKey="pagaron" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh compact label="Tasa Pago" sortKey="tasa_pago_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh compact label="Nota QA" sortKey="nota_qa_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh compact label={`${ejCols.qa1?.label || 'QA #1'} (${ejCols.qa1?.lift_pts >= 0 ? '+' : ''}${ejCols.qa1?.lift_pts ?? 0})`} sortKey="qa1_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh compact label={`${ejCols.qa2?.label || 'QA #2'} (${ejCols.qa2?.lift_pts >= 0 ? '+' : ''}${ejCols.qa2?.lift_pts ?? 0})`} sortKey="qa2_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh compact label={`${ejCols.emo1?.label || 'Emoción'} (${ejCols.emo1?.lift_pts >= 0 ? '+' : ''}${ejCols.emo1?.lift_pts ?? 0})`} sortKey="emo1_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh compact label="Palabras" sortKey="palabras_prom" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh compact label="PPM" sortKey="ppm_prom" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh compact label="COPA" sortKey="copa_cumplida_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact widthClass="w-[210px]" label="Ejecutivo" sortKey="nombre" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} />
+                          <SortableTh compact widthClass="w-[64px]" label="RUTs" sortKey="ruts" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact widthClass="w-[68px]" label="Pagaron" sortKey="pagaron" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact widthClass="w-[74px]" label="Tasa Pago" sortKey="tasa_pago_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact widthClass="w-[70px]" label="Nota QA" sortKey="nota_qa_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh
+                            compact
+                            widthClass="w-[92px]"
+                            label={ejCols.qa1?.label || 'QA #1'}
+                            subLabel={
+                              <span className={ejCols.qa1?.lift_pts >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                {ejCols.qa1?.lift_pts >= 0 ? '+' : ''}{ejCols.qa1?.lift_pts ?? 0} pts
+                              </span>
+                            }
+                            sortKey="qa1_pct"
+                            sortState={ejSort}
+                            onSort={(k) => setEjSort((p) => nextSort(p, k))}
+                            align="right"
+                          />
+                          <SortableTh
+                            compact
+                            widthClass="w-[92px]"
+                            label={ejCols.qa2?.label || 'QA #2'}
+                            subLabel={
+                              <span className={ejCols.qa2?.lift_pts >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                {ejCols.qa2?.lift_pts >= 0 ? '+' : ''}{ejCols.qa2?.lift_pts ?? 0} pts
+                              </span>
+                            }
+                            sortKey="qa2_pct"
+                            sortState={ejSort}
+                            onSort={(k) => setEjSort((p) => nextSort(p, k))}
+                            align="right"
+                          />
+                          <SortableTh
+                            compact
+                            widthClass="w-[96px]"
+                            label={ejCols.emo1?.label || 'Emoción'}
+                            subLabel={
+                              <span className={ejCols.emo1?.lift_pts >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                {ejCols.emo1?.lift_pts >= 0 ? '+' : ''}{ejCols.emo1?.lift_pts ?? 0} pts
+                              </span>
+                            }
+                            sortKey="emo1_pct"
+                            sortState={ejSort}
+                            onSort={(k) => setEjSort((p) => nextSort(p, k))}
+                            align="right"
+                          />
+                          <SortableTh compact widthClass="w-[68px]" label="Palabras" sortKey="palabras_prom" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact widthClass="w-[62px]" label="PPM" sortKey="ppm_prom" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact widthClass="w-[96px]" label="COPA" sortKey="copa_cumplida_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/70">
                         {sortRows(allEjs, ejSort.key, ejSort.dir).map((ej) => (
                           <tr key={ej.nombre} className="hover:bg-[#1E293B]/40">
-                            <td className="px-2 py-2 font-bold text-white">{ej.nombre}</td>
-                            <td className="px-2 py-2 text-right font-mono text-slate-300">{ej.ruts}</td>
-                            <td className="px-2 py-2 text-right font-mono text-emerald-300 font-bold">{ej.pagaron}</td>
-                            <td className="px-2 py-2 text-right font-mono font-black text-emerald-400">{ej.tasa_pago_pct}%</td>
-                            <td className="px-2 py-2 text-right font-mono text-cyan-300">{ej.nota_qa_pct}%</td>
-                            <td className="px-2 py-2 text-right font-mono text-indigo-300">{ej.qa1_pct ?? 0}%</td>
-                            <td className="px-2 py-2 text-right font-mono text-slate-300">{ej.qa2_pct ?? 0}%</td>
-                            <td className="px-2 py-2 text-right font-mono text-pink-300">{ej.emo1_pct ?? 0}%</td>
-                            <td className="px-2 py-2 text-right font-mono text-teal-300">{ej.palabras_prom ?? 0}</td>
-                            <td className="px-2 py-2 text-right font-mono text-slate-400">{ej.ppm_prom ?? 0}</td>
-                            <td className="px-2 py-2 text-right font-mono text-indigo-300 whitespace-nowrap">
+                            <td className="px-2 py-2 font-bold text-white leading-tight truncate" title={ej.nombre}>{ej.nombre}</td>
+                            <td className="px-1.5 py-2 text-right font-mono tabular-nums text-slate-300">{ej.ruts}</td>
+                            <td className="px-1.5 py-2 text-right font-mono tabular-nums text-emerald-300 font-bold">{ej.pagaron}</td>
+                            <td className="px-1.5 py-2 text-right font-mono tabular-nums font-black text-emerald-400">{ej.tasa_pago_pct}%</td>
+                            <td className="px-1.5 py-2 text-right font-mono tabular-nums text-cyan-300">{ej.nota_qa_pct}%</td>
+                            <td className="px-1.5 py-2 text-right font-mono tabular-nums text-indigo-300">{ej.qa1_pct ?? 0}%</td>
+                            <td className="px-1.5 py-2 text-right font-mono tabular-nums text-slate-300">{ej.qa2_pct ?? 0}%</td>
+                            <td className="px-1.5 py-2 text-right font-mono tabular-nums text-pink-300">{ej.emo1_pct ?? 0}%</td>
+                            <td className="px-1.5 py-2 text-right font-mono tabular-nums text-teal-300">{ej.palabras_prom ?? 0}</td>
+                            <td className="px-1.5 py-2 text-right font-mono tabular-nums text-slate-400">{ej.ppm_prom ?? 0}</td>
+                            <td className="px-1.5 py-2 text-right font-mono tabular-nums text-indigo-300 whitespace-nowrap">
                               {ej.copa_ruts > 0 ? `${ej.copa_cumplida_pct}% (${ej.copa_ruts})` : '—'}
                             </td>
                           </tr>
