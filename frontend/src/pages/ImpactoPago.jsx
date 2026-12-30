@@ -1511,6 +1511,79 @@ export default function ImpactoPago({
                     </table>
                   </div>
                 </div>
+
+                {/* Gráfico de barras y líneas de apoyo a la tabla */}
+                {ejsVal.length > 0 && (
+                  <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-black text-white">
+                          Comparativa Visual por Ejecutivo: Tasa de Pago vs Nota QA y {ejCols.qa1?.label || 'Driver #1'}
+                        </h4>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Barras verdes: <strong className="text-emerald-300">Tasa de Pago %</strong> · Línea cyan: <strong className="text-cyan-300">Nota QA %</strong> · Línea índigo: <strong className="text-indigo-300">{ejCols.qa1?.label || 'Driver #1'} %</strong> (ejecutivos ≥ 10 RUTs).
+                        </p>
+                      </div>
+                    </div>
+                    <div className="h-80">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <ComposedChart
+                          data={[...ejsVal].sort((a, b) => b.tasa_pago_pct - a.tasa_pago_pct)}
+                          margin={{ top: 14, right: 18, left: 0, bottom: 48 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                          <XAxis
+                            dataKey="nombre"
+                            interval={0}
+                            angle={-28}
+                            textAnchor="end"
+                            tickFormatter={(v) => String(v || '').split(' ').slice(0, 2).join(' ')}
+                            tick={{ fill: '#CBD5E1', fontSize: 10 }}
+                          />
+                          <YAxis tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" domain={[0, 100]} />
+                          {avgPagoEj > 0 && (
+                            <ReferenceLine
+                              y={avgPagoEj}
+                              stroke="#10b981"
+                              strokeDasharray="4 4"
+                              label={{ value: `Prom Pago ${avgPagoEj}%`, position: 'insideTopRight', fill: '#34d399', fontSize: 10 }}
+                            />
+                          )}
+                          <Tooltip
+                            contentStyle={CHART_STYLE}
+                            itemStyle={{ color: '#F8FAFC', fontWeight: 700 }}
+                            labelStyle={{ color: '#CBD5E1', fontWeight: 800, marginBottom: '2px' }}
+                            cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                            formatter={(val, name, p) => {
+                              if (name === 'tasa_pago_pct') return [`${val}% (${p.payload.pagaron}/${p.payload.ruts} RUTs)`, 'Tasa de Pago'];
+                              if (name === 'nota_qa_pct') return [`${val}%`, 'Nota QA'];
+                              if (name === 'qa1_pct') return [`${val}%`, ejCols.qa1?.label || 'Driver #1'];
+                              return [val, name];
+                            }}
+                          />
+                          <Bar dataKey="tasa_pago_pct" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={34} />
+                          <Line
+                            type="monotone"
+                            dataKey="nota_qa_pct"
+                            stroke="#22d3ee"
+                            strokeWidth={2.5}
+                            dot={{ r: 3.5, fill: '#22d3ee', strokeWidth: 0 }}
+                            activeDot={{ r: 5 }}
+                          />
+                          <Line
+                            type="monotone"
+                            dataKey="qa1_pct"
+                            stroke="#818cf8"
+                            strokeWidth={2.5}
+                            strokeDasharray="4 2"
+                            dot={{ r: 3.5, fill: '#818cf8', strokeWidth: 0 }}
+                            activeDot={{ r: 5 }}
+                          />
+                        </ComposedChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}
