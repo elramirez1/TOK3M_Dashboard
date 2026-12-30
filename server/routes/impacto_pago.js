@@ -1083,7 +1083,19 @@ router.get('/resumen', async (req, res) => {
             };
         }).sort((a, b) => b.ruts - a.ruts);
 
-        // 8. Ranking Ejecutivos & Carteras
+        // 8. Ranking Ejecutivos & Carteras (columnas dinámicas según variables con mayor peso real en el filtro)
+        const qaRankedByChi = [...impactoQa]
+            .filter((x) => x.key !== 'COPA' && x.n_si >= 10 && x.n_no >= 10)
+            .sort((a, b) => (b.significativo - a.significativo) || (b.chi2 - a.chi2));
+        const qaFallback = (k) => impactoQa.find((x) => x.key === k) || { key: k, label: k, lift_pts: 0, chi2: 0 };
+        const topQa1 = qaRankedByChi[0] || qaFallback('INFORMACION');
+        const topQa2 = qaRankedByChi[1] || qaFallback('CORDIALIDAD');
+
+        const emoRankedByChi = [...impactoEmociones]
+            .filter((x) => x.n_si >= 10 && x.n_no >= 10)
+            .sort((a, b) => (b.significativo - a.significativo) || (b.chi2 - a.chi2));
+        const topEmo1 = emoRankedByChi[0] || impactoEmociones[0] || { key: 'EMPATIA_EJEC', label: 'Empatía del Ejecutivo', lift_pts: 0, chi2: 0 };
+
         const groupRank = (keyGetter) => {
             const mp = new Map();
             for (const r of rutsList) {
@@ -1097,10 +1109,13 @@ router.get('/resumen', async (req, res) => {
                         evalN: 0,
                         copaRuts: 0,
                         copaPag: 0,
-                        infoSi: 0,
-                        infoN: 0,
-                        cordSi: 0,
-                        cordN: 0,
+                        qa1Si: 0,
+                        qa1N: 0,
+                        qa2Si: 0,
+                        qa2N: 0,
+                        emo1Si: 0,
+                        palSum: 0,
+                        palN: 0,
                         ppmSum: 0,
                         ppmN: 0,
                         llamadas: 0,
@@ -1118,17 +1133,24 @@ router.get('/resumen', async (req, res) => {
                     g.copaRuts += 1;
                     if (r.pago) g.copaPag += 1;
                 }
-                if (r.qa.INFORMACION !== null && r.qa.INFORMACION !== undefined) {
-                    g.infoN += 1;
-                    if (r.qa.INFORMACION === 1) g.infoSi += 1;
+                const v1 = r.qa[topQa1.key];
+                if (v1 !== null && v1 !== undefined) {
+                    g.qa1N += 1;
+                    if (v1 === 1) g.qa1Si += 1;
                 }
-                if (r.qa.CORDIALIDAD !== null && r.qa.CORDIALIDAD !== undefined) {
-                    g.cordN += 1;
-                    if (r.qa.CORDIALIDAD === 1) g.cordSi += 1;
+                const v2 = r.qa[topQa2.key];
+                if (v2 !== null && v2 !== undefined) {
+                    g.qa2N += 1;
+                    if (v2 === 1) g.qa2Si += 1;
                 }
+                if (r.emo[topEmo1.key] === 1) g.emo1Si += 1;
                 if (r.ppm_prom > 0) {
                     g.ppmSum += r.ppm_prom;
                     g.ppmN += 1;
+                }
+                if (r.ppm_prom > 0 && r.dur_prom > 0) {
+                    g.palSum += (r.ppm_prom * r.dur_prom) / 60;
+                    g.palN += 1;
                 }
             }
             return Array.from(mp.values())
@@ -1139,8 +1161,10 @@ router.get('/resumen', async (req, res) => {
                     pagaron: g.pagaron,
                     tasa_pago_pct: g.ruts > 0 ? round1((g.pagaron * 100) / g.ruts) : 0,
                     nota_qa_pct: g.evalN > 0 ? round1(g.evalSum / g.evalN) : 0,
-                    info_pct: g.infoN > 0 ? round1((g.infoSi * 100) / g.infoN) : 0,
-                    cord_pct: g.cordN > 0 ? round1((g.cordSi * 100) / g.cordN) : 0,
+                    qa1_pct: g.qa1N > 0 ? round1((g.qa1Si * 100) / g.qa1N) : 0,
+                    qa2_pct: g.qa2N > 0 ? round1((g.qa2Si * 100) / g.qa2N) : 0,
+                    emo1_pct: g.ruts > 0 ? round1((g.emo1Si * 100) / g.ruts) : 0,
+                    palabras_prom: g.palN > 0 ? Math.round(g.palSum / g.palN) : 0,
                     ppm_prom: g.ppmN > 0 ? round1(g.ppmSum / g.ppmN) : 0,
                     copa_ruts: g.copaRuts,
                     copa_cumplida_pct: g.copaRuts > 0 ? round1((g.copaPag * 100) / g.copaRuts) : 0,
@@ -1200,6 +1224,11 @@ router.get('/resumen', async (req, res) => {
             ppm_stats: ppmStats,
             fases_corte: fasesCorte,
             motivos,
+            ejecutivo_cols: {
+                qa1: { key: topQa1.key, label: topQa1.label, lift_pts: topQa1.lift_pts, chi2: topQa1.chi2 },
+                qa2: { key: topQa2.key, label: topQa2.label, lift_pts: topQa2.lift_pts, chi2: topQa2.chi2 },
+                emo1: { key: topEmo1.key, label: topEmo1.label, lift_pts: topEmo1.lift_pts, chi2: topEmo1.chi2 },
+            },
             por_ejecutivo: groupRank((r) => r.lastEjecutivo),
             por_empresa: groupRank((r) => r.lastEmpresa),
         };

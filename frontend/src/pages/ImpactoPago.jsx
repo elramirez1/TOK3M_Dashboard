@@ -1262,6 +1262,11 @@ export default function ImpactoPago({
           {/* BLOQUE 8: RESUMEN EJECUTIVO & RANKING EJECUTIVOS (AL FINAL) */}
           {(() => {
             const allEjs = data.por_ejecutivo || [];
+            const ejCols = data.ejecutivo_cols || {
+              qa1: { key: 'INFORMACION', label: 'Información Deuda', lift_pts: 0 },
+              qa2: { key: 'CORDIALIDAD', label: 'Trato Cordial', lift_pts: 0 },
+              emo1: { key: 'EMPATIA_EJEC', label: 'Empatía del Ejecutivo', lift_pts: 0 },
+            };
             const ejsVal = allEjs.filter((e) => e.ruts >= 10 && e.nota_qa_pct > 0);
             let pearsonR = 0;
             let avgNotaEj = 0;
@@ -1281,7 +1286,7 @@ export default function ImpactoPago({
               pearsonR = den > 0 ? Math.round((num / den) * 100) / 100 : 0;
             }
             const liderPago = [...ejsVal].sort((a, b) => b.tasa_pago_pct - a.tasa_pago_pct)[0];
-            const liderInfo = [...ejsVal].sort((a, b) => (b.info_pct || 0) - (a.info_pct || 0))[0];
+            const liderQa1 = [...ejsVal].sort((a, b) => (b.qa1_pct || 0) - (a.qa1_pct || 0))[0];
             const focoCoaching = [...ejsVal]
               .filter((e) => e.ruts >= 25)
               .sort((a, b) => a.tasa_pago_pct - b.tasa_pago_pct)[0];
@@ -1319,10 +1324,12 @@ export default function ImpactoPago({
                   </div>
 
                   <div className="bg-[#111827] border border-indigo-500/30 rounded-2xl p-4 space-y-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mejor en Info Deuda (Driver #1)</div>
-                    <div className="text-sm font-black text-white leading-snug break-words">{liderInfo?.nombre || '—'}</div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Mejor en {ejCols.qa1?.label || 'Driver #1'}
+                    </div>
+                    <div className="text-sm font-black text-white leading-snug break-words">{liderQa1?.nombre || '—'}</div>
                     <div className="text-xs text-indigo-300 font-bold">
-                      {liderInfo ? `${liderInfo.info_pct}% Info Deuda · ${liderInfo.tasa_pago_pct}% pago` : 'Sin datos'}
+                      {liderQa1 ? `${liderQa1.qa1_pct ?? 0}% · ${liderQa1.tasa_pago_pct}% pago` : 'Sin datos'}
                     </div>
                   </div>
 
@@ -1330,7 +1337,7 @@ export default function ImpactoPago({
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Oportunidad de Coaching</div>
                     <div className="text-sm font-black text-white leading-snug break-words">{focoCoaching?.nombre || '—'}</div>
                     <div className="text-xs text-amber-300 font-bold">
-                      {focoCoaching ? `${focoCoaching.tasa_pago_pct}% pago (${focoCoaching.pagaron}/${focoCoaching.ruts}) · Info ${focoCoaching.info_pct}%` : 'Sin datos'}
+                      {focoCoaching ? `${focoCoaching.tasa_pago_pct}% pago (${focoCoaching.pagaron}/${focoCoaching.ruts}) · ${ejCols.qa1?.label}: ${focoCoaching.qa1_pct ?? 0}%` : 'Sin datos'}
                     </div>
                   </div>
                 </div>
@@ -1394,10 +1401,10 @@ export default function ImpactoPago({
                                   Tasa Pago: {e.tasa_pago_pct}% ({e.pagaron}/{e.ruts} RUTs)
                                 </div>
                                 <div className="text-cyan-300">
-                                  Nota QA: {e.nota_qa_pct}% · Info Deuda: {e.info_pct}% · Cordialidad: {e.cord_pct}%
+                                  Nota QA: {e.nota_qa_pct}% · {ejCols.qa1?.label}: {e.qa1_pct ?? 0}% · {ejCols.qa2?.label}: {e.qa2_pct ?? 0}%
                                 </div>
                                 <div className="text-slate-400">
-                                  PPM: {e.ppm_prom} · COPA Cumplida: {e.copa_ruts > 0 ? `${e.copa_cumplida_pct}% (${e.copa_ruts})` : '—'}
+                                  {ejCols.emo1?.label}: {e.emo1_pct ?? 0}% · {e.palabras_prom ?? 0} pal. · PPM: {e.ppm_prom} · COPA: {e.copa_ruts > 0 ? `${e.copa_cumplida_pct}%` : '—'}
                                 </div>
                               </div>
                             );
@@ -1418,34 +1425,43 @@ export default function ImpactoPago({
 
                 {/* Tabla Ranking Ejecutivos */}
                 <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
-                  <h4 className="text-sm font-black text-white">Tabla Detallada: Ranking Ejecutivos</h4>
+                  <div>
+                    <h4 className="text-sm font-black text-white">Tabla Detallada: Ranking Ejecutivos</h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Las 2 columnas QA y la emoción se seleccionan <strong className="text-emerald-300">dinámicamente</strong> según las variables de mayor peso estadístico (χ²) en el filtro actual.
+                    </p>
+                  </div>
                   <div className="overflow-x-auto max-h-96 overflow-y-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead className="sticky top-0 bg-[#0B0F19] text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800">
                         <tr>
-                          <SortableTh label="Ejecutivo" sortKey="nombre" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} />
-                          <SortableTh label="RUTs" sortKey="ruts" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh label="Pagaron" sortKey="pagaron" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh label="Tasa Pago" sortKey="tasa_pago_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh label="Nota QA" sortKey="nota_qa_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh label="Info Deuda" sortKey="info_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh label="Cordialidad" sortKey="cord_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh label="PPM" sortKey="ppm_prom" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
-                          <SortableTh label="COPA Cumplida" sortKey="copa_cumplida_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact label="Ejecutivo" sortKey="nombre" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} />
+                          <SortableTh compact label="RUTs" sortKey="ruts" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact label="Pagaron" sortKey="pagaron" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact label="Tasa Pago" sortKey="tasa_pago_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact label="Nota QA" sortKey="nota_qa_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact label={`${ejCols.qa1?.label || 'QA #1'} (${ejCols.qa1?.lift_pts >= 0 ? '+' : ''}${ejCols.qa1?.lift_pts ?? 0})`} sortKey="qa1_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact label={`${ejCols.qa2?.label || 'QA #2'} (${ejCols.qa2?.lift_pts >= 0 ? '+' : ''}${ejCols.qa2?.lift_pts ?? 0})`} sortKey="qa2_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact label={`${ejCols.emo1?.label || 'Emoción'} (${ejCols.emo1?.lift_pts >= 0 ? '+' : ''}${ejCols.emo1?.lift_pts ?? 0})`} sortKey="emo1_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact label="Palabras" sortKey="palabras_prom" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact label="PPM" sortKey="ppm_prom" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
+                          <SortableTh compact label="COPA" sortKey="copa_cumplida_pct" sortState={ejSort} onSort={(k) => setEjSort((p) => nextSort(p, k))} align="right" />
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/70">
                         {sortRows(allEjs, ejSort.key, ejSort.dir).map((ej) => (
                           <tr key={ej.nombre} className="hover:bg-[#1E293B]/40">
-                            <td className="px-3 py-2 font-bold text-white">{ej.nombre}</td>
-                            <td className="px-3 py-2 text-right font-mono text-slate-300">{ej.ruts}</td>
-                            <td className="px-3 py-2 text-right font-mono text-emerald-300 font-bold">{ej.pagaron}</td>
-                            <td className="px-3 py-2 text-right font-mono font-black text-emerald-400">{ej.tasa_pago_pct}%</td>
-                            <td className="px-3 py-2 text-right font-mono text-cyan-300">{ej.nota_qa_pct}%</td>
-                            <td className="px-3 py-2 text-right font-mono text-indigo-300">{ej.info_pct ?? 0}%</td>
-                            <td className="px-3 py-2 text-right font-mono text-slate-300">{ej.cord_pct ?? 0}%</td>
-                            <td className="px-3 py-2 text-right font-mono text-slate-400">{ej.ppm_prom ?? 0}</td>
-                            <td className="px-3 py-2 text-right font-mono text-indigo-300">
+                            <td className="px-2 py-2 font-bold text-white">{ej.nombre}</td>
+                            <td className="px-2 py-2 text-right font-mono text-slate-300">{ej.ruts}</td>
+                            <td className="px-2 py-2 text-right font-mono text-emerald-300 font-bold">{ej.pagaron}</td>
+                            <td className="px-2 py-2 text-right font-mono font-black text-emerald-400">{ej.tasa_pago_pct}%</td>
+                            <td className="px-2 py-2 text-right font-mono text-cyan-300">{ej.nota_qa_pct}%</td>
+                            <td className="px-2 py-2 text-right font-mono text-indigo-300">{ej.qa1_pct ?? 0}%</td>
+                            <td className="px-2 py-2 text-right font-mono text-slate-300">{ej.qa2_pct ?? 0}%</td>
+                            <td className="px-2 py-2 text-right font-mono text-pink-300">{ej.emo1_pct ?? 0}%</td>
+                            <td className="px-2 py-2 text-right font-mono text-teal-300">{ej.palabras_prom ?? 0}</td>
+                            <td className="px-2 py-2 text-right font-mono text-slate-400">{ej.ppm_prom ?? 0}</td>
+                            <td className="px-2 py-2 text-right font-mono text-indigo-300 whitespace-nowrap">
                               {ej.copa_ruts > 0 ? `${ej.copa_cumplida_pct}% (${ej.copa_ruts})` : '—'}
                             </td>
                           </tr>
