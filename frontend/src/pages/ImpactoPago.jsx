@@ -1003,8 +1003,8 @@ export default function ImpactoPago({
               <span className="text-xs text-slate-400">· Conversión real según duración promedio de la llamada</span>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-              <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 flex flex-col gap-3">
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+              <div className="xl:col-span-5 bg-[#111827] border border-slate-800 rounded-3xl p-5 flex flex-col gap-3">
                 <div className="space-y-2">
                   <div>
                     <h4 className="text-sm font-black text-white">Tasa de Pago por Tramo de Duración</h4>
@@ -1085,30 +1085,45 @@ export default function ImpactoPago({
                 </div>
               </div>
 
-              <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
+              <div className="xl:col-span-7 bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
                 <div>
-                  <h4 className="text-sm font-black text-white">Detalle por Duración de Llamada</h4>
+                  <h4 className="text-sm font-black text-white">Detalle Operativo por Duración de Llamada</h4>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    Volumen de RUTs y conversión efectiva en cada tramo de duración.
+                    Muestra dónde se concentra la caja (<span className="text-teal-300">% Pagos</span>), el promedio real en segundos, <span className="text-amber-300">Min/Pago</span> (minutos hablados por cada pago logrado), Nota QA y % COPA.
                   </p>
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-[#0B0F19] text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                <div>
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead className="bg-[#0B0F19] text-[10px] font-bold uppercase tracking-tight text-slate-400 border-b border-slate-800">
                       <tr>
-                        <th className="px-3 py-2.5">Tramo de Duración</th>
-                        <th className="px-3 py-2.5 text-right">RUTs</th>
-                        <th className="px-3 py-2.5 text-right">Pagaron</th>
-                        <th className="px-3 py-2.5 text-right">Tasa de Pago</th>
+                        <th className="px-1.5 py-2.5">Tramo</th>
+                        <th className="px-1.5 py-2.5 text-right">RUTs (% Vol)</th>
+                        <th className="px-1.5 py-2.5 text-right">Pagaron (% Caja)</th>
+                        <th className="px-1.5 py-2.5 text-right">Tasa Pago</th>
+                        <th className="px-1.5 py-2.5 text-right">Dur. Prom</th>
+                        <th className="px-1.5 py-2.5 text-right" title="Minutos totales de audio invertidos por cada pago obtenido">Min/Pago</th>
+                        <th className="px-1.5 py-2.5 text-right">Nota QA</th>
+                        <th className="px-1.5 py-2.5 text-right">COPA</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/70">
                       {(data.tramos_duracion || []).map((t) => (
-                        <tr key={t.banda} className="hover:bg-[#1E293B]/40">
-                          <td className="px-3 py-2.5 font-bold text-white">{t.banda}</td>
-                          <td className="px-3 py-2.5 text-right font-mono text-slate-300">{t.ruts.toLocaleString('es-CL')}</td>
-                          <td className="px-3 py-2.5 text-right font-mono text-teal-300 font-bold">{t.pagaron.toLocaleString('es-CL')}</td>
-                          <td className="px-3 py-2.5 text-right font-mono font-black text-teal-400">{t.tasa_pago_pct}%</td>
+                        <tr key={t.banda} className={`hover:bg-[#1E293B]/40 ${t.es_promedio ? 'bg-amber-500/5' : ''}`}>
+                          <td className="px-1.5 py-2.5 font-bold text-white whitespace-nowrap">
+                            {t.banda}
+                            {t.es_promedio && <span className="ml-1 text-[9px] text-amber-300">★</span>}
+                          </td>
+                          <td className="px-1.5 py-2.5 text-right font-mono text-slate-300 tabular-nums">
+                            {t.ruts.toLocaleString('es-CL')} <span className="text-[10px] text-slate-500">({t.pct_volumen ?? 0}%)</span>
+                          </td>
+                          <td className="px-1.5 py-2.5 text-right font-mono text-teal-300 font-bold tabular-nums">
+                            {t.pagaron.toLocaleString('es-CL')} <span className="text-[10px] text-teal-400/80">({t.pct_pagos ?? 0}%)</span>
+                          </td>
+                          <td className="px-1.5 py-2.5 text-right font-mono font-black text-teal-400 tabular-nums">{t.tasa_pago_pct}%</td>
+                          <td className="px-1.5 py-2.5 text-right font-mono text-slate-200 tabular-nums">{t.val_prom ?? 0}s</td>
+                          <td className="px-1.5 py-2.5 text-right font-mono font-bold text-amber-300 tabular-nums">{t.min_por_pago ?? 0}m</td>
+                          <td className="px-1.5 py-2.5 text-right font-mono text-cyan-300 tabular-nums">{t.nota_qa_pct ?? 0}%</td>
+                          <td className="px-1.5 py-2.5 text-right font-mono text-indigo-300 tabular-nums">{t.copa_pct ?? 0}%</td>
                         </tr>
                       ))}
                     </tbody>

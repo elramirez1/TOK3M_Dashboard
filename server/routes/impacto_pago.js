@@ -841,12 +841,21 @@ router.get('/resumen', async (req, res) => {
             const rows = defs.map((b) => {
                 const sub = rutsList.filter((r) => b.check(valueGetter(r)));
                 const pag = sub.filter((r) => r.pago).length;
+                const subVals = sub.map(valueGetter).filter((v) => v > 0);
+                const subEval = sub.filter((r) => r.evalN > 0);
+                const subCopa = sub.filter((r) => r.qa.COPA === 1).length;
+                const totalMin = sub.reduce((acc, r) => acc + (r.durSum || 0), 0) / 60;
                 return {
                     banda: b.label,
                     ruts: sub.length,
                     pct_volumen: nTot > 0 ? round1((sub.length * 100) / nTot) : 0,
                     pagaron: pag,
+                    pct_pagos: rutsPagaron > 0 ? round1((pag * 100) / rutsPagaron) : 0,
                     tasa_pago_pct: sub.length > 0 ? round1((pag * 100) / sub.length) : 0,
+                    val_prom: subVals.length > 0 ? round1(subVals.reduce((a, c) => a + c, 0) / subVals.length) : 0,
+                    nota_qa_pct: subEval.length > 0 ? round1(subEval.reduce((a, r) => a + r.nota_prom, 0) / subEval.length) : 0,
+                    copa_pct: sub.length > 0 ? round1((subCopa * 100) / sub.length) : 0,
+                    min_por_pago: pag > 0 ? round1(totalMin / pag) : 0,
                     es_promedio: b.check(promedio),
                     es_mediana: b.check(mediana),
                 };
