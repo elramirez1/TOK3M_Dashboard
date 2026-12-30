@@ -135,18 +135,27 @@ const STOPWORDS_ES = new Set([
     'domingo', 'pesos', 'cuota', 'fecha', 'pago', 'pagar', 'dias', 'aqui', 'alla', 'algo', 'eso', 'esa',
 ]);
 
-function extractWordsNorm(text) {
+function extractWordsAndBigrams(text) {
     const norm = String(text || '')
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase();
     const matches = norm.match(/\b[a-z]{4,18}\b/g);
-    if (!matches) return [];
-    const unique = new Set();
+    if (!matches) return { words: [], bigrams: [], totalWords: 0 };
+    const filtered = [];
+    const uniqueW = new Set();
     for (const w of matches) {
-        if (!STOPWORDS_ES.has(w)) unique.add(w);
+        if (!STOPWORDS_ES.has(w)) {
+            filtered.push(w);
+            uniqueW.add(w);
+        }
     }
-    return Array.from(unique);
+    const uniqueB = new Set();
+    for (let i = 0; i < filtered.length - 1; i++) {
+        const b = `${filtered[i]} ${filtered[i + 1]}`;
+        if (filtered[i] !== filtered[i + 1]) uniqueB.add(b);
+    }
+    return { words: Array.from(uniqueW), bigrams: Array.from(uniqueB), totalWords: matches.length };
 }
 
 function normRut(raw) {
@@ -885,10 +894,13 @@ router.get('/resumen', async (req, res) => {
 
         let palabrasProPago = [];
         let palabrasNoPago = [];
+        let bigramasProPago = [];
+        let bigramasNoPago = [];
+        let tramosPalabras = [];
         const tmScopeKey = JSON.stringify([empresas || '', contactos || '', excludeYaPagoCalls]);
 
         if (hasLocalSqlite && db) {
-            // 5c. Text Mining vs Pago (palabras en TRANSCRIPCION que más separan Pagadores vs No Pagadores)
+            // 5c. Text Mining vs Pago (palabras, bigramas y extensión del diálogo en TRANSCRIPCION)
             const tmConds = [
                 'FECHA_GESTION BETWEEN ? AND ?',
                 "RUT_CLIENTE IS NOT NULL AND TRIM(RUT_CLIENTE) != ''",
@@ -909,6 +921,8 @@ router.get('/resumen', async (req, res) => {
             addTmInFilter('CODIGO_CONTACTO', contactos);
 
             const wordStats = new Map();
+            const bigramStats = new Map();
+            const rutWordLen = new Map(); // rut -> { sum, n, pago }
             const validRutSet = new Set(rutsList.map((r) => r.rut));
             await dbEach(
                 db,
@@ -918,7 +932,11 @@ router.get('/resumen', async (req, res) => {
                     const rut = normRut(trow.rut_raw);
                     if (!rut || !validRutSet.has(rut)) return;
                     const isPag = pagosSet.has(rut);
-                    const words = extractWordsNorm(trow.txt);
+                    const { words, bigrams, totalWords } = extractWordsAndBigrams(trow.txt);
+                    const wl = rutWordLen.get(rut) || { sum: 0, n: 0, pago: isPag };
+                    wl.sum += totalWords;
+                    wl.n += 1;
+                    rutWordLen.set(rut, wl);
                     for (const w of words) {
                         let st = wordStats.get(w);
                         if (!st) {
@@ -928,38 +946,84 @@ router.get('/resumen', async (req, res) => {
                         st.n.add(rut);
                         if (isPag) st.p.add(rut);
                     }
+                    for (const b of bigrams) {
+                        let st = bigramStats.get(b);
+                        if (!st) {
+                            st = { n: new Set(), p: new Set() };
+                            bigramStats.set(b, st);
+                        }
+                        st.n.add(rut);
+                        if (isPag) st.p.add(rut);
+                    }
                 }
             );
 
             const minWordRuts = Math.max(40, Math.round(totalRuts * 0.01));
-            const palabrasList = [];
-            for (const [palabra, st] of wordStats.entries()) {
-                const n = st.n.size;
-                if (n < minWordRuts) continue;
-                const p = st.p.size;
-                const tasa = round1((p * 100) / n);
-                const lift = round1(tasa - tasaPagoPct);
-                const { chi2, pval } = calcChi2Pval(p, n - p, rutsPagaron - p, totalRuts - n - (rutsPagaron - p));
-                palabrasList.push({
-                    palabra,
-                    ruts: n,
-                    pagaron: p,
-                    tasa_pago_pct: tasa,
-                    lift_pts: lift,
-                    chi2,
-                    p_value: pval,
-                    significativo: pval < 0.05,
-                });
-            }
-            palabrasProPago = [...palabrasList].filter((x) => x.lift_pts > 0).sort((a, b) => b.chi2 - a.chi2).slice(0, 12);
-            palabrasNoPago = [...palabrasList].filter((x) => x.lift_pts < 0).sort((a, b) => b.chi2 - a.chi2).slice(0, 12);
+            const rankTerms = (statsMap, limitCount) => {
+                const arr = [];
+                for (const [termino, st] of statsMap.entries()) {
+                    const n = st.n.size;
+                    if (n < minWordRuts) continue;
+                    const p = st.p.size;
+                    const tasa = round1((p * 100) / n);
+                    const lift = round1(tasa - tasaPagoPct);
+                    const { chi2, pval } = calcChi2Pval(p, n - p, rutsPagaron - p, totalRuts - n - (rutsPagaron - p));
+                    arr.push({
+                        palabra: termino,
+                        ruts: n,
+                        pagaron: p,
+                        tasa_pago_pct: tasa,
+                        lift_pts: lift,
+                        chi2,
+                        p_value: pval,
+                        significativo: pval < 0.05,
+                    });
+                }
+                return {
+                    pro: [...arr].filter((x) => x.lift_pts > 0).sort((a, b) => b.chi2 - a.chi2).slice(0, limitCount),
+                    no: [...arr].filter((x) => x.lift_pts < 0).sort((a, b) => b.chi2 - a.chi2).slice(0, limitCount),
+                };
+            };
+
+            const wRanked = rankTerms(wordStats, 10);
+            palabrasProPago = wRanked.pro;
+            palabrasNoPago = wRanked.no;
+            const bRanked = rankTerms(bigramStats, 8);
+            bigramasProPago = bRanked.pro;
+            bigramasNoPago = bRanked.no;
+
+            const palVals = Array.from(rutWordLen.values()).map((x) => ({
+                avg: x.sum / Math.max(1, x.n),
+                pago: x.pago,
+            }));
+            const palDefs = [
+                { label: '< 40 palabras', check: (v) => v > 0 && v < 40 },
+                { label: '40–89 palabras', check: (v) => v >= 40 && v < 90 },
+                { label: '90–159 palabras', check: (v) => v >= 90 && v < 160 },
+                { label: '≥ 160 palabras', check: (v) => v >= 160 },
+            ];
+            tramosPalabras = palDefs.map((d) => {
+                const sub = palVals.filter((x) => d.check(x.avg));
+                const pag = sub.filter((x) => x.pago).length;
+                return {
+                    banda: d.label,
+                    ruts: sub.length,
+                    pct_volumen: palVals.length > 0 ? round1((sub.length * 100) / palVals.length) : 0,
+                    pagaron: pag,
+                    tasa_pago_pct: sub.length > 0 ? round1((pag * 100) / sub.length) : 0,
+                };
+            });
 
             if (!ejecutivos) {
                 pgPool.query(
                     `INSERT INTO impacto_pago_snapshots (scope_key, payload_json, updated_at)
                      VALUES ($1, $2, $3)
                      ON CONFLICT (scope_key) DO UPDATE SET payload_json = EXCLUDED.payload_json, updated_at = EXCLUDED.updated_at`,
-                    [tmScopeKey, JSON.stringify({ palabrasProPago, palabrasNoPago }), new Date().toISOString()]
+                    [
+                        tmScopeKey,
+                        JSON.stringify({ palabrasProPago, palabrasNoPago, bigramasProPago, bigramasNoPago, tramosPalabras }),
+                        new Date().toISOString(),
+                    ]
                 ).catch(() => {});
             }
         } else {
@@ -977,6 +1041,9 @@ router.get('/resumen', async (req, res) => {
                     const parsedTm = JSON.parse(fallbackSnap.rows[0].payload_json || '{}');
                     palabrasProPago = parsedTm.palabrasProPago || [];
                     palabrasNoPago = parsedTm.palabrasNoPago || [];
+                    bigramasProPago = parsedTm.bigramasProPago || [];
+                    bigramasNoPago = parsedTm.bigramasNoPago || [];
+                    tramosPalabras = parsedTm.tramosPalabras || [];
                 }
             } catch {}
         }
@@ -1125,6 +1192,9 @@ router.get('/resumen', async (req, res) => {
                 baseline_pct: tasaPagoPct,
                 palabras_pro_pago: palabrasProPago,
                 palabras_no_pago: palabrasNoPago,
+                bigramas_pro_pago: bigramasProPago,
+                bigramas_no_pago: bigramasNoPago,
+                tramos_palabras: tramosPalabras,
             },
             bandas_ppm: bandasPpm,
             ppm_stats: ppmStats,

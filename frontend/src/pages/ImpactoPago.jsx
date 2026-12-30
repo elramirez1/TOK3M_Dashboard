@@ -1134,63 +1134,131 @@ export default function ImpactoPago({
           </div>
 
           {/* BLOQUE 7: TEXT MINING VS PAGO */}
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 px-1">
-              <AppleEmoji emoji="🔍" className="w-5 h-5" />
-              <h3 className="text-base font-black text-white tracking-tight">7. Text Mining vs Pago</h3>
-              <span className="text-xs text-slate-400">
-                · Palabras en transcripción que más separan a pagadores vs no pagadores (base general: {data.text_mining_pago?.baseline_pct ?? kpis.tasa_pago_pct ?? 0}%)
-              </span>
-            </div>
+          {(() => {
+            const tm = data.text_mining_pago || {};
+            const basePct = tm.baseline_pct ?? kpis.tasa_pago_pct ?? 0;
+            const wordsChart = [
+              ...(tm.palabras_pro_pago || []),
+              ...[...(tm.palabras_no_pago || [])].reverse(),
+            ].sort((a, b) => b.lift_pts - a.lift_pts);
+            const bigramsChart = [
+              ...(tm.bigramas_pro_pago || []),
+              ...[...(tm.bigramas_no_pago || [])].reverse(),
+            ].sort((a, b) => b.lift_pts - a.lift_pts);
+            const tramosPal = tm.tramos_palabras || [];
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-              <div className="bg-[#111827] border border-emerald-500/25 rounded-3xl p-5 space-y-3">
+            const renderTermChart = (title, desc, rows, yWidth = 115) => (
+              <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 flex flex-col gap-3">
                 <div>
-                  <h4 className="text-sm font-black text-emerald-300">Palabras asociadas a MAYOR pago</h4>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    Términos cuya presencia eleva la tasa de pago por encima del promedio ({data.text_mining_pago?.baseline_pct ?? kpis.tasa_pago_pct ?? 0}%).
-                  </p>
+                  <h4 className="text-sm font-black text-white">{title}</h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">{desc}</p>
                 </div>
-                <div className="space-y-1.5">
-                  {(data.text_mining_pago?.palabras_pro_pago || []).map((w) => (
-                    <div key={w.palabra} className="px-3 py-2 rounded-xl bg-[#0B0F19] border border-emerald-500/20 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-bold text-white">{w.palabra}</span>
-                        <span className="text-[10px] text-slate-500 ml-2">{w.pagaron.toLocaleString('es-CL')} / {w.ruts.toLocaleString('es-CL')} RUTs</span>
-                      </div>
-                      <div className="flex items-center gap-3 font-mono">
-                        <span className="text-emerald-300 font-bold">{w.tasa_pago_pct}%</span>
-                        <span className="text-emerald-400 font-black">+{w.lift_pts} pts</span>
-                      </div>
-                    </div>
-                  ))}
+                <div className="flex-1 w-full" style={{ minHeight: Math.max(260, rows.length * 22) }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={rows} layout="vertical" margin={{ top: 5, right: 24, left: 6, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                      <XAxis type="number" tick={{ fill: '#94A3B8', fontSize: 10 }} unit=" pts" />
+                      <YAxis type="category" dataKey="palabra" width={yWidth} interval={0} tick={{ fill: '#E2E8F0', fontSize: 10.5 }} />
+                      <ReferenceLine x={0} stroke="#64748B" />
+                      <Tooltip
+                        contentStyle={CHART_STYLE}
+                        itemStyle={{ color: '#F8FAFC', fontWeight: 700 }}
+                        labelStyle={{ color: '#CBD5E1', fontWeight: 800 }}
+                        cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                        formatter={(val, _n, p) => [
+                          `${val > 0 ? '+' : ''}${val} pts (${p.payload.tasa_pago_pct}% pago · ${p.payload.pagaron}/${p.payload.ruts} RUTs · χ²=${p.payload.chi2})`,
+                          'vs Base',
+                        ]}
+                      />
+                      <Bar dataKey="lift_pts" radius={[0, 6, 6, 0]} maxBarSize={15}>
+                        {rows.map((entry) => (
+                          <Cell key={entry.palabra} fill={entry.lift_pts >= 0 ? '#10b981' : '#f43f5e'} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
+            );
 
-              <div className="bg-[#111827] border border-rose-500/25 rounded-3xl p-5 space-y-3">
-                <div>
-                  <h4 className="text-sm font-black text-rose-300">Palabras asociadas a MENOR pago</h4>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    Términos cuya presencia se asocia a una tasa de pago inferior al promedio ({data.text_mining_pago?.baseline_pct ?? kpis.tasa_pago_pct ?? 0}%).
-                  </p>
+            return (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2 px-1">
+                  <AppleEmoji emoji="🔍" className="w-5 h-5" />
+                  <h3 className="text-base font-black text-white tracking-tight">7. Text Mining vs Pago</h3>
+                  <span className="text-xs text-slate-400">
+                    · Palabras, frases (bigramas) y extensión del diálogo frente al promedio ({basePct}%)
+                  </span>
                 </div>
-                <div className="space-y-1.5">
-                  {(data.text_mining_pago?.palabras_no_pago || []).map((w) => (
-                    <div key={w.palabra} className="px-3 py-2 rounded-xl bg-[#0B0F19] border border-rose-500/20 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-bold text-white">{w.palabra}</span>
-                        <span className="text-[10px] text-slate-500 ml-2">{w.pagaron.toLocaleString('es-CL')} / {w.ruts.toLocaleString('es-CL')} RUTs</span>
-                      </div>
-                      <div className="flex items-center gap-3 font-mono">
-                        <span className="text-rose-300 font-bold">{w.tasa_pago_pct}%</span>
-                        <span className="text-rose-400 font-black">{w.lift_pts} pts</span>
-                      </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+                  {renderTermChart(
+                    'Palabras Clave que Separan Pagadores vs No Pagadores',
+                    `Diferencia en puntos porcentuales respecto a la tasa base (${basePct}%). Verde = mayor pago · Rojo = menor pago.`,
+                    wordsChart,
+                    105
+                  )}
+                  {renderTermChart(
+                    'Frases Clave (Bigramas de 2 Palabras) vs Pago',
+                    'Contextos exactos en el diálogo (ej. "credito hipotecario", "cuota mantencion") ordenados por impacto.',
+                    bigramsChart,
+                    148
+                  )}
+                </div>
+
+                {tramosPal.length > 0 && (
+                  <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
+                    <div>
+                      <h4 className="text-sm font-black text-white">Extensión del Diálogo (Cantidad de Palabras) vs Tasa de Pago y Volumen</h4>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Barras: tasa de pago por cantidad promedio de palabras habladas · Línea morada: volumen de RUTs en cada tramo.
+                      </p>
                     </div>
-                  ))}
-                </div>
+                    <div className="h-60">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <ComposedChart data={tramosPal} margin={{ top: 18, right: 12, left: 0, bottom: 5 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                          <XAxis dataKey="banda" interval={0} tick={{ fill: '#CBD5E1', fontSize: 11 }} />
+                          <YAxis yAxisId="left" tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" />
+                          <YAxis yAxisId="right" orientation="right" tick={{ fill: '#c084fc', fontSize: 10 }} width={44} />
+                          {kpis.tasa_pago_pct > 0 && (
+                            <ReferenceLine
+                              yAxisId="left"
+                              y={kpis.tasa_pago_pct}
+                              stroke="#10b981"
+                              strokeDasharray="4 4"
+                              label={{ value: `Media pago ${kpis.tasa_pago_pct}%`, position: 'insideTopRight', fill: '#34d399', fontSize: 10 }}
+                            />
+                          )}
+                          <Tooltip
+                            contentStyle={CHART_STYLE}
+                            itemStyle={{ color: '#F8FAFC', fontWeight: 700 }}
+                            labelStyle={{ color: '#CBD5E1', fontWeight: 800 }}
+                            cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                            formatter={(val, name, p) =>
+                              name === 'ruts'
+                                ? [`${Number(val).toLocaleString('es-CL')} RUTs (${p.payload.pct_volumen ?? 0}%)`, 'Volumen']
+                                : [`${val}% (${p.payload.pagaron}/${p.payload.ruts} pagos)`, 'Tasa de Pago']
+                            }
+                          />
+                          <Bar yAxisId="left" dataKey="tasa_pago_pct" fill="#14b8a6" radius={[6, 6, 0, 0]} maxBarSize={52} />
+                          <Line
+                            yAxisId="right"
+                            type="monotone"
+                            dataKey="ruts"
+                            stroke="#c084fc"
+                            strokeWidth={2.5}
+                            dot={{ r: 3.5, fill: '#c084fc', strokeWidth: 0 }}
+                            activeDot={{ r: 5 }}
+                          />
+                        </ComposedChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          </div>
+            );
+          })()}
           {/* BLOQUE 8: RESUMEN EJECUTIVO & RANKING EJECUTIVOS (AL FINAL) */}
           {(() => {
             const allEjs = data.por_ejecutivo || [];
