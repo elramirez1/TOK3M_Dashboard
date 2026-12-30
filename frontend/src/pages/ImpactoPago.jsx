@@ -843,7 +843,7 @@ export default function ImpactoPago({
               <h3 className="text-base font-black text-white tracking-tight">5. Ritmo (PPM), Cortes &amp; Conversión por Ejecutivo</h3>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
               <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
                 <div className="space-y-2">
                   <div>
@@ -908,16 +908,37 @@ export default function ImpactoPago({
                 </div>
               </div>
 
-              <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
-                <h4 className="text-sm font-black text-white">Fase de Corte de la Última Gestión vs Pago</h4>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {(data.fases_corte || []).map((f) => (
-                    <div key={f.fase} className="p-2.5 rounded-xl bg-[#0B0F19] border border-slate-800">
-                      <div className="text-[10px] font-bold text-slate-400 truncate" title={f.fase}>{f.fase}</div>
-                      <div className="text-base font-black text-white mt-0.5">{f.tasa_pago_pct}%</div>
-                      <div className="text-[10px] text-slate-500">{f.pagaron}/{f.ruts} RUTs</div>
-                    </div>
-                  ))}
+              <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 flex flex-col gap-3">
+                <div>
+                  <h4 className="text-sm font-black text-white">Fase de Corte de la Última Gestión vs Pago</h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Conversión según en qué fase de la llamada terminó la última gestión del RUT.
+                  </p>
+                </div>
+                <div className="flex-1 min-h-[220px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={data.fases_corte || []} margin={{ top: 18, right: 15, left: 0, bottom: 26 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                      <XAxis dataKey="fase" interval={0} angle={-18} textAnchor="end" tick={{ fill: '#CBD5E1', fontSize: 9.5 }} />
+                      <YAxis tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" />
+                      {kpis.tasa_pago_pct > 0 && (
+                        <ReferenceLine
+                          y={kpis.tasa_pago_pct}
+                          stroke="#10b981"
+                          strokeDasharray="4 4"
+                          label={{ value: `Media pago ${kpis.tasa_pago_pct}%`, position: 'insideTopRight', fill: '#34d399', fontSize: 10 }}
+                        />
+                      )}
+                      <Tooltip
+                        contentStyle={CHART_STYLE}
+                        itemStyle={{ color: '#F8FAFC', fontWeight: 700 }}
+                        labelStyle={{ color: '#CBD5E1', fontWeight: 800 }}
+                        cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                        formatter={(val, _n, p) => [`${val}% (${p.payload.pagaron}/${p.payload.ruts} RUTs)`, 'Tasa de Pago']}
+                      />
+                      <Bar dataKey="tasa_pago_pct" fill="#818cf8" radius={[6, 6, 0, 0]} maxBarSize={42} />
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
             </div>
@@ -1071,7 +1092,7 @@ export default function ImpactoPago({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
               <div className="bg-[#111827] border border-emerald-500/25 rounded-3xl p-5 space-y-3">
                 <div>
                   <h4 className="text-sm font-black text-emerald-300">Palabras asociadas a MAYOR pago</h4>
