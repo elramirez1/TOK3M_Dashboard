@@ -1244,7 +1244,7 @@ export default function ImpactoPago({
 
                   <div className="bg-[#111827] border border-emerald-500/30 rounded-2xl p-4 space-y-1">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Líder en Conversión Real</div>
-                    <div className="text-base font-black text-white truncate" title={liderPago?.nombre}>{liderPago?.nombre || '—'}</div>
+                    <div className="text-sm font-black text-white leading-snug break-words">{liderPago?.nombre || '—'}</div>
                     <div className="text-xs text-emerald-300 font-bold">
                       {liderPago ? `${liderPago.tasa_pago_pct}% pago (${liderPago.pagaron}/${liderPago.ruts}) · QA ${liderPago.nota_qa_pct}%` : 'Sin datos'}
                     </div>
@@ -1252,7 +1252,7 @@ export default function ImpactoPago({
 
                   <div className="bg-[#111827] border border-indigo-500/30 rounded-2xl p-4 space-y-1">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mejor en Info Deuda (Driver #1)</div>
-                    <div className="text-base font-black text-white truncate" title={liderInfo?.nombre}>{liderInfo?.nombre || '—'}</div>
+                    <div className="text-sm font-black text-white leading-snug break-words">{liderInfo?.nombre || '—'}</div>
                     <div className="text-xs text-indigo-300 font-bold">
                       {liderInfo ? `${liderInfo.info_pct}% Info Deuda · ${liderInfo.tasa_pago_pct}% pago` : 'Sin datos'}
                     </div>
@@ -1260,7 +1260,7 @@ export default function ImpactoPago({
 
                   <div className="bg-[#111827] border border-amber-500/30 rounded-2xl p-4 space-y-1">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Oportunidad de Coaching</div>
-                    <div className="text-base font-black text-white truncate" title={focoCoaching?.nombre}>{focoCoaching?.nombre || '—'}</div>
+                    <div className="text-sm font-black text-white leading-snug break-words">{focoCoaching?.nombre || '—'}</div>
                     <div className="text-xs text-amber-300 font-bold">
                       {focoCoaching ? `${focoCoaching.tasa_pago_pct}% pago (${focoCoaching.pagaron}/${focoCoaching.ruts}) · Info ${focoCoaching.info_pct}%` : 'Sin datos'}
                     </div>
