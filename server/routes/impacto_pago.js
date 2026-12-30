@@ -37,6 +37,30 @@ async function ensurePagosTable() {
             updated_at TEXT
         )
     `);
+    await pgPool.query(`
+        CREATE TABLE IF NOT EXISTS impacto_pago_ruts (
+            ymd INTEGER NOT NULL,
+            rut TEXT NOT NULL,
+            empresa TEXT,
+            ejecutivo TEXT,
+            cod TEXT,
+            ya_pago INTEGER DEFAULT 0,
+            evaluacion REAL,
+            ppm REAL,
+            dur REAL,
+            fase_corte TEXT,
+            es_corte INTEGER DEFAULT 0,
+            flags_json TEXT NOT NULL
+        )
+    `);
+    await pgPool.query('CREATE INDEX IF NOT EXISTS idx_ipr_ymd ON impacto_pago_ruts(ymd)');
+    await pgPool.query(`
+        CREATE TABLE IF NOT EXISTS impacto_pago_snapshots (
+            scope_key TEXT PRIMARY KEY,
+            payload_json TEXT NOT NULL,
+            updated_at TEXT
+        )
+    `);
 }
 
 const QA_16_META = [
@@ -472,78 +496,173 @@ router.get('/resumen', async (req, res) => {
             return res.json(resumenCache.get(cacheKey));
         }
 
-        const conds = [`[RUT CLIENTE] IS NOT NULL AND TRIM([RUT CLIENTE]) != ''`];
-        const params = [];
-
-        db = await openDbReadOnly();
-
+        const hasLocalSqlite = fs.existsSync(DB_PATH);
         let ymdIni = inicio ? parseInt(String(inicio).replace(/-/g, ''), 10) : NaN;
         let ymdFin = fin ? parseInt(String(fin).replace(/-/g, ''), 10) : NaN;
         let autoMes = false;
-        if (Number.isNaN(ymdIni) || Number.isNaN(ymdFin)) {
-            const ult = await dbAll(
-                db,
-                'SELECT MIN(YMD) as mn, MAX(YMD) as mx FROM TRANSCRIPCION_PROCESADA WHERE YM = (SELECT MAX(YM) FROM TRANSCRIPCION_PROCESADA)'
-            );
-            ymdIni = Number(ult[0]?.mn || 20261201);
-            ymdFin = Number(ult[0]?.mx || 20261231);
-            autoMes = true;
-        }
-        conds.push('YMD BETWEEN ? AND ?');
-        params.push(ymdIni, ymdFin);
 
-        const addInFilter = (col, val) => {
-            if (val && val !== 'null' && val !== '') {
-                const arr = String(val).split(',').map((s) => s.trim()).filter(Boolean);
-                if (arr.length > 0) {
-                    conds.push(`${col} IN (${arr.map(() => '?').join(',')})`);
-                    params.push(...arr);
-                }
-            }
-        };
-        addInFilter('EMPRESA', empresas);
-        addInFilter('[NOMBRE EJECUTIVO]', ejecutivos);
-        addInFilter('[CODIGO CONTACTO]', contactos);
-
-        const baseWhere = conds.join(' AND ');
-        const yaPagoRows = await dbAll(
-            db,
-            `SELECT DISTINCT [RUT CLIENTE] as rut_raw FROM TRANSCRIPCION_PROCESADA WHERE ${baseWhere} AND YA_PAGO = 1`,
-            params
-        );
         const yaPagoRuts = new Set();
-        for (const r of yaPagoRows) {
-            const nr = normRut(r.rut_raw);
-            if (nr) yaPagoRuts.add(nr);
+        let groupedRows = [];
+
+        if (hasLocalSqlite) {
+            db = await openDbReadOnly();
+            if (Number.isNaN(ymdIni) || Number.isNaN(ymdFin)) {
+                const ult = await dbAll(
+                    db,
+                    'SELECT MIN(YMD) as mn, MAX(YMD) as mx FROM TRANSCRIPCION_PROCESADA WHERE YM = (SELECT MAX(YM) FROM TRANSCRIPCION_PROCESADA)'
+                );
+                ymdIni = Number(ult[0]?.mn || 20261201);
+                ymdFin = Number(ult[0]?.mx || 20261231);
+                autoMes = true;
+            }
+
+            const conds = [`[RUT CLIENTE] IS NOT NULL AND TRIM([RUT CLIENTE]) != ''`, 'YMD BETWEEN ? AND ?'];
+            const params = [ymdIni, ymdFin];
+            const addInFilter = (col, val) => {
+                if (val && val !== 'null' && val !== '') {
+                    const arr = String(val).split(',').map((s) => s.trim()).filter(Boolean);
+                    if (arr.length > 0) {
+                        conds.push(`${col} IN (${arr.map(() => '?').join(',')})`);
+                        params.push(...arr);
+                    }
+                }
+            };
+            addInFilter('EMPRESA', empresas);
+            addInFilter('[NOMBRE EJECUTIVO]', ejecutivos);
+            addInFilter('[CODIGO CONTACTO]', contactos);
+
+            const baseWhere = conds.join(' AND ');
+            const yaPagoRows = await dbAll(
+                db,
+                `SELECT DISTINCT [RUT CLIENTE] as rut_raw FROM TRANSCRIPCION_PROCESADA WHERE ${baseWhere} AND YA_PAGO = 1`,
+                params
+            );
+            for (const r of yaPagoRows) {
+                const nr = normRut(r.rut_raw);
+                if (nr) yaPagoRuts.add(nr);
+            }
+
+            const mainWhere = excludeYaPagoCalls ? `${baseWhere} AND COALESCE(YA_PAGO, 0) = 0` : baseWhere;
+            const aggSelect = [
+                '[RUT CLIENTE] as rut_raw',
+                'COUNT(*) as llamadas',
+                "SUM(CASE WHEN [CODIGO CONTACTO] = 'CP' THEN 1 ELSE 0 END) as cpCount",
+                "SUM(CASE WHEN [CODIGO CONTACTO] = 'CD' THEN 1 ELSE 0 END) as cdCount",
+                'SUM(CASE WHEN EVALUACION IS NOT NULL THEN EVALUACION * 100 ELSE 0 END) as evalSum',
+                'SUM(CASE WHEN EVALUACION IS NOT NULL THEN 1 ELSE 0 END) as evalN',
+                'SUM(CASE WHEN PPM > 0 AND PPM < 400 THEN PPM ELSE 0 END) as ppmSum',
+                'SUM(CASE WHEN PPM > 0 AND PPM < 400 THEN 1 ELSE 0 END) as ppmN',
+                'SUM(CASE WHEN DUR > 0 THEN DUR ELSE 0 END) as durSum',
+                'SUM(CASE WHEN DUR > 0 THEN 1 ELSE 0 END) as durN',
+                "SUBSTR(MAX(printf('%08d', COALESCE(YMD, 0)) || '|' || COALESCE([NOMBRE EJECUTIVO], 'Sin Ejecutivo')), 10) as lastEjecutivo",
+                "SUBSTR(MAX(printf('%08d', COALESCE(YMD, 0)) || '|' || COALESCE(EMPRESA, 'Sin Empresa')), 10) as lastEmpresa",
+                "SUBSTR(MAX(printf('%08d', COALESCE(YMD, 0)) || '|' || COALESCE(FASE_CORTE, '')), 10) as lastFaseCorte",
+                'MAX(COALESCE(ES_CORTE_ABRUPTO, 0)) as corteAbrupto',
+                ...QA_16_META.map((m) => `MAX(${m.key}) as ${m.key}`),
+                ...EMO_META.map((m) => `MAX(COALESCE(${m.key}, 0)) as ${m.key}`),
+                ...MOTIVOS_META.map((m) => `MAX(COALESCE(${m.key}, 0)) as ${m.key}`),
+                ...RIESGOS_META.map((m) => `MAX(COALESCE(${m.key}, 0)) as ${m.key}`),
+            ];
+            groupedRows = await dbAll(
+                db,
+                `SELECT ${aggSelect.join(', ')} FROM TRANSCRIPCION_PROCESADA WHERE ${mainWhere} GROUP BY [RUT CLIENTE]`,
+                params
+            );
+        } else {
+            await ensurePagosTable();
+            if (Number.isNaN(ymdIni) || Number.isNaN(ymdFin)) {
+                const ultPg = await pgPool.query('SELECT MIN(ymd) as mn, MAX(ymd) as mx FROM impacto_pago_ruts');
+                ymdIni = Number(ultPg.rows[0]?.mn || 20261201);
+                ymdFin = Number(ultPg.rows[0]?.mx || 20261231);
+                autoMes = true;
+            }
+            const pgConds = ['ymd BETWEEN $1 AND $2'];
+            const pgParams = [ymdIni, ymdFin];
+            const addPgFilter = (col, val) => {
+                if (val && val !== 'null' && val !== '') {
+                    const arr = String(val).split(',').map((s) => s.trim()).filter(Boolean);
+                    if (arr.length > 0) {
+                        pgParams.push(arr);
+                        pgConds.push(`${col} = ANY($${pgParams.length}::text[])`);
+                    }
+                }
+            };
+            addPgFilter('empresa', empresas);
+            addPgFilter('ejecutivo', ejecutivos);
+            addPgFilter('cod', contactos);
+
+            const pgRes = await pgPool.query(
+                `SELECT ymd, rut, empresa, ejecutivo, cod, ya_pago, evaluacion, ppm, dur, fase_corte, es_corte, flags_json
+                 FROM impacto_pago_ruts WHERE ${pgConds.join(' AND ')}`,
+                pgParams
+            );
+            const pgMap = new Map();
+            for (const row of pgRes.rows) {
+                const rut = normRut(row.rut);
+                if (!rut) continue;
+                if (row.ya_pago === 1) {
+                    yaPagoRuts.add(rut);
+                    if (excludeYaPagoCalls) continue;
+                }
+                let g = pgMap.get(rut);
+                if (!g) {
+                    g = {
+                        rut_raw: rut,
+                        llamadas: 0,
+                        cpCount: 0,
+                        cdCount: 0,
+                        evalSum: 0,
+                        evalN: 0,
+                        ppmSum: 0,
+                        ppmN: 0,
+                        durSum: 0,
+                        durN: 0,
+                        lastYmd: 0,
+                        lastEjecutivo: row.ejecutivo || 'Sin Ejecutivo',
+                        lastEmpresa: row.empresa || 'Sin Empresa',
+                        lastFaseCorte: row.fase_corte || null,
+                        corteAbrupto: 0,
+                    };
+                    for (const m of QA_16_META) g[m.key] = null;
+                    for (const m of EMO_META) g[m.key] = 0;
+                    for (const m of MOTIVOS_META) g[m.key] = 0;
+                    for (const m of RIESGOS_META) g[m.key] = 0;
+                    pgMap.set(rut, g);
+                }
+                g.llamadas += 1;
+                if (row.cod === 'CP') g.cpCount += 1;
+                if (row.cod === 'CD') g.cdCount += 1;
+                if (row.evaluacion !== null && row.evaluacion !== undefined) {
+                    g.evalSum += Number(row.evaluacion) * 100;
+                    g.evalN += 1;
+                }
+                if (row.ppm > 0 && row.ppm < 400) {
+                    g.ppmSum += Number(row.ppm);
+                    g.ppmN += 1;
+                }
+                if (row.dur > 0) {
+                    g.durSum += Number(row.dur);
+                    g.durN += 1;
+                }
+                if (row.es_corte === 1) g.corteAbrupto = 1;
+                if ((row.ymd || 0) >= g.lastYmd) {
+                    g.lastYmd = row.ymd || 0;
+                    if (row.ejecutivo) g.lastEjecutivo = row.ejecutivo;
+                    if (row.empresa) g.lastEmpresa = row.empresa;
+                    if (row.fase_corte) g.lastFaseCorte = row.fase_corte;
+                }
+                const fl = JSON.parse(row.flags_json || '{}');
+                for (const m of QA_16_META) {
+                    const v = fl[m.key];
+                    if (v === 1) g[m.key] = 1;
+                    else if (v === 0 && g[m.key] === null) g[m.key] = 0;
+                }
+                for (const m of EMO_META) if (fl[m.key] === 1) g[m.key] = 1;
+                for (const m of MOTIVOS_META) if (fl[m.key] === 1) g[m.key] = 1;
+                for (const m of RIESGOS_META) if (fl[m.key] === 1) g[m.key] = 1;
+            }
+            groupedRows = Array.from(pgMap.values());
         }
-
-        const mainWhere = excludeYaPagoCalls ? `${baseWhere} AND COALESCE(YA_PAGO, 0) = 0` : baseWhere;
-        const aggSelect = [
-            '[RUT CLIENTE] as rut_raw',
-            'COUNT(*) as llamadas',
-            "SUM(CASE WHEN [CODIGO CONTACTO] = 'CP' THEN 1 ELSE 0 END) as cpCount",
-            "SUM(CASE WHEN [CODIGO CONTACTO] = 'CD' THEN 1 ELSE 0 END) as cdCount",
-            'SUM(CASE WHEN EVALUACION IS NOT NULL THEN EVALUACION * 100 ELSE 0 END) as evalSum',
-            'SUM(CASE WHEN EVALUACION IS NOT NULL THEN 1 ELSE 0 END) as evalN',
-            'SUM(CASE WHEN PPM > 0 AND PPM < 400 THEN PPM ELSE 0 END) as ppmSum',
-            'SUM(CASE WHEN PPM > 0 AND PPM < 400 THEN 1 ELSE 0 END) as ppmN',
-            'SUM(CASE WHEN DUR > 0 THEN DUR ELSE 0 END) as durSum',
-            'SUM(CASE WHEN DUR > 0 THEN 1 ELSE 0 END) as durN',
-            "SUBSTR(MAX(printf('%08d', COALESCE(YMD, 0)) || '|' || COALESCE([NOMBRE EJECUTIVO], 'Sin Ejecutivo')), 10) as lastEjecutivo",
-            "SUBSTR(MAX(printf('%08d', COALESCE(YMD, 0)) || '|' || COALESCE(EMPRESA, 'Sin Empresa')), 10) as lastEmpresa",
-            "SUBSTR(MAX(printf('%08d', COALESCE(YMD, 0)) || '|' || COALESCE(FASE_CORTE, '')), 10) as lastFaseCorte",
-            'MAX(COALESCE(ES_CORTE_ABRUPTO, 0)) as corteAbrupto',
-            ...QA_16_META.map((m) => `MAX(${m.key}) as ${m.key}`),
-            ...EMO_META.map((m) => `MAX(COALESCE(${m.key}, 0)) as ${m.key}`),
-            ...MOTIVOS_META.map((m) => `MAX(COALESCE(${m.key}, 0)) as ${m.key}`),
-            ...RIESGOS_META.map((m) => `MAX(COALESCE(${m.key}, 0)) as ${m.key}`),
-        ];
-
-        const groupedRows = await dbAll(
-            db,
-            `SELECT ${aggSelect.join(', ')} FROM TRANSCRIPCION_PROCESADA WHERE ${mainWhere} GROUP BY [RUT CLIENTE]`,
-            params
-        );
 
         const rutMap = new Map();
         let llamadasConsideradas = 0;
@@ -755,77 +874,103 @@ router.get('/resumen', async (req, res) => {
         ];
         const { rows: tramosDuracion, stats: durStats } = buildBandStats(durDef, (r) => r.dur_prom);
 
-        // 5c. Text Mining vs Pago (palabras en TRANSCRIPCION que más separan Pagadores vs No Pagadores)
-        const tmConds = [
-            'FECHA_GESTION BETWEEN ? AND ?',
-            "RUT_CLIENTE IS NOT NULL AND TRIM(RUT_CLIENTE) != ''",
-            'TRANSCRIPCION IS NOT NULL AND LENGTH(TRANSCRIPCION) >= 30',
-        ];
-        const tmParams = [ymdIni, ymdFin];
-        const addTmInFilter = (col, val) => {
-            if (val && val !== 'null' && val !== '') {
-                const arr = String(val).split(',').map((s) => s.trim()).filter(Boolean);
-                if (arr.length > 0) {
-                    tmConds.push(`${col} IN (${arr.map(() => '?').join(',')})`);
-                    tmParams.push(...arr);
-                }
-            }
-        };
-        addTmInFilter('EMPRESA', empresas);
-        addTmInFilter('NOMBRE_EJECUTIVO', ejecutivos);
-        addTmInFilter('CODIGO_CONTACTO', contactos);
+        let palabrasProPago = [];
+        let palabrasNoPago = [];
+        const tmScopeKey = JSON.stringify([empresas || '', contactos || '', excludeYaPagoCalls]);
 
-        const wordStats = new Map(); // word -> { ruts: Set, pagos: Set }
-        const validRutSet = new Set(rutsList.map((r) => r.rut));
-        await dbEach(
-            db,
-            `SELECT RUT_CLIENTE as rut_raw, TRANSCRIPCION as txt FROM TRANSCRIPCION WHERE ${tmConds.join(' AND ')} ORDER BY FECHA_GESTION DESC LIMIT 20000`,
-            tmParams,
-            (trow) => {
-                const rut = normRut(trow.rut_raw);
-                if (!rut || !validRutSet.has(rut)) return;
-                const isPag = pagosSet.has(rut);
-                const words = extractWordsNorm(trow.txt);
-                for (const w of words) {
-                    let st = wordStats.get(w);
-                    if (!st) {
-                        st = { n: new Set(), p: new Set() };
-                        wordStats.set(w, st);
+        if (hasLocalSqlite && db) {
+            // 5c. Text Mining vs Pago (palabras en TRANSCRIPCION que más separan Pagadores vs No Pagadores)
+            const tmConds = [
+                'FECHA_GESTION BETWEEN ? AND ?',
+                "RUT_CLIENTE IS NOT NULL AND TRIM(RUT_CLIENTE) != ''",
+                'TRANSCRIPCION IS NOT NULL AND LENGTH(TRANSCRIPCION) >= 30',
+            ];
+            const tmParams = [ymdIni, ymdFin];
+            const addTmInFilter = (col, val) => {
+                if (val && val !== 'null' && val !== '') {
+                    const arr = String(val).split(',').map((s) => s.trim()).filter(Boolean);
+                    if (arr.length > 0) {
+                        tmConds.push(`${col} IN (${arr.map(() => '?').join(',')})`);
+                        tmParams.push(...arr);
                     }
-                    st.n.add(rut);
-                    if (isPag) st.p.add(rut);
                 }
-            }
-        );
+            };
+            addTmInFilter('EMPRESA', empresas);
+            addTmInFilter('NOMBRE_EJECUTIVO', ejecutivos);
+            addTmInFilter('CODIGO_CONTACTO', contactos);
 
-        const minWordRuts = Math.max(40, Math.round(totalRuts * 0.01));
-        const palabrasList = [];
-        for (const [palabra, st] of wordStats.entries()) {
-            const n = st.n.size;
-            if (n < minWordRuts) continue;
-            const p = st.p.size;
-            const tasa = round1((p * 100) / n);
-            const lift = round1(tasa - tasaPagoPct);
-            const { chi2, pval } = calcChi2Pval(p, n - p, rutsPagaron - p, totalRuts - n - (rutsPagaron - p));
-            palabrasList.push({
-                palabra,
-                ruts: n,
-                pagaron: p,
-                tasa_pago_pct: tasa,
-                lift_pts: lift,
-                chi2,
-                p_value: pval,
-                significativo: pval < 0.05,
-            });
+            const wordStats = new Map();
+            const validRutSet = new Set(rutsList.map((r) => r.rut));
+            await dbEach(
+                db,
+                `SELECT RUT_CLIENTE as rut_raw, TRANSCRIPCION as txt FROM TRANSCRIPCION WHERE ${tmConds.join(' AND ')} ORDER BY FECHA_GESTION DESC LIMIT 20000`,
+                tmParams,
+                (trow) => {
+                    const rut = normRut(trow.rut_raw);
+                    if (!rut || !validRutSet.has(rut)) return;
+                    const isPag = pagosSet.has(rut);
+                    const words = extractWordsNorm(trow.txt);
+                    for (const w of words) {
+                        let st = wordStats.get(w);
+                        if (!st) {
+                            st = { n: new Set(), p: new Set() };
+                            wordStats.set(w, st);
+                        }
+                        st.n.add(rut);
+                        if (isPag) st.p.add(rut);
+                    }
+                }
+            );
+
+            const minWordRuts = Math.max(40, Math.round(totalRuts * 0.01));
+            const palabrasList = [];
+            for (const [palabra, st] of wordStats.entries()) {
+                const n = st.n.size;
+                if (n < minWordRuts) continue;
+                const p = st.p.size;
+                const tasa = round1((p * 100) / n);
+                const lift = round1(tasa - tasaPagoPct);
+                const { chi2, pval } = calcChi2Pval(p, n - p, rutsPagaron - p, totalRuts - n - (rutsPagaron - p));
+                palabrasList.push({
+                    palabra,
+                    ruts: n,
+                    pagaron: p,
+                    tasa_pago_pct: tasa,
+                    lift_pts: lift,
+                    chi2,
+                    p_value: pval,
+                    significativo: pval < 0.05,
+                });
+            }
+            palabrasProPago = [...palabrasList].filter((x) => x.lift_pts > 0).sort((a, b) => b.chi2 - a.chi2).slice(0, 12);
+            palabrasNoPago = [...palabrasList].filter((x) => x.lift_pts < 0).sort((a, b) => b.chi2 - a.chi2).slice(0, 12);
+
+            if (!ejecutivos) {
+                pgPool.query(
+                    `INSERT INTO impacto_pago_snapshots (scope_key, payload_json, updated_at)
+                     VALUES ($1, $2, $3)
+                     ON CONFLICT (scope_key) DO UPDATE SET payload_json = EXCLUDED.payload_json, updated_at = EXCLUDED.updated_at`,
+                    [tmScopeKey, JSON.stringify({ palabrasProPago, palabrasNoPago }), new Date().toISOString()]
+                ).catch(() => {});
+            }
+        } else {
+            try {
+                const tmSnap = await pgPool.query(
+                    'SELECT payload_json FROM impacto_pago_snapshots WHERE scope_key = $1',
+                    [tmScopeKey]
+                );
+                const fallbackSnap = tmSnap.rows[0]
+                    ? tmSnap
+                    : await pgPool.query('SELECT payload_json FROM impacto_pago_snapshots WHERE scope_key = $1', [
+                        JSON.stringify(['', '', excludeYaPagoCalls]),
+                    ]);
+                if (fallbackSnap.rows[0]) {
+                    const parsedTm = JSON.parse(fallbackSnap.rows[0].payload_json || '{}');
+                    palabrasProPago = parsedTm.palabrasProPago || [];
+                    palabrasNoPago = parsedTm.palabrasNoPago || [];
+                }
+            } catch {}
         }
-        const palabrasProPago = [...palabrasList]
-            .filter((x) => x.lift_pts > 0)
-            .sort((a, b) => b.chi2 - a.chi2)
-            .slice(0, 12);
-        const palabrasNoPago = [...palabrasList]
-            .filter((x) => x.lift_pts < 0)
-            .sort((a, b) => b.chi2 - a.chi2)
-            .slice(0, 12);
         // 5. Bandas PPM
         const ppmDef = [
             { label: '< 100 Lento', check: (p) => p > 0 && p < 100 },
