@@ -2,6 +2,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const sqlite3 = require('sqlite3').verbose();
+const { Pool } = require('pg');
 
 const router = express.Router();
 
@@ -9,6 +10,34 @@ const DB_PATH = process.env.SQLITE_DB_PATH || 'C:/Users/akros/Documents/Tok3m/da
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const PAGOS_FILE = path.join(DATA_DIR, 'pagos_ruts.json');
 const resumenCache = new Map();
+
+const INTERNAL_PG_URL = 'postgresql://postgres:nSZObCCpVqAnEDphEuZDORPeMyrFziwF@postgres.railway.internal:5432/railway';
+const PUBLIC_PG_URL = process.env.RAILWAY_DATABASE_URL ||
+    'postgresql://postgres:nSZObCCpVqAnEDphEuZDORPeMyrFziwF@shortline.proxy.rlwy.net:50330/railway';
+const useInternalPg = Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.DATABASE_URL);
+const pgPool = new Pool({
+    connectionString: process.env.DATABASE_URL || (useInternalPg ? INTERNAL_PG_URL : PUBLIC_PG_URL),
+    ssl: useInternalPg ? false : { rejectUnauthorized: false },
+    connectionTimeoutMillis: 15000,
+    idleTimeoutMillis: 30000,
+});
+
+let pagosMemCache = null;
+let pagosMemTs = 0;
+
+async function ensurePagosTable() {
+    await pgPool.query(`
+        CREATE TABLE IF NOT EXISTS pagos_ruts_archivo (
+            id INTEGER PRIMARY KEY DEFAULT 1,
+            simulado BOOLEAN DEFAULT FALSE,
+            nombre_archivo TEXT,
+            nota TEXT,
+            ruts_json TEXT NOT NULL,
+            total_ruts INTEGER DEFAULT 0,
+            updated_at TEXT
+        )
+    `);
+}
 
 const QA_16_META = [
     { key: 'SALUDO', label: 'Saludo Protocolar', fase: 'Apertura' },
@@ -167,18 +196,77 @@ const dbEach = (db, sql, params, onRow) =>
         );
     });
 
-function readPagosFile() {
-    if (!fs.existsSync(PAGOS_FILE)) return null;
+async function readPagosStore() {
+    if (pagosMemCache && Date.now() - pagosMemTs < 60000) {
+        return pagosMemCache;
+    }
     try {
-        return JSON.parse(fs.readFileSync(PAGOS_FILE, 'utf8'));
-    } catch {
+        await ensurePagosTable();
+        const res = await pgPool.query('SELECT * FROM pagos_ruts_archivo WHERE id = 1');
+        if (res.rows && res.rows[0]) {
+            const row = res.rows[0];
+            const parsed = {
+                simulado: Boolean(row.simulado),
+                nombre_archivo: row.nombre_archivo || 'pagos_ruts.json',
+                nota: row.nota || '',
+                updated_at: row.updated_at || null,
+                ruts: JSON.parse(row.ruts_json || '[]'),
+            };
+            pagosMemCache = parsed;
+            pagosMemTs = Date.now();
+            return parsed;
+        }
         return null;
+    } catch (err) {
+        console.warn('Fallback a archivo local pagos_ruts.json:', err.message);
+        if (!fs.existsSync(PAGOS_FILE)) return null;
+        try {
+            return JSON.parse(fs.readFileSync(PAGOS_FILE, 'utf8'));
+        } catch {
+            return null;
+        }
     }
 }
 
-function writePagosFile(payload) {
+async function writePagosStore(payload) {
+    resumenCache.clear();
+    pagosMemCache = payload;
+    pagosMemTs = Date.now();
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(PAGOS_FILE, JSON.stringify(payload), 'utf8');
+    await ensurePagosTable();
+    await pgPool.query(
+        `INSERT INTO pagos_ruts_archivo (id, simulado, nombre_archivo, nota, ruts_json, total_ruts, updated_at)
+         VALUES (1, $1, $2, $3, $4, $5, $6)
+         ON CONFLICT (id) DO UPDATE SET
+           simulado = EXCLUDED.simulado,
+           nombre_archivo = EXCLUDED.nombre_archivo,
+           nota = EXCLUDED.nota,
+           ruts_json = EXCLUDED.ruts_json,
+           total_ruts = EXCLUDED.total_ruts,
+           updated_at = EXCLUDED.updated_at`,
+        [
+            Boolean(payload.simulado),
+            payload.nombre_archivo || 'pagos_ruts.json',
+            payload.nota || '',
+            JSON.stringify(payload.ruts || []),
+            (payload.ruts || []).length,
+            payload.updated_at || new Date().toISOString(),
+        ]
+    );
+}
+
+async function deletePagosStore() {
+    resumenCache.clear();
+    pagosMemCache = null;
+    pagosMemTs = 0;
+    if (fs.existsSync(PAGOS_FILE)) fs.unlinkSync(PAGOS_FILE);
+    try {
+        await ensurePagosTable();
+        await pgPool.query('DELETE FROM pagos_ruts_archivo WHERE id = 1');
+    } catch (err) {
+        console.warn('Error borrando pagos_ruts_archivo en Railway:', err.message);
+    }
 }
 
 const round1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
@@ -261,8 +349,8 @@ function buildBinaryImpact(itemsMeta, rutsList, accessor) {
 }
 
 // GET /api/impacto-pago/archivo
-router.get('/archivo', (req, res) => {
-    const data = readPagosFile();
+router.get('/archivo', async (req, res) => {
+    const data = await readPagosStore();
     if (!data) {
         return res.json({ cargado: false, total_ruts: 0, simulado: false });
     }
@@ -276,12 +364,12 @@ router.get('/archivo', (req, res) => {
     });
 });
 
-// POST /api/impacto-pago/archivo (subir CSV/TXT/lista de RUTs reales)
-router.post('/archivo', (req, res) => {
+// POST /api/impacto-pago/archivo (subir CSV/TXT/lista de RUTs reales -> Railway + local)
+router.post('/archivo', async (req, res) => {
     try {
         const { contenido, ruts, nombre_archivo } = req.body || {};
         const parsed = Array.isArray(ruts)
-            ? Array.from(new Set(ruts.map(normRut).filter((x) => x.length >= 7)))
+            ? Array.from(new Set(ruts.map(normRut).filter((x) => x.length >= 6)))
             : extractRutsFromText(contenido);
 
         if (parsed.length === 0) {
@@ -291,10 +379,10 @@ router.post('/archivo', (req, res) => {
             simulado: false,
             nombre_archivo: nombre_archivo || 'ruts_pagos_reales.csv',
             updated_at: new Date().toISOString(),
-            nota: 'Archivo real cargado por usuario',
+            nota: 'Cargado en Railway PostgreSQL',
             ruts: parsed,
         };
-        writePagosFile(payload);
+        await writePagosStore(payload);
         res.json({
             ok: true,
             cargado: true,
@@ -335,7 +423,7 @@ router.post('/simular', async (req, res) => {
             nota: `Simulación temporal (~10%: ${sample.length} de ${allNorm.length} RUTs del período ${ymdIni}-${ymdFin})`,
             ruts: sample,
         };
-        writePagosFile(payload);
+        await writePagosStore(payload);
         res.json({
             ok: true,
             cargado: true,
@@ -353,10 +441,8 @@ router.post('/simular', async (req, res) => {
 });
 
 // DELETE /api/impacto-pago/archivo
-router.delete('/archivo', (req, res) => {
-    if (fs.existsSync(PAGOS_FILE)) {
-        fs.unlinkSync(PAGOS_FILE);
-    }
+router.delete('/archivo', async (req, res) => {
+    await deletePagosStore();
     res.json({ ok: true, cargado: false });
 });
 
@@ -364,7 +450,7 @@ router.delete('/archivo', (req, res) => {
 router.get('/resumen', async (req, res) => {
     let db;
     try {
-        const pagosData = readPagosFile();
+        const pagosData = await readPagosStore();
         if (!pagosData || !Array.isArray(pagosData.ruts) || pagosData.ruts.length === 0) {
             return res.json({ sin_archivo: true });
         }
