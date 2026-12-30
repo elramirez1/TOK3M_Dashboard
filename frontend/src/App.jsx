@@ -253,11 +253,11 @@ function App() {
   ], []);
 
   const modulos = useMemo(() => {
+    if (userRole === 'ADMIN') return allModules;
     if (!Array.isArray(allowedModules)) {
-      return userRole === 'ADMIN' ? allModules : allModules.filter((m) => m.id !== 'usuarios');
+      return allModules.filter((m) => m.id !== 'usuarios');
     }
     const allowedSet = new Set(allowedModules);
-    if (userRole === 'ADMIN') allowedSet.add('usuarios');
     return allModules.filter((m) => allowedSet.has(m.id));
   }, [allModules, allowedModules, userRole]);
 
