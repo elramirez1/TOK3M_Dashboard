@@ -3,6 +3,8 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  ComposedChart,
+  Line,
   ScatterChart,
   Scatter,
   ZAxis,
@@ -687,12 +689,14 @@ export default function ImpactoPago({
                 </div>
                 <div className="h-80">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.tramos_nota || []} margin={{ top: 22, right: 16, left: 0, bottom: 22 }}>
+                    <ComposedChart data={data.tramos_nota || []} margin={{ top: 22, right: 12, left: 0, bottom: 22 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
                       <XAxis dataKey="tramo" interval={0} angle={-25} textAnchor="end" tick={{ fill: '#CBD5E1', fontSize: 10 }} />
-                      <YAxis tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" />
+                      <YAxis yAxisId="left" tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" />
+                      <YAxis yAxisId="right" orientation="right" tick={{ fill: '#c084fc', fontSize: 10 }} width={42} />
                       {kpis.tasa_pago_pct > 0 && (
                         <ReferenceLine
+                          yAxisId="left"
                           y={kpis.tasa_pago_pct}
                           stroke="#10b981"
                           strokeDasharray="4 4"
@@ -701,6 +705,7 @@ export default function ImpactoPago({
                       )}
                       {data.nota_stats?.tramo_promedio && (
                         <ReferenceLine
+                          yAxisId="left"
                           x={data.nota_stats.tramo_promedio}
                           stroke="#f59e0b"
                           strokeDasharray="3 3"
@@ -712,12 +717,17 @@ export default function ImpactoPago({
                         itemStyle={{ color: '#F8FAFC', fontWeight: 700 }}
                         labelStyle={{ color: '#CBD5E1', fontWeight: 800 }}
                         cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
-                        formatter={(val, _n, p) => [
-                          `${val}% (${p.payload.pagaron}/${p.payload.ruts} RUTs · ${p.payload.pct_volumen ?? 0}% del volumen)`,
-                          p.payload.es_promedio ? 'Tasa de Pago ★ Tramo Promedio' : 'Tasa de Pago',
-                        ]}
+                        formatter={(val, name, p) => {
+                          if (name === 'ruts') {
+                            return [`${Number(val).toLocaleString('es-CL')} RUTs (${p.payload.pct_volumen ?? 0}%)`, 'Volumen'];
+                          }
+                          return [
+                            `${val}% (${p.payload.pagaron}/${p.payload.ruts} pagos)`,
+                            p.payload.es_promedio ? 'Tasa de Pago ★ Tramo Promedio' : 'Tasa de Pago',
+                          ];
+                        }}
                       />
-                      <Bar dataKey="tasa_pago_pct" radius={[8, 8, 0, 0]} maxBarSize={54}>
+                      <Bar yAxisId="left" dataKey="tasa_pago_pct" radius={[8, 8, 0, 0]} maxBarSize={48}>
                         {(data.tramos_nota || []).map((entry) => (
                           <Cell
                             key={entry.tramo}
@@ -725,7 +735,16 @@ export default function ImpactoPago({
                           />
                         ))}
                       </Bar>
-                    </BarChart>
+                      <Line
+                        yAxisId="right"
+                        type="monotone"
+                        dataKey="ruts"
+                        stroke="#c084fc"
+                        strokeWidth={2.5}
+                        dot={{ r: 3.5, fill: '#c084fc', strokeWidth: 0 }}
+                        activeDot={{ r: 5 }}
+                      />
+                    </ComposedChart>
                   </ResponsiveContainer>
                 </div>
               </div>
@@ -868,12 +887,14 @@ export default function ImpactoPago({
                 </div>
                 <div className="h-60">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.bandas_ppm || []} margin={{ top: 22, right: 15, left: 0, bottom: 5 }}>
+                    <ComposedChart data={data.bandas_ppm || []} margin={{ top: 22, right: 10, left: 0, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
                       <XAxis dataKey="banda" interval={0} tick={{ fill: '#CBD5E1', fontSize: 10 }} />
-                      <YAxis tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" />
+                      <YAxis yAxisId="left" tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" />
+                      <YAxis yAxisId="right" orientation="right" tick={{ fill: '#c084fc', fontSize: 10 }} width={42} />
                       {kpis.tasa_pago_pct > 0 && (
                         <ReferenceLine
+                          yAxisId="left"
                           y={kpis.tasa_pago_pct}
                           stroke="#10b981"
                           strokeDasharray="4 4"
@@ -882,6 +903,7 @@ export default function ImpactoPago({
                       )}
                       {data.ppm_stats?.tramo_promedio && (
                         <ReferenceLine
+                          yAxisId="left"
                           x={data.ppm_stats.tramo_promedio}
                           stroke="#f59e0b"
                           strokeDasharray="3 3"
@@ -893,17 +915,31 @@ export default function ImpactoPago({
                         itemStyle={{ color: '#F8FAFC', fontWeight: 700 }}
                         labelStyle={{ color: '#CBD5E1', fontWeight: 800 }}
                         cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
-                        formatter={(val, _n, p) => [
-                          `${val}% (${p.payload.pagaron}/${p.payload.ruts} RUTs · ${p.payload.pct_volumen ?? 0}% del volumen)`,
-                          p.payload.es_promedio ? 'Tasa de Pago ★ Banda Promedio' : 'Tasa de Pago',
-                        ]}
+                        formatter={(val, name, p) => {
+                          if (name === 'ruts') {
+                            return [`${Number(val).toLocaleString('es-CL')} RUTs (${p.payload.pct_volumen ?? 0}%)`, 'Volumen'];
+                          }
+                          return [
+                            `${val}% (${p.payload.pagaron}/${p.payload.ruts} pagos)`,
+                            p.payload.es_promedio ? 'Tasa de Pago ★ Banda Promedio' : 'Tasa de Pago',
+                          ];
+                        }}
                       />
-                      <Bar dataKey="tasa_pago_pct" radius={[6, 6, 0, 0]} maxBarSize={42}>
+                      <Bar yAxisId="left" dataKey="tasa_pago_pct" radius={[6, 6, 0, 0]} maxBarSize={42}>
                         {(data.bandas_ppm || []).map((entry) => (
                           <Cell key={entry.banda} fill={entry.es_promedio ? '#f59e0b' : '#22d3ee'} />
                         ))}
                       </Bar>
-                    </BarChart>
+                      <Line
+                        yAxisId="right"
+                        type="monotone"
+                        dataKey="ruts"
+                        stroke="#c084fc"
+                        strokeWidth={2.5}
+                        dot={{ r: 3.5, fill: '#c084fc', strokeWidth: 0 }}
+                        activeDot={{ r: 5 }}
+                      />
+                    </ComposedChart>
                   </ResponsiveContainer>
                 </div>
               </div>
@@ -917,12 +953,14 @@ export default function ImpactoPago({
                 </div>
                 <div className="flex-1 min-h-[220px]">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.fases_corte || []} margin={{ top: 18, right: 15, left: 0, bottom: 26 }}>
+                    <ComposedChart data={data.fases_corte || []} margin={{ top: 18, right: 10, left: 0, bottom: 26 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
                       <XAxis dataKey="fase" interval={0} angle={-18} textAnchor="end" tick={{ fill: '#CBD5E1', fontSize: 9.5 }} />
-                      <YAxis tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" />
+                      <YAxis yAxisId="left" tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" />
+                      <YAxis yAxisId="right" orientation="right" tick={{ fill: '#c084fc', fontSize: 10 }} width={42} />
                       {kpis.tasa_pago_pct > 0 && (
                         <ReferenceLine
+                          yAxisId="left"
                           y={kpis.tasa_pago_pct}
                           stroke="#10b981"
                           strokeDasharray="4 4"
@@ -934,10 +972,23 @@ export default function ImpactoPago({
                         itemStyle={{ color: '#F8FAFC', fontWeight: 700 }}
                         labelStyle={{ color: '#CBD5E1', fontWeight: 800 }}
                         cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
-                        formatter={(val, _n, p) => [`${val}% (${p.payload.pagaron}/${p.payload.ruts} RUTs)`, 'Tasa de Pago']}
+                        formatter={(val, name, p) =>
+                          name === 'ruts'
+                            ? [`${Number(val).toLocaleString('es-CL')} RUTs`, 'Volumen']
+                            : [`${val}% (${p.payload.pagaron}/${p.payload.ruts} pagos)`, 'Tasa de Pago']
+                        }
                       />
-                      <Bar dataKey="tasa_pago_pct" fill="#818cf8" radius={[6, 6, 0, 0]} maxBarSize={42} />
-                    </BarChart>
+                      <Bar yAxisId="left" dataKey="tasa_pago_pct" fill="#818cf8" radius={[6, 6, 0, 0]} maxBarSize={42} />
+                      <Line
+                        yAxisId="right"
+                        type="monotone"
+                        dataKey="ruts"
+                        stroke="#c084fc"
+                        strokeWidth={2.5}
+                        dot={{ r: 3.5, fill: '#c084fc', strokeWidth: 0 }}
+                        activeDot={{ r: 5 }}
+                      />
+                    </ComposedChart>
                   </ResponsiveContainer>
                 </div>
               </div>
@@ -977,12 +1028,14 @@ export default function ImpactoPago({
                 </div>
                 <div className="flex-1 min-h-[250px]">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.tramos_duracion || []} margin={{ top: 22, right: 16, left: 0, bottom: 20 }}>
+                    <ComposedChart data={data.tramos_duracion || []} margin={{ top: 22, right: 10, left: 0, bottom: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
                       <XAxis dataKey="banda" interval={0} tick={{ fill: '#CBD5E1', fontSize: 10 }} />
-                      <YAxis tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" />
+                      <YAxis yAxisId="left" tick={{ fill: '#94A3B8', fontSize: 11 }} unit="%" />
+                      <YAxis yAxisId="right" orientation="right" tick={{ fill: '#c084fc', fontSize: 10 }} width={42} />
                       {kpis.tasa_pago_pct > 0 && (
                         <ReferenceLine
+                          yAxisId="left"
                           y={kpis.tasa_pago_pct}
                           stroke="#10b981"
                           strokeDasharray="4 4"
@@ -991,6 +1044,7 @@ export default function ImpactoPago({
                       )}
                       {data.dur_stats?.tramo_promedio && (
                         <ReferenceLine
+                          yAxisId="left"
                           x={data.dur_stats.tramo_promedio}
                           stroke="#f59e0b"
                           strokeDasharray="3 3"
@@ -1002,17 +1056,31 @@ export default function ImpactoPago({
                         itemStyle={{ color: '#F8FAFC', fontWeight: 700 }}
                         labelStyle={{ color: '#CBD5E1', fontWeight: 800 }}
                         cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
-                        formatter={(val, _n, p) => [
-                          `${val}% (${p.payload.pagaron}/${p.payload.ruts} RUTs · ${p.payload.pct_volumen ?? 0}% del volumen)`,
-                          p.payload.es_promedio ? 'Tasa de Pago ★ Tramo Promedio' : 'Tasa de Pago',
-                        ]}
+                        formatter={(val, name, p) => {
+                          if (name === 'ruts') {
+                            return [`${Number(val).toLocaleString('es-CL')} RUTs (${p.payload.pct_volumen ?? 0}%)`, 'Volumen'];
+                          }
+                          return [
+                            `${val}% (${p.payload.pagaron}/${p.payload.ruts} pagos)`,
+                            p.payload.es_promedio ? 'Tasa de Pago ★ Tramo Promedio' : 'Tasa de Pago',
+                          ];
+                        }}
                       />
-                      <Bar dataKey="tasa_pago_pct" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                      <Bar yAxisId="left" dataKey="tasa_pago_pct" radius={[6, 6, 0, 0]} maxBarSize={48}>
                         {(data.tramos_duracion || []).map((entry) => (
                           <Cell key={entry.banda} fill={entry.es_promedio ? '#f59e0b' : '#14b8a6'} />
                         ))}
                       </Bar>
-                    </BarChart>
+                      <Line
+                        yAxisId="right"
+                        type="monotone"
+                        dataKey="ruts"
+                        stroke="#c084fc"
+                        strokeWidth={2.5}
+                        dot={{ r: 3.5, fill: '#c084fc', strokeWidth: 0 }}
+                        activeDot={{ r: 5 }}
+                      />
+                    </ComposedChart>
                   </ResponsiveContainer>
                 </div>
               </div>
