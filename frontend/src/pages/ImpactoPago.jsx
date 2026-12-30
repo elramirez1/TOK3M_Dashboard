@@ -117,6 +117,7 @@ function BloqueComparativo({
   accentClass = 'text-pink-300',
   rows = [],
   chartHeightClass = 'h-72',
+  chartRef = null,
 }) {
   const [sort, setSort] = useState({ key: 'lift_pts', dir: 'desc' });
   const sortedRows = sortRows(rows, sort.key, sort.dir);
@@ -129,7 +130,7 @@ function BloqueComparativo({
     </div>
 
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-      <div className="xl:col-span-4 bg-[#111827] border border-slate-800 rounded-3xl p-4 flex flex-col gap-3">
+      <div ref={chartRef} className="xl:col-span-4 bg-[#111827] border border-slate-800 rounded-3xl p-4 flex flex-col gap-3">
         <div>
           <h4 className="text-sm font-black text-white">{chartTitle}</h4>
           <p className="text-[11px] text-slate-400 mt-0.5">{chartDesc}</p>
@@ -237,7 +238,14 @@ export default function ImpactoPago({
   const fileInputRef = useRef(null);
   const abortRef = useRef(null);
   const mapaRef = useRef(null);
+  const qaChartsRef = useRef(null);
+  const emoChartRef = useRef(null);
+  const motivoChartRef = useRef(null);
+  const riesgoChartRef = useRef(null);
+  const ppmFasesRef = useRef(null);
+  const duracionChartRef = useRef(null);
   const textMiningRef = useRef(null);
+  const ejScatterRef = useRef(null);
   const ejChartRef = useRef(null);
 
   const fetchResumen = useCallback(async () => {
@@ -314,7 +322,18 @@ export default function ImpactoPago({
       await exportImpactoPagoPdf({
         data,
         filtros: { fechaInicio, fechaFin, empresas: empsSel, ejecutivos: ejesSel, contactos: contSel },
-        refs: { mapaRef, textMiningRef, ejChartRef },
+        refs: {
+          mapaRef,
+          qaChartsRef,
+          emoChartRef,
+          motivoChartRef,
+          riesgoChartRef,
+          ppmFasesRef,
+          duracionChartRef,
+          textMiningRef,
+          ejScatterRef,
+          ejChartRef,
+        },
       });
     } catch (err) {
       setError(err?.message || 'Error generando Informe PDF');
@@ -711,7 +730,7 @@ export default function ImpactoPago({
               <span className="text-xs text-slate-400">· Protocolos de pauta y cumplimiento normativo</span>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+            <div ref={qaChartsRef} className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
               <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 flex flex-col justify-between space-y-3">
                 <div>
                   <h4 className="text-sm font-black text-white">Impacto por Protocolo QA (Diferencia Sí − No)</h4>
@@ -902,6 +921,7 @@ export default function ImpactoPago({
             accentClass="text-pink-300"
             rows={data.impacto_emociones || []}
             chartHeightClass="h-80"
+            chartRef={emoChartRef}
           />
 
           {/* BLOQUE 3: MOTIVOS DE NO PAGO (MISMA VISTA COMPLETA) */}
@@ -918,6 +938,7 @@ export default function ImpactoPago({
             accentClass="text-amber-300"
             rows={data.impacto_motivos || []}
             chartHeightClass="h-80"
+            chartRef={motivoChartRef}
           />
 
           {/* BLOQUE 4: RIESGOS & LEY 19.628 (MISMA VISTA COMPLETA) */}
@@ -934,6 +955,7 @@ export default function ImpactoPago({
             accentClass="text-rose-300"
             rows={data.impacto_riesgos || []}
             chartHeightClass="h-64"
+            chartRef={riesgoChartRef}
           />
 
           {/* BLOQUE 5: RITMO PPM, FASES DE CORTE & RANKING EJECUTIVOS */}
@@ -943,7 +965,7 @@ export default function ImpactoPago({
               <h3 className="text-base font-black text-white tracking-tight">5. Ritmo (PPM) &amp; Fases de Corte vs Pago</h3>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+            <div ref={ppmFasesRef} className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
               <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
                 <div className="space-y-2">
                   <div>
@@ -1085,7 +1107,7 @@ export default function ImpactoPago({
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
-              <div className="xl:col-span-5 bg-[#111827] border border-slate-800 rounded-3xl p-5 flex flex-col gap-3">
+              <div ref={duracionChartRef} className="xl:col-span-5 bg-[#111827] border border-slate-800 rounded-3xl p-5 flex flex-col gap-3">
                 <div className="space-y-2">
                   <div>
                     <h4 className="text-sm font-black text-white">Tasa de Pago por Tramo de Duración</h4>
@@ -1424,7 +1446,7 @@ export default function ImpactoPago({
                 </div>
 
                 {/* Gráfico de apoyo: Dispersión Nota QA vs Tasa de Pago */}
-                <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
+                <div ref={ejScatterRef} className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
                   <div>
                     <h4 className="text-sm font-black text-white">Gráfico de Apoyo: Posicionamiento Nota QA vs Tasa de Pago por Ejecutivo</h4>
                     <p className="text-[11px] text-slate-400 mt-0.5">

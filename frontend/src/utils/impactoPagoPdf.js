@@ -100,23 +100,58 @@ export async function exportImpactoPagoPdf({ data, filtros = {}, refs = {} }) {
     accent: COLORS.emerald,
   });
 
+  // Capturar todos los gráficos en paralelo para mayor velocidad
+  const [
+    pngMapa,
+    pngQa,
+    pngEmo,
+    pngMotivo,
+    pngRiesgo,
+    pngPpmFases,
+    pngDuracion,
+    pngTm,
+    pngEjScatter,
+    pngEjChart,
+  ] = await Promise.all([
+    captureElementPng(refs.mapaRef?.current),
+    captureElementPng(refs.qaChartsRef?.current),
+    captureElementPng(refs.emoChartRef?.current),
+    captureElementPng(refs.motivoChartRef?.current),
+    captureElementPng(refs.riesgoChartRef?.current),
+    captureElementPng(refs.ppmFasesRef?.current),
+    captureElementPng(refs.duracionChartRef?.current),
+    captureElementPng(refs.textMiningRef?.current),
+    captureElementPng(refs.ejScatterRef?.current),
+    captureElementPng(refs.ejChartRef?.current),
+  ]);
+
   // Página 2: Mapa Completo (captura)
-  if (refs.mapaRef?.current) {
-    const pngMapa = await captureElementPng(refs.mapaRef.current);
-    if (pngMapa) {
-      doc.addPage();
-      drawDarkBackground(doc, wmRight, wmLeft);
-      const y = drawCapturedSectionHeader(
-        doc,
-        CONTENT_TOP + 2,
-        'MAPA COMPLETO DE VARIABLES (IMPACTO VS CERTEZA ESTADÍSTICA χ²)',
-        `Evaluación sobre ${Number(kpis.total_ruts || 0).toLocaleString('es-CL')} RUTs únicos · Umbral real p < 0.05 (χ² ≥ 3.84)`
-      );
-      drawFittedImage(doc, pngMapa, MARGIN_X, y + 1, USABLE_W, CONTENT_BOTTOM - y - 2);
-    }
+  if (pngMapa) {
+    doc.addPage();
+    drawDarkBackground(doc, wmRight, wmLeft);
+    const yMapa = drawCapturedSectionHeader(
+      doc,
+      CONTENT_TOP + 2,
+      'MAPA COMPLETO DE VARIABLES (IMPACTO VS CERTEZA ESTADÍSTICA χ²)',
+      `Evaluación sobre ${Number(kpis.total_ruts || 0).toLocaleString('es-CL')} RUTs únicos · Umbral real p < 0.05 (χ² ≥ 3.84)`
+    );
+    drawFittedImage(doc, pngMapa, MARGIN_X, yMapa + 1, USABLE_W, CONTENT_BOTTOM - yMapa - 2);
   }
 
-  // Página 3: Tabla Completa 16 Protocolos QA
+  // Página 3: Gráficos Calidad QA (Protocolo Sí-No + Nota QA vs Pago)
+  if (pngQa) {
+    doc.addPage();
+    drawDarkBackground(doc, wmRight, wmLeft);
+    const yQa = drawCapturedSectionHeader(
+      doc,
+      CONTENT_TOP + 2,
+      '1. CALIDAD QA VS PAGO — GRÁFICOS DE IMPACTO Y DISTRIBUCIÓN DE NOTAS',
+      'Diferencia en tasa de pago por protocolo QA (Sí − No) y conversión según tramo de Nota QA'
+    );
+    drawFittedImage(doc, pngQa, MARGIN_X, yQa + 1, USABLE_W, CONTENT_BOTTOM - yQa - 2);
+  }
+
+  // Página 4: Tabla Completa 16 Protocolos QA
   doc.addPage();
   drawDarkBackground(doc, wmRight, wmLeft);
   let y = drawCapturedSectionHeader(
@@ -144,7 +179,26 @@ export async function exportImpactoPagoPdf({ data, filtros = {}, refs = {} }) {
     7.4
   );
 
-  // Página 4: Emociones, Motivos y Riesgos (Tablas compactas)
+  // Página: Gráficos Emociones, Motivos y Riesgos (3 columnas)
+  const trioCharts = [pngEmo, pngMotivo, pngRiesgo].filter(Boolean);
+  if (trioCharts.length > 0) {
+    doc.addPage();
+    drawDarkBackground(doc, wmRight, wmLeft);
+    const yTrio = drawCapturedSectionHeader(
+      doc,
+      CONTENT_TOP + 2,
+      '2-4. GRÁFICOS DE IMPACTO: EMOCIONES, MOTIVOS DE NO PAGO & RIESGOS',
+      'Diferencia en puntos porcentuales de pago (Sí − No) por señal emocional, objeción declarada y alerta regulatoria'
+    );
+    const gap = 4;
+    const colW = (USABLE_W - gap * (trioCharts.length - 1)) / trioCharts.length;
+    const maxH = CONTENT_BOTTOM - yTrio - 3;
+    trioCharts.forEach((cap, idx) => {
+      drawFittedImage(doc, cap, MARGIN_X + idx * (colW + gap), yTrio + 2, colW, maxH);
+    });
+  }
+
+  // Página: Emociones y Riesgos (Tablas compactas)
   doc.addPage();
   drawDarkBackground(doc, wmRight, wmLeft);
   y = drawCapturedSectionHeader(
@@ -167,18 +221,48 @@ export async function exportImpactoPagoPdf({ data, filtros = {}, refs = {} }) {
   y = drawVectorTable(doc, y + 1, compCols('SEÑAL EMOCIONAL / POSTURA'), data.impacto_emociones || [], 6.0);
   y = drawVectorTable(doc, y + 4, compCols('RIESGO & LEY 19.628'), data.impacto_riesgos || [], 6.0);
 
+  // Página: Gráficos Ritmo (PPM) & Fases de Corte
+  if (pngPpmFases) {
+    doc.addPage();
+    drawDarkBackground(doc, wmRight, wmLeft);
+    const yPpm = drawCapturedSectionHeader(
+      doc,
+      CONTENT_TOP + 2,
+      '5. RITMO CONVERSACIONAL (PPM) & FASES DE CORTE VS PAGO',
+      'Tasa de pago y volumen de RUTs por velocidad del habla (PPM) y etapa de corte de la última gestión'
+    );
+    drawFittedImage(doc, pngPpmFases, MARGIN_X, yPpm + 1, USABLE_W, CONTENT_BOTTOM - yPpm - 2);
+  }
+
+  // Página: Motivos de No Pago
   doc.addPage();
   drawDarkBackground(doc, wmRight, wmLeft);
   y = drawCapturedSectionHeader(
     doc,
     CONTENT_TOP + 2,
-    '3. MOTIVOS DE NO PAGO & DETALLE OPERATIVO POR DURACIÓN',
-    'Recuperabilidad por motivo declarado y eficiencia operativa (Minutos hablados por cada pago obtenido)'
+    '3. MOTIVOS DE NO PAGO VS PAGO',
+    'Recuperabilidad por objeción declarada por el cliente (RUTs con motivo vs resto)'
   );
-  y = drawVectorTable(doc, y + 1, compCols('MOTIVO DE NO PAGO'), data.impacto_motivos || [], 6.2);
+  y = drawVectorTable(doc, y + 1, compCols('MOTIVO DE NO PAGO'), data.impacto_motivos || [], 6.4);
+
+  // Página: 6. Duración del Audio vs Pago (Gráfico + Tabla Operativa)
+  if (pngDuracion) {
+    doc.addPage();
+    drawDarkBackground(doc, wmRight, wmLeft);
+    y = drawCapturedSectionHeader(
+      doc,
+      CONTENT_TOP + 2,
+      '6. DURACIÓN DEL AUDIO VS PAGO (GRÁFICO + DETALLE OPERATIVO)',
+      'Conversión real, volumen (% Vol), aporte a caja (% Caja) y eficiencia (Minutos por cada pago obtenido)'
+    );
+    drawFittedImage(doc, pngDuracion, MARGIN_X, y + 1, USABLE_W, 74);
+    y = y + 77;
+  } else {
+    y = y + 5;
+  }
   drawVectorTable(
     doc,
-    y + 5,
+    y,
     [
       { label: 'TRAMO DURACIÓN', w: 58, bold: true, fmt: (t) => t.banda },
       { label: 'RUTS (% VOL)', w: 42, align: 'right', fmt: (t) => `${Number(t.ruts || 0).toLocaleString('es-CL')} (${t.pct_volumen ?? 0}%)` },
@@ -190,23 +274,20 @@ export async function exportImpactoPagoPdf({ data, filtros = {}, refs = {} }) {
       { label: 'COPA', w: 25, align: 'right', color: COLORS.indigo, fmt: (t) => `${t.copa_pct ?? 0}%` },
     ],
     data.tramos_duracion || [],
-    6.6
+    6.4
   );
 
-  // Página 6: Text Mining (captura si existe) + Gráfico Ejecutivos (captura si existe)
-  if (refs.textMiningRef?.current) {
-    const pngTm = await captureElementPng(refs.textMiningRef.current);
-    if (pngTm) {
-      doc.addPage();
-      drawDarkBackground(doc, wmRight, wmLeft);
-      const yTm = drawCapturedSectionHeader(
-        doc,
-        CONTENT_TOP + 2,
-        '4. TEXT MINING VS PAGO (PALABRAS, BIGRAMAS Y EXTENSIÓN)',
-        `Términos y extensión del diálogo asociados a mayor o menor pago respecto a la base (${kpis.tasa_pago_pct ?? 0}%)`
-      );
-      drawFittedImage(doc, pngTm, MARGIN_X, yTm + 1, USABLE_W, CONTENT_BOTTOM - yTm - 2);
-    }
+  // Página: Text Mining (captura)
+  if (pngTm) {
+    doc.addPage();
+    drawDarkBackground(doc, wmRight, wmLeft);
+    const yTm = drawCapturedSectionHeader(
+      doc,
+      CONTENT_TOP + 2,
+      '7. TEXT MINING VS PAGO (PALABRAS, BIGRAMAS Y EXTENSIÓN)',
+      `Términos y extensión del diálogo asociados a mayor o menor pago respecto a la base (${kpis.tasa_pago_pct ?? 0}%)`
+    );
+    drawFittedImage(doc, pngTm, MARGIN_X, yTm + 1, USABLE_W, CONTENT_BOTTOM - yTm - 2);
   }
 
   // Página 7: Ranking Ejecutivos (Tabla + Gráfico)
@@ -238,19 +319,28 @@ export async function exportImpactoPagoPdf({ data, filtros = {}, refs = {} }) {
     6.8
   );
 
-  if (refs.ejChartRef?.current) {
-    const pngEj = await captureElementPng(refs.ejChartRef.current);
-    if (pngEj) {
-      doc.addPage();
-      drawDarkBackground(doc, wmRight, wmLeft);
-      const yEj = drawCapturedSectionHeader(
-        doc,
-        CONTENT_TOP + 2,
-        '6. COMPARATIVA VISUAL POR EJECUTIVO',
-        `Tasa de Pago % (barras) vs Nota QA % y ${ejCols.qa1?.label || 'Driver #1'} % (líneas)`
-      );
-      drawFittedImage(doc, pngEj, MARGIN_X, yEj + 1, USABLE_W, CONTENT_BOTTOM - yEj - 2);
-    }
+  if (pngEjScatter) {
+    doc.addPage();
+    drawDarkBackground(doc, wmRight, wmLeft);
+    const ySc = drawCapturedSectionHeader(
+      doc,
+      CONTENT_TOP + 2,
+      '8. POSICIONAMIENTO EJECUTIVOS (NOTA QA VS TASA DE PAGO)',
+      'Dispersión por ejecutivo (≥ 10 RUTs): tamaño de burbuja proporcional al volumen de RUTs gestionados'
+    );
+    drawFittedImage(doc, pngEjScatter, MARGIN_X, ySc + 1, USABLE_W, CONTENT_BOTTOM - ySc - 2);
+  }
+
+  if (pngEjChart) {
+    doc.addPage();
+    drawDarkBackground(doc, wmRight, wmLeft);
+    const yEj = drawCapturedSectionHeader(
+      doc,
+      CONTENT_TOP + 2,
+      '8. COMPARATIVA VISUAL POR EJECUTIVO',
+      `Tasa de Pago % (barras) vs Nota QA % y ${ejCols.qa1?.label || 'Driver #1'} % (líneas)`
+    );
+    drawFittedImage(doc, pngEjChart, MARGIN_X, yEj + 1, USABLE_W, CONTENT_BOTTOM - yEj - 2);
   }
 
   const totalPages = doc.getNumberOfPages();
@@ -262,3 +352,4 @@ export async function exportImpactoPagoPdf({ data, filtros = {}, refs = {} }) {
   const fileTag = String(periodoTxt).replace(/[^0-9A-Za-z_-]+/g, '_');
   doc.save(`TOK3M_Impacto_Pago_${fileTag}.pdf`);
 }
+
