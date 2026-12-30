@@ -19,6 +19,7 @@ import {
 import axios from 'axios';
 import { SERVER_URL } from '../utils/apiUrl';
 import AppleEmoji from '../components/AppleEmoji';
+import { exportImpactoPagoPdf } from '../utils/impactoPagoPdf';
 
 const CHART_STYLE = {
   backgroundColor: '#0F172A',
@@ -197,8 +198,12 @@ export default function ImpactoPago({
   const [qaSort, setQaSort] = useState({ key: 'lift_pts', dir: 'desc' });
   const [ejSort, setEjSort] = useState({ key: 'tasa_pago_pct', dir: 'desc' });
   const [uploading, setUploading] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const fileInputRef = useRef(null);
   const abortRef = useRef(null);
+  const mapaRef = useRef(null);
+  const textMiningRef = useRef(null);
+  const ejChartRef = useRef(null);
 
   const fetchResumen = useCallback(async () => {
     if (abortRef.current) abortRef.current.abort();
@@ -267,6 +272,22 @@ export default function ImpactoPago({
     reader.readAsText(file, 'UTF-8');
   };
 
+  const handleExportPdf = async () => {
+    if (!data || data.sin_archivo || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      await exportImpactoPagoPdf({
+        data,
+        filtros: { fechaInicio, fechaFin, empresas: empsSel, ejecutivos: ejesSel, contactos: contSel },
+        refs: { mapaRef, textMiningRef, ejChartRef },
+      });
+    } catch (err) {
+      setError(err?.message || 'Error generando Informe PDF');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   const kpis = data?.kpis || {};
   const archivo = data?.archivo || {};
 
@@ -333,13 +354,22 @@ export default function ImpactoPago({
             📤 Subir RUTs (.csv/.txt)
           </button>
           {!data?.sin_archivo && data && (
-            <button
-              onClick={handleBorrarArchivo}
-              disabled={uploading}
-              className="px-3 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-200 text-xs font-bold cursor-pointer transition-colors"
-            >
-              🗑️ Borrar
-            </button>
+            <>
+              <button
+                onClick={handleExportPdf}
+                disabled={exportingPdf}
+                className="px-3.5 py-2 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 text-xs font-bold cursor-pointer transition-colors"
+              >
+                {exportingPdf ? '⏳ Generando PDF...' : '📄 Informe PDF'}
+              </button>
+              <button
+                onClick={handleBorrarArchivo}
+                disabled={uploading}
+                className="px-3 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-200 text-xs font-bold cursor-pointer transition-colors"
+              >
+                🗑️ Borrar
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -443,7 +473,7 @@ export default function ImpactoPago({
             const scatterAzar = todasVars.filter((x) => !x.significativo);
 
             return (
-              <div className="bg-[#111827] border border-emerald-500/30 rounded-3xl p-5 space-y-3">
+              <div ref={mapaRef} className="bg-[#111827] border border-emerald-500/30 rounded-3xl p-5 space-y-3">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-black text-white">
@@ -1184,7 +1214,7 @@ export default function ImpactoPago({
             );
 
             return (
-              <div className="space-y-4">
+              <div ref={textMiningRef} className="space-y-4">
                 <div className="flex items-center gap-2 px-1">
                   <AppleEmoji emoji="🔍" className="w-5 h-5" />
                   <h3 className="text-base font-black text-white tracking-tight">7. Text Mining vs Pago</h3>
@@ -1514,7 +1544,7 @@ export default function ImpactoPago({
 
                 {/* Gráfico de barras y líneas de apoyo a la tabla */}
                 {ejsVal.length > 0 && (
-                  <div className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
+                  <div ref={ejChartRef} className="bg-[#111827] border border-slate-800 rounded-3xl p-5 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         <h4 className="text-sm font-black text-white">
