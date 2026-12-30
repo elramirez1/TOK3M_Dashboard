@@ -96,7 +96,7 @@ function BloqueComparativo({
           <h4 className="text-sm font-black text-white">{chartTitle}</h4>
           <p className="text-[11px] text-slate-400 mt-0.5">{chartDesc}</p>
         </div>
-        <div className="flex-1 min-h-[250px] w-full">
+        <div className="flex-1 w-full" style={{ minHeight: Math.max(165, rows.length * 29) }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={rows} layout="vertical" margin={{ top: 5, right: 16, left: 4, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
@@ -123,12 +123,12 @@ function BloqueComparativo({
         </div>
       </div>
 
-      <div className="xl:col-span-8 bg-[#111827] border border-slate-800 rounded-3xl p-4 space-y-3">
+      <div className="xl:col-span-8 bg-[#111827] border border-slate-800 rounded-3xl p-4 flex flex-col gap-3">
         <div>
           <h4 className="text-sm font-black text-white">{tableTitle}</h4>
           <p className="text-[11px] text-slate-400 mt-0.5">{tableDesc}</p>
         </div>
-        <div>
+        <div className="flex-1 flex flex-col justify-center">
           <table className="w-full text-left border-collapse text-[11px]">
             <thead className="bg-[#0B0F19] text-[10px] font-bold uppercase tracking-tight text-slate-400 border-b border-slate-800">
               <tr>
