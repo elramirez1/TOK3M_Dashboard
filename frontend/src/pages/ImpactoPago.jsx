@@ -14,7 +14,6 @@ import {
   Tooltip,
   Cell,
   ReferenceLine,
-  LabelList,
 } from 'recharts';
 import axios from 'axios';
 import { SERVER_URL } from '../utils/apiUrl';
@@ -47,6 +46,42 @@ const nextSort = (prev, key) =>
   prev.key === key
     ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' }
     : { key, dir: 'desc' };
+
+/** Renders a scatter dot + SVG text label directly so Recharts 3 / html-to-image never drop labels. */
+const renderLabeledScatterDot = (getText, labelColor, fontSize = 10) => (props) => {
+  const { cx, cy, size, fill, fillOpacity, payload } = props;
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+  const r = Math.max(4, Math.min(11, Math.sqrt((size || 80) / Math.PI)));
+  const txt = getText ? getText(payload) : '';
+  return (
+    <g>
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        fill={fill}
+        fillOpacity={fillOpacity ?? 0.9}
+        stroke="#0B0F19"
+        strokeWidth={1.2}
+      />
+      {txt && (
+        <text
+          x={cx}
+          y={cy - r - 5}
+          textAnchor="middle"
+          fill={labelColor}
+          fontSize={fontSize}
+          fontWeight={700}
+          stroke="#0B0F19"
+          strokeWidth={3}
+          paintOrder="stroke"
+        >
+          {txt}
+        </text>
+      )}
+    </g>
+  );
+};
 
 function SortableTh({ label, subLabel = null, sortKey, sortState, onSort, align = 'left', compact = false, widthClass = '' }) {
   const active = sortState.key === sortKey;
@@ -540,7 +575,7 @@ export default function ImpactoPago({
                 {vistaMapa === 'mapa' ? (
                   <div className="h-96">
                     <ResponsiveContainer width="100%" height="100%">
-                      <ScatterChart margin={{ top: 18, right: 28, left: 6, bottom: 18 }}>
+                      <ScatterChart margin={{ top: 26, right: 44, left: 16, bottom: 20 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
                         <XAxis
                           type="number"
@@ -589,13 +624,27 @@ export default function ImpactoPago({
                             );
                           }}
                         />
-                        <Scatter name="Impulso Real (+)" data={scatterPos} fill="#10b981">
-                          <LabelList dataKey="label" position="top" style={{ fill: '#6ee7b7', fontSize: 10, fontWeight: 700 }} />
-                        </Scatter>
-                        <Scatter name="Señal Real (-)" data={scatterNeg} fill="#f43f5e">
-                          <LabelList dataKey="label" position="top" style={{ fill: '#fda4af', fontSize: 10, fontWeight: 700 }} />
-                        </Scatter>
-                        <Scatter name="Sin efecto / Azar" data={scatterAzar} fill="#64748b" fillOpacity={0.55} />
+                        <Scatter
+                          name="Impulso Real (+)"
+                          data={scatterPos}
+                          fill="#10b981"
+                          isAnimationActive={false}
+                          shape={renderLabeledScatterDot((p) => p?.label, '#6ee7b7', 10)}
+                        />
+                        <Scatter
+                          name="Señal Real (-)"
+                          data={scatterNeg}
+                          fill="#f43f5e"
+                          isAnimationActive={false}
+                          shape={renderLabeledScatterDot((p) => p?.label, '#fda4af', 10)}
+                        />
+                        <Scatter
+                          name="Sin efecto / Azar"
+                          data={scatterAzar}
+                          fill="#64748b"
+                          fillOpacity={0.55}
+                          isAnimationActive={false}
+                        />
                       </ScatterChart>
                     </ResponsiveContainer>
                   </div>
@@ -1384,7 +1433,7 @@ export default function ImpactoPago({
                   </div>
                   <div className="h-80">
                     <ResponsiveContainer width="100%" height="100%">
-                      <ScatterChart margin={{ top: 18, right: 28, left: 6, bottom: 18 }}>
+                      <ScatterChart margin={{ top: 26, right: 44, left: 16, bottom: 20 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
                         <XAxis
                           type="number"
@@ -1442,14 +1491,17 @@ export default function ImpactoPago({
                             );
                           }}
                         />
-                        <Scatter name="Ejecutivos" data={ejsVal} fill="#10b981">
-                          <LabelList
-                            dataKey="nombre"
-                            position="top"
-                            formatter={(val) => String(val || '').split(' ').slice(0, 2).join(' ')}
-                            style={{ fill: '#E2E8F0', fontSize: 9.5, fontWeight: 700 }}
-                          />
-                        </Scatter>
+                        <Scatter
+                          name="Ejecutivos"
+                          data={ejsVal}
+                          fill="#10b981"
+                          isAnimationActive={false}
+                          shape={renderLabeledScatterDot(
+                            (p) => String(p?.nombre || '').split(' ').slice(0, 2).join(' '),
+                            '#E2E8F0',
+                            9.5
+                          )}
+                        />
                       </ScatterChart>
                     </ResponsiveContainer>
                   </div>
