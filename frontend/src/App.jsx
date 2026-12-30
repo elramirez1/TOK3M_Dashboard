@@ -19,6 +19,7 @@ const Pipeline = lazy(() => import('./pages/Pipeline'));
 const Operacion = lazy(() => import('./pages/Operacion'));
 const Correlacion = lazy(() => import('./pages/Correlacion'));
 const AuditoriaIA = lazy(() => import('./pages/AuditoriaIA'));
+const ImpactoPago = lazy(() => import('./pages/ImpactoPago'));
 const QABot = lazy(() => import('./pages/QABot'));
 const Ejecutivo360 = lazy(() => import('./pages/Ejecutivo360'));
 const TorreControl = lazy(() => import('./pages/TorreControl'));
@@ -245,6 +246,7 @@ function App() {
     { id: 'cubo', icon: '🧊', name: 'CUBO OLAP', kpi: '3D', color: '#6366f1', colorClass: 'text-indigo-400', desc: 'Explorador multidimensional en tiempo real con tabla dinámica 3D, agregación SQL ponderada y métricas v2.5.' },
     { id: 'ejecutivo360', icon: '👤', name: 'FICHA 360° EJECUTIVO', kpi: '360°', color: '#38bdf8', colorClass: 'text-sky-400', desc: 'Radiografía integral de un ejecutivo: Calidad, COPA, Riesgo, Emocional, PPM, Corte, IA y Coaching.' },
     { id: 'auditoria_ia', icon: '🧠', name: 'AUDITORÍA IA & COACHING', kpi: 'IA', color: '#a855f7', colorClass: 'text-purple-400', desc: 'Resumen semántico, detección de acuerdos, pauta objetiva y coaching LLM.' },
+    { id: 'impacto_pago', icon: '💳', name: 'IMPACTO EN PAGO', kpi: 'CASH', color: '#10b981', colorClass: 'text-emerald-400', desc: 'Cruce por RUT pagador: lift de los 16 protocolos QA, COPA cumplida, emociones, PPM y conversión.' },
     { id: 'operacion', icon: '⚙️', name: 'OPERACIÓN & RATIOS', kpi: 'OPS', color: '#38bdf8', colorClass: 'text-sky-400', desc: 'Embudo de conversión: Gestiones CRM vs Grabaciones PBX vs Transcripciones Whisper vs QA.' },
     { id: 'bot_qa', icon: '🤖', name: 'QA BOT GUARDIAN', kpi: 'BOTS', color: '#10b981', colorClass: 'text-emerald-400', desc: 'Auditoría especializada de bots: falsos silencios, falsos compromisos, leyes Q y transcripciones.' },
     { id: 'usuarios', icon: '👥', name: 'GESTIÓN DE USUARIOS', kpi: 'USERS', color: '#38bdf8', colorClass: 'text-sky-400', desc: 'Control de accesos: creación de usuarios, roles, claves y asignación de módulos.' }
@@ -1164,6 +1166,15 @@ function App() {
                   initialFiltroRapido={iaFiltroInicial}
                   onConsumeInitialFiltro={() => setIaFiltroInicial(null)}
                   onNavigateToPipeline={() => setView('pipeline')}
+                />
+              )}
+              {view === 'impacto_pago' && (
+                <ImpactoPago
+                  fechaInicio={fechaInicio}
+                  fechaFin={fechaFin}
+                  empsSel={empsSel}
+                  ejesSel={ejesSel}
+                  contSel={contSel}
                 />
               )}
               {view === 'pipeline' && <Pipeline />}

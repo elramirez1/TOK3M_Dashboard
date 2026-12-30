@@ -14,10 +14,70 @@ import {
   XAxis,
   YAxis,
   Tooltip,
-  CartesianGrid
+  CartesianGrid,
+  LabelList
 } from 'recharts';
 
 const api = axios.create({ baseURL: SERVER_URL });
+
+const renderDeltaBarChart = (rawData = [], { heightClass = 'h-56', angle = 0, bottom = 8, maxBarSize = 20 } = {}) => {
+  const data = (rawData || []).map((row) => {
+    const diff = Math.round(((row.det_pct || 0) - (row.ia_pct || 0)) * 10) / 10;
+    return {
+      ...row,
+      diff_pts: diff,
+      delta_label: diff === 0 ? '0' : diff > 0 ? `+${diff}` : `${diff}`,
+    };
+  });
+  return (
+    <div className={heightClass}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 20, right: 10, left: -15, bottom }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
+          <XAxis
+            dataKey="key"
+            stroke="#64748b"
+            tick={{ fontSize: 10, fill: '#cbd5e1', fontWeight: 700 }}
+            angle={angle}
+            textAnchor={angle ? 'end' : 'middle'}
+            interval={0}
+          />
+          <YAxis stroke="#64748b" tick={{ fontSize: 10, fill: '#94a3b8' }} unit="%" />
+          <Tooltip
+            content={({ active, payload }) => {
+              if (!active || !payload || !payload.length) return null;
+              const row = payload[0].payload;
+              return (
+                <div className="bg-[#0B0F19] border border-[#334155] rounded-xl px-3 py-2 text-xs shadow-xl space-y-1">
+                  <div className="font-extrabold text-white">{row.label} ({row.key})</div>
+                  <div className="flex items-center justify-between gap-4 text-cyan-300">
+                    <span>Determinista:</span><strong>{row.det_pct}%</strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 text-purple-300">
+                    <span>Auditoría IA:</span><strong>{row.ia_pct}%</strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 border-t border-slate-800 pt-1">
+                    <span className="text-amber-300 font-bold">Δ (Det − IA):</span>
+                    <strong className={row.diff_pts === 0 ? 'text-emerald-300' : 'text-amber-300'}>
+                      {row.delta_label} pts
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 text-emerald-300">
+                    <span>Concordancia:</span><strong>{row.concordancia_pct}%</strong>
+                  </div>
+                </div>
+              );
+            }}
+          />
+          <Bar dataKey="det_pct" fill="#22d3ee" radius={[4, 4, 0, 0]} maxBarSize={maxBarSize} />
+          <Bar dataKey="ia_pct" fill="#a855f7" radius={[4, 4, 0, 0]} maxBarSize={maxBarSize}>
+            <LabelList dataKey="delta_label" position="top" style={{ fill: '#fbbf24', fontSize: 9, fontWeight: 800 }} />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
 
 const COLORES_ACUERDO = {
   COMPROMISO_FIRME: '#10b981',
@@ -58,8 +118,13 @@ const AuditoriaIA = ({
   onConsumeInitialFiltro = null,
   onNavigateToPipeline,
 }) => {
-  const [activeTab, setActiveTab] = useState('alertas'); // 'alertas' | 'acuerdos' | 'explorador'
+  const [activeTab, setActiveTab] = useState('alertas'); // 'alertas' | 'acuerdos' | 'contraste' | 'explorador'
   const [resumen, setResumen] = useState(null);
+  const [contraste, setContraste] = useState(null);
+  const [cargandoContraste, setCargandoContraste] = useState(false);
+  const [contrasteVarSel, setContrasteVarSel] = useState('');
+  const [varModalKey, setVarModalKey] = useState(null);
+  const [contrasteFiltroDiv, setContrasteFiltroDiv] = useState('todos'); // 'todos' | 'riesgo' | 'delta20'
   const [llamadas, setLlamadas] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 15, totalPages: 1 });
   const [cargando, setCargando] = useState(true);
@@ -151,9 +216,25 @@ const AuditoriaIA = ({
     fetchLlamadas(page);
   }, [fetchLlamadas]);
 
+  const fetchContraste = useCallback(async () => {
+    setCargandoContraste(true);
+    try {
+      const res = await api.get('/ia/contraste', { params: getGlobalParams() });
+      setContraste(res.data);
+    } catch (err) {
+      console.error('Error cargando contraste Det vs IA:', err);
+    } finally {
+      setCargandoContraste(false);
+    }
+  }, [getGlobalParams]);
+
   useEffect(() => {
     fetchResumen();
   }, [fetchResumen]);
+
+  useEffect(() => {
+    fetchContraste();
+  }, [fetchContraste]);
 
   useEffect(() => {
     fetchLlamadas(1);
@@ -172,6 +253,7 @@ const AuditoriaIA = ({
 
   // Abrir Ficha 360°
   const abrirFicha = async (rowid) => {
+    setDetalleFicha(null);
     setModalRowId(rowid);
     setCargandoDetalle(true);
     setMostrarTranscripcion(false);
@@ -180,8 +262,9 @@ const AuditoriaIA = ({
       const res = await api.get(`/ia/llamada/${rowid}`);
       setDetalleFicha(res.data);
     } catch (err) {
-      alert('Error cargando expediente 360°: ' + (err.response?.data?.error || err.message));
       setModalRowId(null);
+      setDetalleFicha(null);
+      console.error('Error cargando expediente 360°:', err.response?.data?.error || err.message);
     } finally {
       setCargandoDetalle(false);
     }
@@ -315,46 +398,25 @@ ${detalleFicha.justificacion_ia}
         <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                <AppleEmoji emoji="🚨" size={14} /> Foco en Alertas, Brechas &amp; Caja Negra
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                <AppleEmoji emoji="⚖️" size={14} /> Auditoría IA vs Determinista + Capa 4
               </span>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
-                Qwen 2.5 · Evaluadas: {Number(kpis.llamadas_evaluadas || 0).toLocaleString('es-CL')}
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                Comparadas: {Number(contraste?.kpis?.total_comparadas || 0).toLocaleString('es-CL')}
               </span>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
-                Breves omitidas: {Number(kpis.llamadas_breves || 0).toLocaleString('es-CL')}
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                Capa 4 Arbitradas: {Number(contraste?.capa4_resumen?.total_arbitradas || 0).toLocaleString('es-CL')}
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
-              Auditoría Semántica IA: Pauta 7 Ítems, Alertas &amp; Coaching
+              Auditoría IA &amp; Contraste vs Modelo Determinista
             </h2>
             <p className="text-xs sm:text-sm text-slate-400">
-              Prioriza incumplimientos legales, fallos en la pauta objetiva de 7 ítems y discrepancias detectadas por el LLM sobre transcripciones reales.
+              Resultados comparativos en una sola vista (Calidad 16, Riesgos 5, Motivos 12, Emociones 6), hallazgos y recomendaciones de Capa 4 para calibrar diccionarios.py.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex p-1 rounded-xl bg-[#0B0F19] border border-[#283548]">
-              {[
-                { id: 'alertas', label: 'Alertas & Pauta 7', emoji: '🚨' },
-                { id: 'acuerdos', label: 'Acuerdos & Motivos', emoji: '📊' },
-                { id: 'explorador', label: 'Todas las Llamadas', emoji: '📋' },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setActiveTab(t.id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                    activeTab === t.id
-                      ? 'bg-purple-500/25 text-purple-200 border border-purple-500/40'
-                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                  }`}
-                >
-                  <AppleEmoji emoji={t.emoji} size={13} />
-                  <span>{t.label}</span>
-                </button>
-              ))}
-            </div>
-
             <button
               onClick={handleExportCsv}
               disabled={llamadas.length === 0}
@@ -364,7 +426,7 @@ ${detalleFicha.justificacion_ia}
             </button>
             <button
               onClick={handleExportPdf}
-              disabled={exportingPdf || totalAuditadas === 0}
+              disabled={exportingPdf || (contraste?.kpis?.total_comparadas || totalAuditadas) === 0}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-500/20 transition-all disabled:opacity-40"
             >
               {exportingPdf ? 'Generando...' : 'Exportar PDF'}
@@ -373,506 +435,760 @@ ${detalleFicha.justificacion_ia}
         </div>
       </div>
 
-      {/* 4 MACRO KPIS ORIENTADOS A RIESGO Y BRECHA */}
-      <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div
-          onClick={() => { setFiltroRapido('alertas'); setActiveTab('alertas'); }}
-          className="cursor-pointer bg-[#141D2F] border border-rose-500/35 hover:border-rose-400 rounded-2xl p-4 shadow-lg transition-all"
-        >
-          <div className="flex justify-between items-center text-xs font-bold text-rose-300">
-            <span>LLAMADAS CON HALLAZGO</span>
-            <AppleEmoji emoji="🚨" size={16} />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-rose-400 font-mono">
-              {Number(kpis.llamadas_con_alerta || 0).toLocaleString('es-CL')}
-            </span>
-            <span className="text-xs font-bold text-rose-300 bg-rose-500/15 px-2 py-0.5 rounded-md">
-              {kpis.tasa_hallazgos || 0}% evaluadas
+      {/* 4 MACRO KPIS COMPARATIVOS (IA VS DETERMINISTA) */}
+      <div ref={kpisRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-[#141D2F] border border-[#283548] border-l-4 border-l-cyan-500 rounded-2xl p-4 shadow-lg">
+          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Nota QA: Determinista vs IA</div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-xl font-black text-cyan-300">{contraste?.kpis?.nota_det_prom ?? 0}%</span>
+            <span className="text-xs text-slate-500">vs</span>
+            <span className="text-xl font-black text-purple-300">{contraste?.kpis?.nota_ia_prom ?? 0}%</span>
+            <span className={`ml-auto px-2 py-0.5 rounded-full text-[11px] font-black ${Math.abs(contraste?.kpis?.delta_nota_prom ?? 0) <= 5 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+              {(contraste?.kpis?.delta_nota_prom ?? 0) > 0 ? `+${contraste.kpis.delta_nota_prom}` : (contraste?.kpis?.delta_nota_prom ?? 0)} pts
             </span>
           </div>
-          <p className="text-[11px] text-slate-400 mt-1.5">Infracción legal, riesgo o nota IA &lt; 70%</p>
+          <div className="mt-1 text-[11px] text-slate-400">
+            {Number(contraste?.kpis?.total_comparadas || 0).toLocaleString('es-CL')} comparadas ({Number(contraste?.kpis?.total_escaladas || 0).toLocaleString('es-CL')} escaladas)
+          </div>
         </div>
 
-        <div
-          onClick={() => { setFiltroRapido('riesgo'); setActiveTab('alertas'); }}
-          className="cursor-pointer bg-[#141D2F] border border-red-500/30 hover:border-red-400 rounded-2xl p-4 shadow-lg transition-all"
-        >
-          <div className="flex justify-between items-center text-xs font-bold text-red-300">
-            <span>ALERTAS COMPLIANCE / LEY</span>
-            <AppleEmoji emoji="⚖️" size={16} />
+        <div className="bg-[#141D2F] border border-[#283548] border-l-4 border-l-emerald-500 rounded-2xl p-4 shadow-lg">
+          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Concordancia Global (±15 pts)</div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-emerald-400">{contraste?.kpis?.concordancia_global_pct ?? 0}%</span>
+            <span className="text-[11px] text-slate-400">16 ítems: <strong className="text-slate-200">{contraste?.calibracion_insights?.concordancia_media_16 ?? 0}%</strong></span>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-red-400 font-mono">
-              {Number(kpis.alertas_compliance || 0).toLocaleString('es-CL')}
-            </span>
-            <span className="text-xs font-bold text-red-300 bg-red-500/15 px-2 py-0.5 rounded-md">
-              {kpis.tasa_alertas || 0}%
-            </span>
+          <div className="mt-1 text-[11px] text-slate-400">
+            Capa 4: <strong className="text-cyan-300">{contraste?.capa4_resumen?.capa1_gana ?? 0}</strong> Det · <strong className="text-purple-300">{contraste?.capa4_resumen?.capa3_gana ?? 0}</strong> IA
           </div>
-          <p className="text-[11px] text-slate-400 mt-1.5">Riesgos SERNAC / privacidad / hostilidad</p>
         </div>
 
-        <div className="bg-[#141D2F] border border-[#283548] rounded-2xl p-4 shadow-lg">
-          <div className="flex justify-between items-center text-xs font-bold text-cyan-300">
-            <span>NOTA PAUTA 7 ÍTEMS (IA)</span>
-            <AppleEmoji emoji="📋" size={16} />
+        <div className="bg-[#141D2F] border border-[#283548] border-l-4 border-l-rose-500 rounded-2xl p-4 shadow-lg">
+          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Desvío Riesgos (FP / FN)</div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-amber-400">{contraste?.kpis?.riesgo_fp_llamadas ?? 0} FP</span>
+            <span className="text-slate-500">·</span>
+            <span className="text-2xl font-black text-rose-400">{contraste?.kpis?.riesgo_fn_llamadas ?? 0} FN</span>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-cyan-300 font-mono">{kpis.calidad_promedio_ia || 0}%</span>
-            {worstPautaItem && (
-              <span className="text-[10px] font-bold text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-md truncate">
-                Peor: {worstPautaItem.short} ({worstPautaItem.fallo_pct}% falla)
-              </span>
-            )}
+          <div className="mt-1 text-[11px] text-slate-400">
+            Concordancia media riesgos: <strong className="text-slate-200">{contraste?.calibracion_insights?.concordancia_media_riesgos ?? 0}%</strong>
           </div>
-          <p className="text-[11px] text-slate-400 mt-1.5">Promedio sobre {Number(kpis.llamadas_evaluadas || 0).toLocaleString('es-CL')} llamadas sustantivas</p>
         </div>
 
-        <div className="bg-[#141D2F] border border-[#283548] rounded-2xl p-4 shadow-lg">
-          <div className="flex justify-between items-center text-xs font-bold text-emerald-300">
-            <span>ACUERDOS FIRMES &amp; GPU</span>
-            <AppleEmoji emoji="🤝" size={16} />
+        <div className="bg-[#141D2F] border border-[#283548] border-l-4 border-l-purple-500 rounded-2xl p-4 shadow-lg">
+          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">COPA (CP) &amp; Motivos</div>
+          <div className="mt-1 flex items-baseline gap-3">
+            <span className="text-xl font-black text-indigo-300">{contraste?.kpis?.copa_concordancia_pct ?? 0}% <span className="text-[10px] font-semibold text-slate-400">COPA</span></span>
+            <span className="text-xl font-black text-purple-300">{contraste?.kpis?.concordancia_motivos_pct ?? 0}% <span className="text-[10px] font-semibold text-slate-400">Motivos</span></span>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-emerald-400 font-mono">{kpis.tasa_compromisos_firmes || 0}%</span>
-            <span className="text-xs font-bold text-slate-300">({Number(kpis.compromisos_firmes || 0).toLocaleString('es-CL')} firmes)</span>
+          <div className="mt-1 text-[11px] text-slate-400">
+            Acuerdo exacto en {Number(contraste?.kpis?.copa_n || 0).toLocaleString('es-CL')} gestiones CP
           </div>
-          <p className="text-[11px] text-slate-400 mt-1.5">Inferencia promedio: {kpis.tiempo_promedio_inferencia || 0}s / llamada</p>
         </div>
       </div>
 
-      {/* CASO VACÍO: SI NO HAY AUDITORÍAS EN ESTE PERÍODO */}
-      {totalAuditadas === 0 && !cargando && (
-        <div className="bg-[#141d2f]/85 backdrop-blur-md border border-dashed border-purple-500/40 rounded-3xl p-10 text-center space-y-4 shadow-xl">
-          <div className="w-16 h-16 rounded-3xl bg-purple-500/10 border border-purple-500/30 text-purple-300 text-3xl flex items-center justify-center mx-auto">
-            🧠
-          </div>
-          <h2 className="text-lg font-black uppercase tracking-wider text-white">
-            No hay auditorías IA registradas para los filtros seleccionados
-          </h2>
-          <p className="text-xs text-gray-400 max-w-xl mx-auto">
-            Para auditar llamadas con el modelo neuronal local Qwen 2.5 7B, dirígete al módulo <strong className="text-purple-300">PIPELINE CORE</strong> y activa la <strong className="text-purple-300">Etapa 7: Auditoría Semántica IA</strong>. El motor procesará automáticamente todas las llamadas pendientes con checkpointing total.
-          </p>
-          {onNavigateToPipeline && (
-            <button
-              onClick={onNavigateToPipeline}
-              className="bg-purple-600 hover:bg-purple-500 text-white font-black px-6 py-2.5 rounded-xl text-xs uppercase tracking-widest transition-all shadow-lg shadow-purple-600/30"
-            >
-              Ir a Pipeline Core ►
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* TAB 1: ALERTAS, BRECHAS & RESUMEN PAUTA 7 ÍTEMS                         */}
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'alertas' && totalAuditadas > 0 && (
-        <div className="space-y-6">
-
-          {/* BLOQUE 1: RESUMEN PAUTA OBJETIVA DE 7 ÍTEMS */}
-          <div ref={pautaRef} className="rounded-2xl bg-[#141D2F] border border-[#283548] p-5 shadow-xl">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4">
-              <div>
-                <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                  <AppleEmoji emoji="📊" size={16} />
-                  Resumen Pauta Objetiva de 7 Ítems (Cumplimiento vs Falla)
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Haz clic en cualquier ítem para filtrar abajo las llamadas donde el ejecutivo lo incumplió.
-                </p>
-              </div>
-              {falloItemSel && (
-                <button
-                  onClick={() => setFalloItemSel('')}
-                  className="px-3 py-1 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold cursor-pointer"
-                >
-                  ✕ Quitar filtro: {falloItemLabel}
-                </button>
-              )}
+        <div className="space-y-5">
+          {cargandoContraste ? (
+            <div className="bg-[#141D2F] border border-[#283548] rounded-2xl p-10 text-center text-slate-400 text-sm">
+              Calculando matriz de contraste Determinista vs IA...
             </div>
+          ) : !contraste || (contraste.kpis?.total_comparadas || 0) === 0 ? (
+            <div className="bg-[#141D2F] border border-[#283548] rounded-2xl p-8 text-center space-y-2">
+              <div className="text-base font-bold text-white">Sin llamadas comparables con Pauta 16 Ítems en este rango</div>
+              <p className="text-xs text-slate-400 max-w-xl mx-auto">
+                {contraste?.kpis?.total_joined > 0
+                  ? `Se encontraron ${contraste.kpis.total_joined} llamadas cruzadas con Capa 1, pero aún corresponden al formato anterior de 7 ítems.`
+                  : 'No hay auditorías IA cruzadas con Capa 1 para los filtros seleccionados.'}
+              </p>
+            </div>
+          ) : (() => {
+            const fases = [
+              { id: 'Apertura', title: 'Fase 1: Apertura & Legal', color: 'border-cyan-500/40', badge: 'text-cyan-300 bg-cyan-500/10' },
+              { id: 'Contacto', title: 'Fase 2: Contacto & Trato', color: 'border-indigo-500/40', badge: 'text-indigo-300 bg-indigo-500/10' },
+              { id: 'Negociación', title: 'Fase 3: Negociación & Deuda', color: 'border-amber-500/40', badge: 'text-amber-300 bg-amber-500/10' },
+              { id: 'Cierre', title: 'Fase 4: Cierre & COPA', color: 'border-emerald-500/40', badge: 'text-emerald-300 bg-emerald-500/10' },
+            ];
+            const insights = contraste.calibracion_insights || {};
+            const divergentesFiltrados = (contraste.divergentes || []).filter((d) => {
+              if (contrasteVarSel) {
+                const inItems = (d.items_discrepantes || []).includes(contrasteVarSel);
+                const inRisks = (d.det_riesgos || []).includes(contrasteVarSel) || (d.ia_riesgos || []).includes(contrasteVarSel);
+                const inMot = d.motivo_det === contrasteVarSel || d.motivo_ia === contrasteVarSel;
+                if (!inItems && !inRisks && !inMot) return false;
+              }
+              if (contrasteFiltroDiv === 'riesgo') return d.risk_mismatch;
+              if (contrasteFiltroDiv === 'delta20') return Math.abs(d.delta_nota) >= 20;
+              return true;
+            });
 
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-7 gap-3">
-              {pauta7.map((it) => {
-                const active = falloItemSel === it.key;
-                const crit = it.fallo_pct >= 40;
-                const warn = it.fallo_pct >= 20 && it.fallo_pct < 40;
-                return (
-                  <button
-                    key={it.key}
-                    onClick={() => setFalloItemSel(active ? '' : it.key)}
-                    className={`text-left p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                      active
-                        ? 'bg-rose-500/20 border-rose-400 ring-1 ring-rose-400 shadow-lg'
-                        : crit
-                        ? 'bg-rose-950/25 border-rose-500/35 hover:border-rose-400'
-                        : warn
-                        ? 'bg-amber-950/20 border-amber-500/30 hover:border-amber-400'
-                        : 'bg-[#0B0F19]/80 border-[#283548] hover:border-emerald-500/40'
-                    }`}
-                  >
-                    <div className="text-[11px] font-extrabold text-white leading-snug">{it.label}</div>
+            return (
+              <>
+                {/* 3. Gráfico Comparativo 16 Variables de Calidad (Determinista vs IA) */}
+                <div className="bg-[#141D2F] border border-[#283548] rounded-2xl p-5 shadow-xl">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
                     <div>
-                      <div className="flex items-baseline justify-between">
-                        <span className={`text-xl font-black font-mono ${crit ? 'text-rose-400' : warn ? 'text-amber-300' : 'text-emerald-400'}`}>
-                          {it.cumplimiento_pct}%
-                        </span>
-                        <span className="text-[10px] font-mono font-bold text-rose-300">
-                          {it.fallo_pct}% falla
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1.5">
-                        <div
-                          className={`h-full rounded-full ${crit ? 'bg-rose-500' : warn ? 'bg-amber-400' : 'bg-emerald-500'}`}
-                          style={{ width: `${it.cumplimiento_pct}%` }}
-                        />
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-mono mt-1">
-                        {it.fallos.toLocaleString('es-CL')} fallos / {it.evaluadas.toLocaleString('es-CL')}
-                      </div>
+                      <h3 className="text-sm font-extrabold text-white">Comparativa Visual: Pauta de Calidad 16 Ítems (Determinista vs IA)</h3>
+                      <p className="text-[11px] text-slate-400">Cumplimiento % por protocolo. Haz clic en cualquier mini-tarjeta inferior para filtrar llamadas discrepantes.</p>
                     </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                    <div className="flex items-center gap-3 text-[11px] font-bold">
+                      <span className="flex items-center gap-1.5 text-cyan-300"><span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block" /> Determinista (Capa 1)</span>
+                      <span className="flex items-center gap-1.5 text-purple-300"><span className="w-2.5 h-2.5 rounded-sm bg-purple-500 inline-block" /> Auditoría IA (Capa 3)</span>
+                      <span className="text-amber-300">Δ pts sobre barra</span>
+                    </div>
+                  </div>
+                  {renderDeltaBarChart(contraste.pauta_16 || [], { heightClass: 'h-64', angle: -32, bottom: 28, maxBarSize: 18 })}
+                </div>
 
-          {/* BLOQUE 2: EJECUTIVOS CON MAYOR RIESGO + TOP ALERTAS DETECTADAS */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-            <div className="xl:col-span-7 rounded-2xl bg-[#141D2F] border border-[#283548] p-5 shadow-xl">
-              <h3 className="text-sm font-extrabold text-white mb-1 flex items-center gap-2">
-                <AppleEmoji emoji="🎯" size={15} /> Ejecutivos con Mayor Foco de Riesgo / Coaching (Caja Negra)
-              </h3>
-              <p className="text-xs text-slate-400 mb-3">Ordenados por mayor cantidad de hallazgos críticos y menor nota IA (clic para filtrar).</p>
-              <div className="overflow-x-auto max-h-64">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="sticky top-0 bg-[#0B0F19] text-slate-400 text-[10px] uppercase">
-                    <tr>
-                      <th className="p-2.5">Ejecutivo</th>
-                      <th className="p-2.5 text-right">Eval.</th>
-                      <th className="p-2.5 text-right">Nota IA</th>
-                      <th className="p-2.5 text-right">Alertas Ley</th>
-                      <th className="p-2.5 text-right">Hallazgos</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#283548]/50">
-                    {(resumen?.ranking_ejecutivos || []).slice(0, 10).map((ej) => (
-                      <tr
-                        key={ej.nombre_ejecutivo}
-                        onClick={() => { setSearchTerm(ej.nombre_ejecutivo); setSearchQuery(ej.nombre_ejecutivo); }}
-                        className="hover:bg-white/[0.04] cursor-pointer"
-                      >
-                        <td className="p-2.5 font-bold text-white whitespace-normal leading-tight">{ej.nombre_ejecutivo}</td>
-                        <td className="p-2.5 text-right font-mono text-slate-300">{ej.evaluadas || ej.total_llamadas}</td>
-                        <td className={`p-2.5 text-right font-mono font-bold ${Number(ej.nota_ia) < 60 ? 'text-rose-400' : Number(ej.nota_ia) < 75 ? 'text-amber-300' : 'text-emerald-400'}`}>
-                          {ej.nota_ia || 0}%
-                        </td>
-                        <td className="p-2.5 text-right font-mono font-bold text-red-400">{ej.alertas_riesgo || 0}</td>
-                        <td className="p-2.5 text-right font-mono font-bold text-rose-300">{ej.total_hallazgos || 0}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="xl:col-span-5 rounded-2xl bg-[#141D2F] border border-[#283548] p-5 shadow-xl">
-              <div className="flex items-start justify-between gap-2 mb-1">
-                <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                  <AppleEmoji emoji="⚠️" size={15} /> Tipologías de Riesgo Detectadas por IA
-                </h3>
-                {tipoRiesgoSel && (
-                  <button
-                    onClick={() => setTipoRiesgoSel('')}
-                    className="text-[11px] font-bold text-rose-300 hover:underline cursor-pointer shrink-0"
-                  >
-                    ✕ Limpiar
-                  </button>
-                )}
-              </div>
-              <p className="text-xs text-slate-400 mb-3">Haz clic en cualquier alerta para ver sus grabaciones abajo.</p>
-              {topRiesgos.length > 0 ? (
-                <div className="space-y-2">
-                  {topRiesgos.map((r) => {
-                    const active = tipoRiesgoSel === r.nombre;
+                {/* 4. Mini-tarjetas de las 4 Fases & 16 Protocolos (Estilo Módulo Calidad) */}
+                <div className="space-y-4">
+                  {fases.map((fase) => {
+                    const items = (contraste.pauta_16 || []).filter((x) => x.fase === fase.id);
+                    if (!items.length) return null;
                     return (
-                      <button
-                        key={r.nombre}
-                        onClick={() => {
-                          const next = active ? '' : r.nombre;
-                          setTipoRiesgoSel(next);
-                          setFiltroRapido('riesgo');
-                          setFalloItemSel('');
-                          setSearchTerm('');
-                          setSearchQuery('');
-                          setTimeout(() => {
-                            bandejaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                          }, 80);
-                        }}
-                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs transition-all cursor-pointer ${
-                          active
-                            ? 'bg-rose-500/25 border-rose-400 ring-1 ring-rose-400 shadow-lg'
-                            : 'bg-[#0B0F19]/80 border-rose-500/25 hover:border-rose-400'
-                        }`}
-                      >
-                        <span className="font-bold text-rose-200 text-left">{r.nombre}</span>
-                        <span className="font-mono font-black text-rose-400 bg-rose-500/15 px-2.5 py-0.5 rounded-lg">
-                          {Number(r.cantidad).toLocaleString('es-CL')}
-                        </span>
-                      </button>
+                      <div key={fase.id} className={`bg-[#141D2F] border ${fase.color} rounded-2xl p-4 shadow-lg`}>
+                        <div className="flex items-center justify-between mb-3">
+                          <span className={`px-2.5 py-1 rounded-lg text-xs font-extrabold ${fase.badge}`}>{fase.title}</span>
+                          <span className="text-[11px] text-slate-400">{items.length} variables</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+                          {items.map((item) => {
+                            const selected = contrasteVarSel === item.key;
+                            return (
+                              <div
+                                key={item.key}
+                                onClick={() => { setContrasteVarSel(selected ? '' : item.key); setVarModalKey(item.key); }}
+                                className={`p-3 rounded-xl bg-[#0B0F19] border transition-all cursor-pointer ${selected ? 'border-purple-400 ring-1 ring-purple-400/50' : 'border-[#283548] hover:border-slate-500'}`}
+                              >
+                                <div className="flex items-start justify-between gap-1">
+                                  <div>
+                                    <div className="text-xs font-extrabold text-white leading-tight">{item.label}</div>
+                                    <div className="text-[10px] font-mono text-slate-500">{item.key} · n={item.n}</div>
+                                  </div>
+                                  <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black shrink-0 ${item.concordancia_pct >= 85 ? 'bg-emerald-500/20 text-emerald-300' : item.concordancia_pct >= 70 ? 'bg-amber-500/20 text-amber-300' : 'bg-rose-500/20 text-rose-300'}`}>
+                                    {item.concordancia_pct}%
+                                  </span>
+                                </div>
+
+                                <div className="mt-2.5 space-y-1.5">
+                                  <div>
+                                    <div className="flex justify-between text-[10px] mb-0.5">
+                                      <span className="text-cyan-300 font-bold">Det</span>
+                                      <span className="text-cyan-200 font-black">{item.det_pct}%</span>
+                                    </div>
+                                    <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                      <div className="h-full bg-cyan-400 rounded-full" style={{ width: `${Math.min(100, item.det_pct)}%` }} />
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="flex justify-between text-[10px] mb-0.5">
+                                      <span className="text-purple-300 font-bold">IA</span>
+                                      <span className="text-purple-200 font-black">{item.ia_pct}%</span>
+                                    </div>
+                                    <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                      <div className="h-full bg-purple-500 rounded-full" style={{ width: `${Math.min(100, item.ia_pct)}%` }} />
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="mt-2 pt-2 border-t border-[#1E293B] flex items-center justify-between text-[10px]">
+                                  <span className={`font-bold ${Math.abs(item.diff_pts) <= 5 ? 'text-slate-400' : item.diff_pts > 0 ? 'text-amber-400' : 'text-sky-400'}`}>
+                                    Δ {item.diff_pts > 0 ? `+${item.diff_pts}` : item.diff_pts} pts
+                                  </span>
+                                  <span className="text-slate-400">
+                                    <strong className="text-amber-300">{item.fp}</strong> FP · <strong className="text-sky-300">{item.fn}</strong> FN
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
-              ) : (
-                <div className="py-10 text-center text-xs text-slate-400 bg-[#0B0F19]/50 rounded-xl">
-                  Sin infracciones legales tipificadas en este filtro.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* TAB 2: ACUERDOS, MOTIVOS & POSTURAS                                     */}
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'acuerdos' && totalAuditadas > 0 && (
-        <div ref={chartsRef} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="bg-[#141D2F] border border-[#283548] rounded-2xl p-5 shadow-xl flex flex-col justify-between">
-            <div>
-              <h3 className="text-sm font-extrabold text-white mb-1 flex items-center gap-2">
-                <AppleEmoji emoji="🤝" size={15} /> Desenlace de la Negociación
-              </h3>
-              <p className="text-xs text-slate-400 mb-3">Clasificación semántica real del acuerdo.</p>
-              <div className="h-56">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={dataDonutAcuerdos} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={55} outerRadius={85} paddingAngle={4}>
-                      {dataDonutAcuerdos.map((entry, idx) => <Cell key={idx} fill={entry.color} stroke="#0B0F19" strokeWidth={2} />)}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{ backgroundColor: '#0B0F19', borderColor: '#334155', borderRadius: '12px', fontSize: '12px' }}
-                      formatter={(v, name, props) => [`${v} (${props.payload.porcentaje}%)`, name]}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2 pt-3 border-t border-[#283548]">
-              {dataDonutAcuerdos.map((item, idx) => (
-                <div key={idx} className="flex items-center justify-between text-[11px] font-bold p-1.5 rounded-lg bg-[#0B0F19]">
-                  <span className="flex items-center gap-1.5 truncate pr-1">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-                    <span className="text-slate-300 truncate">{item.name}</span>
-                  </span>
-                  <span className="text-white font-mono">{item.porcentaje}%</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="lg:col-span-2 bg-[#141D2F] border border-[#283548] rounded-2xl p-5 shadow-xl">
-            <h3 className="text-sm font-extrabold text-white mb-1 flex items-center gap-2">
-              <AppleEmoji emoji="🎯" size={15} /> Motivos de No Pago &amp; Postura del Cliente
-            </h3>
-            <p className="text-xs text-slate-400 mb-3">Objeciones contextuales extraídas por Qwen 2.5.</p>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={dataBarrasMotivos} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" horizontal={false} />
-                  <XAxis type="number" stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} />
-                  <YAxis dataKey="name" type="category" stroke="#6b7280" tick={{ fontSize: 10, fill: '#d1d5db', fontWeight: 'bold' }} width={115} />
-                  <Tooltip
-                    contentStyle={{ backgroundColor: '#0B0F19', borderColor: '#334155', borderRadius: '12px', fontSize: '12px' }}
-                    formatter={(v, _, p) => [`${v} (${p.payload.porcentaje}%)`, 'Llamadas']}
-                  />
-                  <Bar dataKey="cantidad" radius={[0, 8, 8, 0]} barSize={20}>
-                    {dataBarrasMotivos.map((_, index) => <Cell key={index} fill={COLORES_MOTIVOS[index % COLORES_MOTIVOS.length]} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* BANDEJA PRIORIZADA DE HALLAZGOS / EXPLORADOR (VISIBLE EN TAB 1 Y TAB 3) */}
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {(activeTab === 'alertas' || activeTab === 'explorador') && totalAuditadas > 0 && (
-        <div ref={bandejaRef} className="bg-[#141D2F] border border-[#283548] rounded-2xl shadow-xl overflow-hidden scroll-mt-6">
-          <div className="p-4 border-b border-[#283548] flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 bg-[#111827]/70">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { id: 'alertas', label: '🚨 Solo Alertas y Errores' },
-                { id: 'escaladas', label: '🧠 Escaladas Capa 1+2' },
-                { id: 'riesgo', label: '⚖️ Ley / Riesgo' },
-                { id: 'baja_calidad', label: '📉 Nota < 70%' },
-                { id: 'todos', label: '📋 Todas (incl. Correctas)' },
-                { id: 'firmes', label: '🤝 Firmes' },
-                { id: 'cesante', label: '💼 Cesantía' },
-              ].map((btn) => (
-                <button
-                  key={btn.id}
-                  onClick={() => {
-                    setFiltroRapido(btn.id);
-                    if (btn.id !== 'riesgo') setTipoRiesgoSel('');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
-                    filtroRapido === btn.id
-                      ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
-                      : 'bg-[#0B0F19] text-slate-400 border-[#283548] hover:text-white'
-                  }`}
-                >
-                  {btn.label}
-                </button>
-              ))}
-              {tipoRiesgoSel && (
-                <button
-                  onClick={() => setTipoRiesgoSel('')}
-                  className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-red-500/20 text-red-200 border border-red-400/50 cursor-pointer"
-                >
-                  ✕ {tipoRiesgoSel}
-                </button>
-              )}
-            </div>
-
-            <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full lg:w-auto">
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar ejecutivo, RUT, fono o texto..."
-                className="w-full lg:w-64 bg-[#0B0F19] border border-[#283548] rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500"
-              />
-              {searchQuery && (
-                <button type="button" onClick={handleClearSearch} className="text-xs text-rose-400 font-bold">✕</button>
-              )}
-              <button type="submit" className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold">
-                Buscar
-              </button>
-            </form>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[#0B0F19] text-slate-400 uppercase tracking-wider text-[10px] font-black border-b border-[#283548]">
-                  <th className="p-3.5 pl-4">Fecha / Contacto</th>
-                  <th className="p-3.5">Ejecutivo &amp; Cartera</th>
-                  <th className="p-3.5 text-center">Nota IA</th>
-                  <th className="p-3.5">Ítems Fallados (Pauta 7)</th>
-                  <th className="p-3.5">Alerta / Riesgo</th>
-                  <th className="p-3.5">Hallazgo / Coaching</th>
-                  <th className="p-3.5 text-center pr-4">Expediente</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#283548]/50">
-                {cargando ? (
-                  <tr>
-                    <td colSpan="7" className="p-10 text-center text-xs text-purple-300 font-bold animate-pulse">
-                      Consultando hallazgos de Auditoría IA...
-                    </td>
-                  </tr>
-                ) : llamadas.length === 0 ? (
-                  <tr>
-                    <td colSpan="7" className="p-10 text-center text-xs text-slate-400">
-                      No hay llamadas en esta categoría de filtro. Prueba cambiar a "Todas (incl. Correctas)".
-                    </td>
-                  </tr>
-                ) : (
-                  llamadas.map((row) => {
-                    const esAlerta = Number(row.infraccion_ley) === 1 || (row.tipo_riesgo && row.tipo_riesgo !== 'Ninguno' && !String(row.tipo_riesgo).includes('|'));
-                    const nota = Number(row.nota_calidad_ia || 0);
-                    const fallosArr = String(row.items_fallados || '')
-                      .split(',')
-                      .map((s) => s.trim())
-                      .filter((s) => s && s !== 'Ninguno' && s !== 'Audio breve / Sin contacto efectivo');
-
-                    return (
-                      <tr key={row.rowid_transcripcion} onClick={() => abrirFicha(row.rowid_transcripcion)} className="hover:bg-white/[0.03] transition-colors cursor-pointer">
-                        <td className="p-3 pl-4 whitespace-nowrap">
-                          <div className="font-mono font-bold text-white">{row.fecha_gestion}</div>
-                          <div className="text-[10px] text-slate-400 font-mono">{row.codigo_contacto} · {row.duracion_audio}</div>
-                        </td>
-                        <td className="p-3 min-w-[160px]">
-                          <div className="font-bold text-white leading-tight">{row.nombre_ejecutivo}</div>
-                          <div className="text-[10px] text-purple-300 font-semibold">{row.empresa}</div>
-                        </td>
-                        <td className="p-3 text-center whitespace-nowrap">
-                          <span className={`font-mono font-black text-sm ${nota >= 80 ? 'text-emerald-400' : nota >= 65 ? 'text-amber-300' : 'text-rose-400'}`}>
-                            {nota.toFixed(0)}%
-                          </span>
-                          <div className="text-[10px] text-slate-400 font-mono">{row.puntos_obtenidos}/{row.puntos_maximos}</div>
-                        </td>
-                        <td className="p-3 max-w-[230px]">
-                          {fallosArr.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {fallosArr.slice(0, 3).map((fk) => (
-                                <span key={fk} className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[10px] font-semibold">
-                                  {(NOMBRES_ITEMS_CHECKLIST[fk] || fk).replace(/^\d+\.\s*/, '')}
-                                </span>
-                              ))}
-                              {fallosArr.length > 3 && <span className="text-[10px] text-rose-300 font-bold">+{fallosArr.length - 3}</span>}
+                {/* 5. Riesgos & Ley 19.628 (5 Variables: Gráfica + Mini-tarjetas) */}
+                <div className="bg-[#141D2F] border border-rose-500/30 rounded-2xl p-4 shadow-lg space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-white">Riesgos &amp; Ley 19.628 — 5 Variables (Det vs IA)</h3>
+                      <p className="text-[11px] text-slate-400">Comparación de alertas legales y operativas entre reglas léxicas y detección contextual.</p>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] font-bold">
+                      <span className="flex items-center gap-1.5 text-cyan-300"><span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block" /> Determinista</span>
+                      <span className="flex items-center gap-1.5 text-purple-300"><span className="w-2.5 h-2.5 rounded-sm bg-purple-500 inline-block" /> IA</span>
+                    </div>
+                  </div>
+                  {renderDeltaBarChart(contraste.riesgos_5 || [], { heightClass: 'h-48', angle: 0, bottom: 5, maxBarSize: 24 })}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    {(contraste.riesgos_5 || []).map((rk) => {
+                      const selected = contrasteVarSel === rk.key;
+                      return (
+                        <div
+                          key={rk.key}
+                          onClick={() => { setContrasteVarSel(selected ? '' : rk.key); setVarModalKey(rk.key); }}
+                          className={`p-3 rounded-xl bg-[#0B0F19] border transition-all cursor-pointer ${selected ? 'border-rose-400 ring-1 ring-rose-400/50' : 'border-[#283548] hover:border-rose-500/50'}`}
+                        >
+                          <div className="flex items-start justify-between gap-1">
+                            <div>
+                              <div className="text-xs font-extrabold text-white">{rk.label}</div>
+                              <div className="text-[10px] font-mono text-slate-500">{rk.key}</div>
                             </div>
-                          ) : (
-                            <span className="text-[10px] text-emerald-400 font-bold">7/7 Cumple ✓</span>
-                          )}
-                        </td>
-                        <td className="p-3 whitespace-nowrap">
-                          {esAlerta ? (
-                            <span className="px-2 py-0.5 rounded-lg bg-red-500/20 text-red-300 border border-red-500/40 text-[10px] font-bold">
-                              {row.tipo_riesgo && row.tipo_riesgo !== 'Ninguno' ? row.tipo_riesgo : 'Infracción Ley'}
+                            <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${rk.concordancia_pct >= 90 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                              {rk.concordancia_pct}%
                             </span>
-                          ) : (
-                            <span className="text-[10px] text-slate-500">Sin alerta</span>
-                          )}
-                        </td>
-                        <td className="p-3 max-w-[260px]">
-                          <p className="text-[11px] text-slate-300 line-clamp-2">{row.justificacion_ia || row.resumen_ejecutivo}</p>
-                        </td>
-                        <td className="p-3 text-center pr-4">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); abrirFicha(row.rowid_transcripcion); }}
-                            className="px-3 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 text-[11px] font-bold transition-all cursor-pointer"
-                          >
-                            Ficha 360°
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                          </div>
+                          <div className="mt-2.5 grid grid-cols-2 gap-2 text-center">
+                            <div className="p-1.5 rounded-lg bg-[#141D2F] border border-[#1E293B]">
+                              <div className="text-[9px] text-cyan-300 font-bold uppercase">Det</div>
+                              <div className="text-sm font-black text-white">{rk.det_q}</div>
+                              <div className="text-[10px] text-slate-400">{rk.det_pct}%</div>
+                            </div>
+                            <div className="p-1.5 rounded-lg bg-[#141D2F] border border-[#1E293B]">
+                              <div className="text-[9px] text-purple-300 font-bold uppercase">IA</div>
+                              <div className="text-sm font-black text-white">{rk.ia_q}</div>
+                              <div className="text-[10px] text-slate-400">{rk.ia_pct}%</div>
+                            </div>
+                          </div>
+                          <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+                            <span>FP: <strong className="text-amber-300">{rk.fp}</strong></span>
+                            <span>FN: <strong className="text-rose-300">{rk.fn}</strong></span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
 
-          {pagination.totalPages > 1 && (
-            <div className="p-4 border-t border-[#283548] flex items-center justify-between text-xs text-slate-400">
-              <span>
-                Mostrando página <b className="text-white">{pagination.page}</b> de <b className="text-white">{pagination.totalPages}</b> ({Number(pagination.total).toLocaleString('es-CL')} casos)
-              </span>
-              <div className="flex items-center gap-2">
+                {/* 6. Motivos de No Pago (12 Variables: Gráfica + Tarjetas Det vs IA) */}
+                <div className="bg-[#141D2F] border border-amber-500/30 rounded-2xl p-4 shadow-lg space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-white">Motivos de No Pago — 12 Categorías (Det vs IA)</h3>
+                      <p className="text-[11px] text-slate-400">Concordancia exacta: <strong className="text-purple-300">{contraste.kpis.concordancia_motivos_pct ?? 0}%</strong> sobre {contraste.kpis.total_comparadas} llamadas. Haz clic en una tarjeta para filtrar.</p>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] font-bold">
+                      <span className="flex items-center gap-1.5 text-cyan-300"><span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block" /> Determinista</span>
+                      <span className="flex items-center gap-1.5 text-purple-300"><span className="w-2.5 h-2.5 rounded-sm bg-purple-500 inline-block" /> IA</span>
+                    </div>
+                  </div>
+                  {renderDeltaBarChart(contraste.motivos_12 || [], { heightClass: 'h-56', angle: -28, bottom: 28, maxBarSize: 18 })}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+                    {(contraste.motivos_12 || []).map((m) => {
+                      const selected = contrasteVarSel === m.key;
+                      return (
+                        <div
+                          key={m.key}
+                          onClick={() => { setContrasteVarSel(selected ? '' : m.key); setVarModalKey(m.key); }}
+                          className={`p-3 rounded-xl bg-[#0B0F19] border transition-all cursor-pointer ${selected ? 'border-amber-400 ring-1 ring-amber-400/50' : 'border-[#283548] hover:border-amber-500/50'}`}
+                        >
+                          <div className="flex items-start justify-between gap-1">
+                            <div>
+                              <div className="text-xs font-extrabold text-white leading-tight">{m.label}</div>
+                              <div className="text-[10px] font-mono text-slate-500">{m.key}</div>
+                            </div>
+                            <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black shrink-0 ${m.concordancia_pct >= 90 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                              {m.concordancia_pct}%
+                            </span>
+                          </div>
+                          <div className="mt-2.5 grid grid-cols-2 gap-2 text-center">
+                            <div className="p-1.5 rounded-lg bg-[#141D2F] border border-[#1E293B]">
+                              <div className="text-[9px] text-cyan-300 font-bold uppercase">Det</div>
+                              <div className="text-sm font-black text-white">{m.det_q}</div>
+                              <div className="text-[10px] text-slate-400">{m.det_pct}%</div>
+                            </div>
+                            <div className="p-1.5 rounded-lg bg-[#141D2F] border border-[#1E293B]">
+                              <div className="text-[9px] text-purple-300 font-bold uppercase">IA</div>
+                              <div className="text-sm font-black text-white">{m.ia_q}</div>
+                              <div className="text-[10px] text-slate-400">{m.ia_pct}%</div>
+                            </div>
+                          </div>
+                          <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+                            <span>FP: <strong className="text-amber-300">{m.fp}</strong></span>
+                            <span>FN: <strong className="text-sky-300">{m.fn}</strong></span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 5b. Emociones 6 (Gráfica + Mini-tarjetas) */}
+                {(contraste.emociones_6 || []).length > 0 && (
+                  <div className="bg-[#141D2F] border border-violet-500/30 rounded-2xl p-4 shadow-lg space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-white">Emociones &amp; Empatía — 6 Variables (Det vs IA)</h3>
+                        <p className="text-[11px] text-slate-400">Detección contextual de emociones del cliente y empatía del ejecutivo.</p>
+                      </div>
+                      <div className="flex items-center gap-3 text-[11px] font-bold">
+                        <span className="flex items-center gap-1.5 text-cyan-300"><span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block" /> Determinista</span>
+                        <span className="flex items-center gap-1.5 text-purple-300"><span className="w-2.5 h-2.5 rounded-sm bg-purple-500 inline-block" /> IA</span>
+                      </div>
+                    </div>
+                    {renderDeltaBarChart(contraste.emociones_6 || [], { heightClass: 'h-48', angle: 0, bottom: 5, maxBarSize: 24 })}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                      {(contraste.emociones_6 || []).map((em) => (
+                        <div
+                          key={em.key}
+                          onClick={() => { setContrasteVarSel(contrasteVarSel === em.key ? '' : em.key); setVarModalKey(em.key); }}
+                          className={`p-3 rounded-xl bg-[#0B0F19] border transition-all cursor-pointer ${contrasteVarSel === em.key ? 'border-violet-400 ring-1 ring-violet-400/50' : 'border-[#283548] hover:border-violet-500/50'}`}
+                        >
+                          <div className="flex items-start justify-between gap-1">
+                            <div className="text-xs font-extrabold text-white leading-tight">{em.label}</div>
+                            <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${em.concordancia_pct >= 85 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                              {em.concordancia_pct}%
+                            </span>
+                          </div>
+                          <div className="mt-2 flex items-center justify-between text-[11px]">
+                            <span className="text-cyan-300">Det: <strong>{em.det_q}</strong> ({em.det_pct}%)</span>
+                            <span className="text-purple-300">IA: <strong>{em.ia_q}</strong> ({em.ia_pct}%)</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 5c. Capa 5: Solo Recomendaciones cuando el Determinista Falla */}
+                {(contraste.mejoras_determinista || []).length > 0 && (
+                  <div className="bg-[#141D2F] border border-amber-500/30 rounded-2xl shadow-xl overflow-hidden">
+                    <div className="px-4 py-3 border-b border-[#283548] bg-[#111827]/70 flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-amber-300">🛠️ Capa 5 — Recomendaciones cuando el Modelo Determinista Falla (diccionarios.py)</h3>
+                        <p className="text-[11px] text-slate-400">Solo muestra variables donde la IA verificada detectó fallos del Determinista, con la acción exacta para corregir diccionarios.py.</p>
+                      </div>
+                      <span className="text-[11px] font-bold text-slate-400">{contraste.mejoras_determinista.length} variables con ajuste</span>
+                    </div>
+                    <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-[#0B0F19] text-slate-400 uppercase text-[10px] sticky top-0">
+                          <tr>
+                            <th className="px-3 py-2">Variable</th>
+                            <th className="px-3 py-2">Bloque</th>
+                            <th className="px-3 py-2">Acción Sugerida</th>
+                            <th className="px-3 py-2 text-right">Casos (FP / FN)</th>
+                            <th className="px-3 py-2">Indicaciones / Frases Detectadas</th>
+                            <th className="px-3 py-2">Ejemplos</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#1E293B]">
+                          {contraste.mejoras_determinista.map((m) => (
+                            <tr key={m.variable} className="hover:bg-[#1A2438]/70">
+                              <td className="px-3 py-2 font-extrabold text-white font-mono">{m.variable}</td>
+                              <td className="px-3 py-2 text-slate-400">{m.bloque}</td>
+                              <td className="px-3 py-2">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${m.fn >= m.fp ? 'bg-sky-500/20 text-sky-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                                  {m.fn >= m.fp ? 'Agregar / Ampliar FN' : 'Acotar / Excluir FP'}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right font-bold text-slate-200">
+                                {m.casos} <span className="text-[10px] text-slate-400 font-normal">({m.fp} FP · {m.fn} FN)</span>
+                              </td>
+                              <td className="px-3 py-2 text-[11px] text-slate-300 max-w-md">
+                                {(m.sugerencias || []).join(' · ') || 'Revisar casos divergentes'}
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="flex flex-wrap gap-1">
+                                  {(m.rowids || []).slice(0, 3).map((rid) => (
+                                    <button
+                                      key={rid}
+                                      onClick={() => abrirFicha(rid)}
+                                      className="px-1.5 py-0.5 rounded bg-[#0B0F19] border border-[#283548] hover:border-purple-400 text-[10px] text-purple-300 cursor-pointer font-mono"
+                                    >
+                                      #{rid}
+                                    </button>
+                                  ))}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* 7. Ranking Completo de Calibración por Ejecutivo (Todas las Variables) + Cartera */}
+                <div className="space-y-4">
+                  <div className="bg-[#141D2F] border border-[#283548] rounded-2xl shadow-xl overflow-hidden">
+                    <div className="px-4 py-3 border-b border-[#283548] bg-[#111827]/70 flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-white">Calibración por Ejecutivo — Todas las Variables (Mayor Desvío Det vs IA)</h3>
+                        <p className="text-[11px] text-slate-400">Incluye Calidad QA, COPA, Riesgos, Motivos, Emociones, dictámenes de Capa 4 y las variables con mayor discrepancia por ejecutivo.</p>
+                      </div>
+                      <span className="text-[11px] font-bold text-slate-400">{(contraste.por_ejecutivo || []).length} ejecutivos</span>
+                    </div>
+                    <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-[#0B0F19] text-slate-400 uppercase text-[10px] sticky top-0">
+                          <tr>
+                            <th className="px-3 py-2.5">Ejecutivo</th>
+                            <th className="px-3 py-2.5 text-right">N</th>
+                            <th className="px-3 py-2.5 text-right">QA Det %</th>
+                            <th className="px-3 py-2.5 text-right">QA IA %</th>
+                            <th className="px-3 py-2.5 text-right">Δ QA</th>
+                            <th className="px-3 py-2.5 text-right">Concord.</th>
+                            <th className="px-3 py-2.5 text-right">COPA (Det/IA)</th>
+                            <th className="px-3 py-2.5 text-right">Riesgos (Det/IA)</th>
+                            <th className="px-3 py-2.5 text-right">Motivos %</th>
+                            <th className="px-3 py-2.5 text-right">Emoc. (Det/IA)</th>
+                            <th className="px-3 py-2.5 text-right">Capa 4 (C1/C3)</th>
+                            <th className="px-3 py-2.5">Variables con Desvío</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#1E293B]">
+                          {(contraste.por_ejecutivo || []).map((ej) => (
+                            <tr key={ej.ejecutivo} className="hover:bg-[#1A2438]/70">
+                              <td className="px-3 py-2 font-semibold text-white whitespace-nowrap">{ej.ejecutivo}</td>
+                              <td className="px-3 py-2 text-right text-slate-400">{ej.n}</td>
+                              <td className="px-3 py-2 text-right font-bold text-cyan-300">{ej.nota_det}%</td>
+                              <td className="px-3 py-2 text-right font-bold text-purple-300">{ej.nota_ia}%</td>
+                              <td className={`px-3 py-2 text-right font-black ${Math.abs(ej.delta_nota) >= 20 ? 'text-rose-400' : 'text-amber-300'}`}>
+                                {ej.delta_nota > 0 ? `+${ej.delta_nota}` : ej.delta_nota}
+                              </td>
+                              <td className="px-3 py-2 text-right font-bold text-emerald-300">{ej.concordancia_pct}%</td>
+                              <td className="px-3 py-2 text-right text-[11px] whitespace-nowrap">
+                                {ej.copa_n > 0 ? (
+                                  <span><span className="text-cyan-300">{ej.copa_det_pct}%</span> / <span className="text-purple-300">{ej.copa_ia_pct}%</span></span>
+                                ) : <span className="text-slate-500">—</span>}
+                              </td>
+                              <td className="px-3 py-2 text-right text-[11px] whitespace-nowrap">
+                                <span className="text-cyan-300">{ej.riesgo_det_q}</span> / <span className="text-purple-300">{ej.riesgo_ia_q}</span>
+                                <span className="text-slate-500 ml-1">({ej.riesgo_fp}FP/{ej.riesgo_fn}FN)</span>
+                              </td>
+                              <td className="px-3 py-2 text-right font-bold text-purple-300">{ej.motivo_concord_pct}%</td>
+                              <td className="px-3 py-2 text-right text-[11px] whitespace-nowrap">
+                                <span className="text-cyan-300">{ej.emocion_det_q}</span> / <span className="text-purple-300">{ej.emocion_ia_q}</span>
+                              </td>
+                              <td className="px-3 py-2 text-right text-[11px] whitespace-nowrap">
+                                <span className="text-cyan-300">{ej.capa1_gana}</span> / <span className="text-purple-300">{ej.capa3_gana}</span>
+                              </td>
+                              <td className="px-3 py-2 text-[11px] text-slate-300 max-w-xs truncate" title={(ej.top_vars_discrepantes || []).join(', ')}>
+                                {(ej.top_vars_discrepantes || []).join(', ') || '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div className="bg-[#141D2F] border border-[#283548] rounded-2xl shadow-xl overflow-hidden">
+                    <div className="px-4 py-3 border-b border-[#283548] bg-[#111827]/70">
+                      <h3 className="text-sm font-extrabold text-white">Desvío por Cartera</h3>
+                      <p className="text-[11px] text-slate-400">Calibración por empresa mandante.</p>
+                    </div>
+                    <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-[#0B0F19] text-slate-400 uppercase text-[10px] sticky top-0">
+                          <tr>
+                            <th className="px-3 py-2">Cartera</th>
+                            <th className="px-3 py-2 text-right">N</th>
+                            <th className="px-3 py-2 text-right">Det %</th>
+                            <th className="px-3 py-2 text-right">IA %</th>
+                            <th className="px-3 py-2 text-right">Δ</th>
+                            <th className="px-3 py-2 text-right">Concord. %</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#1E293B]">
+                          {(contraste.por_empresa || []).map((em) => (
+                            <tr key={em.empresa} className="hover:bg-[#1A2438]/70">
+                              <td className="px-3 py-2 font-semibold text-white">{em.empresa}</td>
+                              <td className="px-3 py-2 text-right text-slate-400">{em.n}</td>
+                              <td className="px-3 py-2 text-right text-cyan-300">{em.nota_det}%</td>
+                              <td className="px-3 py-2 text-right text-purple-300">{em.nota_ia}%</td>
+                              <td className="px-3 py-2 text-right font-bold text-amber-300">{em.delta_nota > 0 ? `+${em.delta_nota}` : em.delta_nota}</td>
+                              <td className="px-3 py-2 text-right font-bold text-emerald-300">{em.concordancia_pct}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 8. Bandeja Interactiva de Casos Divergentes */}
+                <div className="bg-[#141D2F] border border-[#283548] rounded-2xl shadow-xl overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[#283548] bg-[#111827]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-white">
+                        Casos con Mayor Divergencia ({divergentesFiltrados.length})
+                      </h3>
+                      <p className="text-[11px] text-slate-400">Haz clic en cualquier llamada para abrir el expediente 360° y la transcripción.</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { id: 'todos', label: 'Todos' },
+                        { id: 'riesgo', label: 'Desvío Riesgo' },
+                        { id: 'delta20', label: '|Δ Nota| ≥ 20 pts' },
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          onClick={() => setContrasteFiltroDiv(f.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${contrasteFiltroDiv === f.id ? 'bg-purple-500/25 text-purple-200 border-purple-400/50' : 'bg-[#0B0F19] text-slate-400 border-[#283548]'}`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                      {contrasteVarSel && (
+                        <button
+                          onClick={() => setContrasteVarSel('')}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-200 border border-amber-400/50 cursor-pointer"
+                        >
+                          ✕ Variable: {contrasteVarSel}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-[#0B0F19] text-slate-400 uppercase text-[10px] sticky top-0">
+                        <tr>
+                          <th className="px-3 py-2.5">Fecha</th>
+                          <th className="px-3 py-2.5">Ejecutivo</th>
+                          <th className="px-3 py-2.5">Emp / Cont</th>
+                          <th className="px-3 py-2.5 text-right">Det %</th>
+                          <th className="px-3 py-2.5 text-right">IA %</th>
+                          <th className="px-3 py-2.5 text-right">Δ</th>
+                          <th className="px-3 py-2.5">Riesgos (Det vs IA)</th>
+                          <th className="px-3 py-2.5">Motivo (Det vs IA)</th>
+                          <th className="px-3 py-2.5">Ítems Discrepantes</th>
+                          <th className="px-3 py-2.5">Dictamen Capa 4</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1E293B]">
+                        {divergentesFiltrados.map((d) => (
+                          <tr
+                            key={d.rowid_transcripcion}
+                            onClick={() => abrirFicha(d.rowid_transcripcion)}
+                            className="hover:bg-[#1E293B]/80 cursor-pointer transition-colors"
+                          >
+                            <td className="px-3 py-2 font-mono text-slate-300">{d.fecha_gestion}</td>
+                            <td className="px-3 py-2 font-semibold text-white">{d.nombre_ejecutivo}</td>
+                            <td className="px-3 py-2 text-slate-400">{d.empresa} · {d.codigo_contacto}</td>
+                            <td className="px-3 py-2 text-right font-bold text-cyan-300">{d.nota_det}%</td>
+                            <td className="px-3 py-2 text-right font-bold text-purple-300">{d.nota_ia}%</td>
+                            <td className={`px-3 py-2 text-right font-black ${d.delta_nota > 0 ? 'text-amber-400' : 'text-indigo-400'}`}>
+                              {d.delta_nota > 0 ? `+${d.delta_nota}` : d.delta_nota}
+                            </td>
+                            <td className="px-3 py-2 text-[11px]">
+                              <span className="text-cyan-300">{d.det_riesgos?.length ? d.det_riesgos.join(', ') : '—'}</span>
+                              <span className="mx-1 text-slate-500">vs</span>
+                              <span className="text-purple-300">{d.ia_riesgos?.length ? d.ia_riesgos.join(', ') : '—'}</span>
+                            </td>
+                            <td className="px-3 py-2 text-[11px]">
+                              <span className="text-cyan-300">{d.motivo_det}</span>
+                              <span className="mx-1 text-slate-500">vs</span>
+                              <span className="text-purple-300">{d.motivo_ia}</span>
+                            </td>
+                            <td className="px-3 py-2 text-[11px] text-slate-300 max-w-xs truncate" title={(d.items_discrepantes || []).join(', ')}>
+                              {(d.items_discrepantes || []).join(', ') || '—'}
+                            </td>
+                            <td className="px-3 py-2 text-[11px] max-w-sm">
+                              {(d.capa4_dictamen || []).length > 0 ? (
+                                <div className="space-y-0.5">
+                                  {(d.capa4_dictamen || []).slice(0, 2).map((c, idx) => (
+                                    <div key={idx} className="truncate" title={`${c.variable}: ${c.ganador} — ${c.razon}${c.ajuste_determinista && c.ajuste_determinista !== 'OK' ? ' | Ajuste: ' + c.ajuste_determinista : ''}`}>
+                                      <span className={`font-bold ${c.ganador === 'CAPA_3' ? 'text-purple-300' : c.ganador === 'CAPA_1' ? 'text-cyan-300' : 'text-slate-400'}`}>
+                                        {c.variable}→{c.ganador}
+                                      </span>
+                                      <span className="text-slate-400 ml-1">{c.razon}</span>
+                                      {c.ajuste_determinista && c.ajuste_determinista !== 'OK' && (
+                                        <span className="text-amber-300 ml-1">({c.ajuste_determinista})</span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : <span className="text-slate-500">—</span>}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      {/* ========================================================================= */}
+      {/* MODAL DE DETALLE POR VARIABLE (POR QUÉ DE LAS DIFERENCIAS)               */}
+      {/* ========================================================================= */}
+      {varModalKey && contraste && createPortal((() => {
+        const allVars = [
+          ...(contraste.pauta_16 || []),
+          ...(contraste.riesgos_5 || []),
+          ...(contraste.motivos_12 || []),
+          ...(contraste.emociones_6 || [])
+        ];
+        const meta = allVars.find((v) => v.key === varModalKey) || { key: varModalKey, label: varModalKey };
+        const detVar = (contraste.detalle_por_variable || {})[varModalKey] || { capa1_gana: 0, capa3_gana: 0, ambiguo: 0, casos: [] };
+        const mejoraVar = (contraste.mejoras_determinista || []).find((m) => m.variable === varModalKey);
+
+        return (
+          <div className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md">
+            <div className="bg-[#141D2F] border border-purple-500/40 rounded-3xl w-full max-w-4xl max-h-[88vh] overflow-hidden shadow-2xl flex flex-col">
+              <div className="px-6 py-4 border-b border-[#283548] bg-[#111827] flex items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-300 text-[10px] font-mono font-bold">{meta.key}</span>
+                    {meta.fase && <span className="text-[11px] text-slate-400">{meta.fase}</span>}
+                  </div>
+                  <h3 className="text-lg font-extrabold text-white mt-0.5">{meta.label} — Por qué de las diferencias (Det vs IA)</h3>
+                </div>
                 <button
-                  disabled={pagination.page <= 1}
-                  onClick={() => fetchData(pagination.page - 1)}
-                  className="px-3 py-1.5 rounded-xl bg-[#0B0F19] border border-[#283548] text-white disabled:opacity-40 cursor-pointer"
+                  onClick={() => setVarModalKey(null)}
+                  className="px-3 py-1.5 rounded-xl bg-[#0B0F19] border border-[#283548] hover:border-rose-400 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
                 >
-                  ◀ Anterior
-                </button>
-                <button
-                  disabled={pagination.page >= pagination.totalPages}
-                  onClick={() => fetchData(pagination.page + 1)}
-                  className="px-3 py-1.5 rounded-xl bg-[#0B0F19] border border-[#283548] text-white disabled:opacity-40 cursor-pointer"
-                >
-                  Siguiente ▶
+                  ✕ Cerrar
                 </button>
               </div>
+
+              <div className="p-5 overflow-y-auto space-y-4">
+                {/* Resumen Comparativo */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  <div className="p-3 rounded-xl bg-[#0B0F19] border border-[#283548]">
+                    <div className="text-[10px] text-cyan-300 font-bold uppercase">Determinista</div>
+                    <div className="text-xl font-black text-white">{meta.det_pct ?? 0}%</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#0B0F19] border border-[#283548]">
+                    <div className="text-[10px] text-purple-300 font-bold uppercase">Auditoría IA</div>
+                    <div className="text-xl font-black text-white">{meta.ia_pct ?? 0}%</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#0B0F19] border border-[#283548]">
+                    <div className="text-[10px] text-emerald-300 font-bold uppercase">Concordancia</div>
+                    <div className="text-xl font-black text-emerald-400">{meta.concordancia_pct ?? 0}%</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#0B0F19] border border-[#283548]">
+                    <div className="text-[10px] text-amber-300 font-bold uppercase">FP / FN</div>
+                    <div className="text-sm font-black text-white mt-1">
+                      <span className="text-amber-300">{meta.fp ?? 0} FP</span> · <span className="text-sky-300">{meta.fn ?? 0} FN</span>
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#0B0F19] border border-[#283548]">
+                    <div className="text-[10px] text-indigo-300 font-bold uppercase">Árbitro Capa 4 (Quién Acertó)</div>
+                    <div className="text-xs font-black text-white mt-1">
+                      <span className="text-cyan-300">Det: {detVar.capa1_gana}</span> · <span className="text-purple-300">IA: {detVar.capa3_gana}</span>
+                      {detVar.ambiguo > 0 && <span className="text-slate-400"> · Amb: {detVar.ambiguo}</span>}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Recomendación de mejora para Determinista */}
+                {mejoraVar && (
+                  <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-1">
+                    <div className="text-xs font-extrabold text-amber-300">🛠️ Recomendación Capa 4 para diccionarios.py ({mejoraVar.tipo})</div>
+                    <div className="text-xs text-slate-200">{(mejoraVar.sugerencias || []).join(' · ')}</div>
+                  </div>
+                )}
+
+                {/* Listado de Casos Discrepantes */}
+                <div className="bg-[#0B0F19] border border-[#283548] rounded-2xl overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-[#283548] text-xs font-bold text-slate-300 flex items-center justify-between">
+                    <span>Casos con Discrepancia en {meta.key} ({detVar.casos.length})</span>
+                    <span className="text-[11px] font-normal text-slate-400">Clic en &quot;Ver 360°&quot; para abrir la transcripción</span>
+                  </div>
+                  {detVar.casos.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-emerald-400">
+                      Sin discrepancias registradas en {meta.key} para este período.
+                    </div>
+                  ) : (
+                    <div className="max-h-96 overflow-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="sticky top-0 z-10 bg-[#141D2F] text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-[#283548]">
+                          <tr>
+                            <th className="px-3 py-2.5 whitespace-nowrap">Caso / Fecha</th>
+                            <th className="px-3 py-2.5">Ejecutivo / Cartera</th>
+                            <th className="px-2.5 py-2.5 text-center w-14">Det</th>
+                            <th className="px-2.5 py-2.5 text-center w-14">IA</th>
+                            <th className="px-3 py-2.5 text-center whitespace-nowrap">Veredicto</th>
+                            <th className="px-3 py-2.5">Evidencia y Ajuste</th>
+                            <th className="px-3 py-2.5 text-right w-24">Detalle</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#1E293B]">
+                          {detVar.casos.map((c) => (
+                            <tr key={`${c.rowid_transcripcion}-${c.det}-${c.ia}`} className="hover:bg-[#141D2F]/80 transition-colors align-top">
+                              <td className="px-3 py-2.5 whitespace-nowrap">
+                                <div className="font-mono font-bold text-slate-200">#{c.rowid_transcripcion}</div>
+                                <div className="text-[10px] font-mono text-slate-500">{c.fecha_gestion}</div>
+                              </td>
+                              <td className="px-3 py-2.5 min-w-[150px]">
+                                <div className="font-bold text-white leading-tight">{c.nombre_ejecutivo}</div>
+                                <div className="text-[10px] text-slate-400 mt-0.5">{c.empresa} · <span className="font-mono text-slate-300">{c.codigo_contacto}</span></div>
+                              </td>
+                              <td className="px-2.5 py-2.5 text-center">
+                                <span
+                                  title={`Determinista: ${c.det === 1 ? 'Sí' : 'No'}`}
+                                  className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-xs font-black ${
+                                    c.det === 1
+                                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                                      : 'bg-slate-800/80 text-slate-500 border border-slate-700/60'
+                                  }`}
+                                >
+                                  {c.det === 1 ? '✓' : '✕'}
+                                </span>
+                              </td>
+                              <td className="px-2.5 py-2.5 text-center">
+                                <span
+                                  title={`IA: ${c.ia === 1 ? 'Sí' : 'No'}`}
+                                  className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-xs font-black ${
+                                    c.ia === 1
+                                      ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40'
+                                      : 'bg-slate-800/80 text-slate-500 border border-slate-700/60'
+                                  }`}
+                                >
+                                  {c.ia === 1 ? '✓' : '✕'}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded-md font-bold text-[10px] ${
+                                    c.ganador === 'CAPA_3'
+                                      ? 'bg-purple-500/25 text-purple-200 border border-purple-500/30'
+                                      : c.ganador === 'CAPA_1'
+                                        ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-500/30'
+                                        : 'bg-slate-700/70 text-slate-300'
+                                  }`}
+                                >
+                                  {c.ganador === 'CAPA_3' ? 'Acertó IA' : c.ganador === 'CAPA_1' ? 'Acertó Det' : c.ganador === 'AMBIGUO' ? 'Ambiguo' : 'Pendiente'}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 text-[11px] text-slate-300 min-w-[220px]">
+                                {c.razon ? (
+                                  <div className="space-y-1">
+                                    <div>{c.razon}</div>
+                                    {c.ajuste_determinista && c.ajuste_determinista !== 'OK' && (
+                                      <div className="inline-block px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px]">
+                                        {c.ajuste_determinista}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-500">—</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                <button
+                                  onClick={() => abrirFicha(c.rowid_transcripcion)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 border border-purple-500/40 text-purple-200 text-[11px] font-bold cursor-pointer transition-colors"
+                                >
+                                  Ver 360°
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        );
+      })(), document.body)}
 
       {/* ========================================================================= */}
       {/* MODAL / DRAWER DE FICHA 360° DE AUDITORÍA IA                              */}

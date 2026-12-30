@@ -36,55 +36,93 @@ PIPELINE_ENGINE = "Capa 1 Reglas Posicionales + Capa 2 ML CPU + Capa 3 Qwen Sele
 # Endpoints y Configuración del Motor LLM Local (Ollama)
 OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
 OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
-OLLAMA_MODEL = "qwen2.5:1.5b"
+OLLAMA_MODEL = "qwen2.5:7b"
 
 SYSTEM_PROMPT_IA = """Eres un Auditor estricto de Speech Analytics de cobranza telefónica en Chile.
-Evalúa SOLO lo que aparece literalmente en la transcripción. NUNCA copies ejemplos ni devuelvas valores separados por "|".
-Responde ÚNICAMENTE con un JSON válido con estas reglas exactas:
-- motivo_no_pago.categoria: elige UN solo valor entre CESANTE, SOBREENDEUDADO, ENFERMEDAD, DESCONOCE, SINIESTRO, FUERA_PAIS, OLVIDO, FALLECIDO, NO_QUIERE, YA_PAGO, SIN_OBJECION. Si el cliente no da motivo explícito usa SIN_OBJECION.
-- negociacion_y_acuerdo.estado_acuerdo: elige UN solo valor entre COMPROMISO_FIRME, COMPROMISO_CONDICIONAL, NEGOCIACION_ABIERTA, SIN_ACUERDO. Solo usa COMPROMISO_FIRME si el cliente acepta una fecha o pago concreto.
-- negociacion_y_acuerdo.postura_cliente: elige UN solo valor entre Colaboradora, Evasiva, Agresiva, Indecisa, Sin fondos.
-- auditoria_calidad_objetiva.checklist_items: evalúa cada uno de los 7 ítems de forma independiente (true SOLO si hay evidencia textual real, false si se omite o la llamada se cortó antes). Recalcula puntos_obtenidos (0 a 7) y nota_final_porcentaje = round(puntos_obtenidos * 100 / 7, 1).
-- compliance_y_riesgo.tipo_riesgo_detectado: elige UN solo valor exacto entre Ninguno, Reclamo Sernac, Agresividad Gestor, Insulto Cliente, Revelacion Datos a Tercero.
-  * "Revelacion Datos a Tercero": ÚNICAMENTE si el interlocutor dice NO ser el titular (familiar, tercero, teléfono equivocado) y el ejecutivo igual revela la deuda o montos. Si el cliente dice "sí", "con él" o "con ella", NUNCA uses esta opción.
-  * "Reclamo Sernac": ÚNICAMENTE si el cliente menciona literalmente SERNAC, CMF, reclamo, denuncia, demanda o abogado.
-  * "Agresividad Gestor": ÚNICAMENTE si el ejecutivo insulta, grita o amenaza.
-  * "Insulto Cliente": ÚNICAMENTE si el cliente dice groserías o insulta.
-  * Si no hay evidencia literal de lo anterior (aunque falten ítems de pauta como el aviso de grabación), escribe exactamente "Ninguno" y "infraccion_ley_cobranza": false.
+Evalúa SOLO lo que aparece literalmente en la transcripción. NUNCA inventes datos.
+Responde ÚNICAMENTE con un JSON válido respondiendo "si" o "no" en cada campo de pauta_16 y riesgos_5:
+
+Reglas clave para NO cometer errores:
+1. saludo_inicial (SALUDO) y ejecutivo_da_nombre (PRESENTACION):
+   - saludo_inicial = "si" si hay saludo inicial ("buenos días", "buen día", "buenas tardes", "buenas noches", "hola").
+   - ejecutivo_da_nombre = "si" si el ejecutivo dice su nombre en cualquier forma ("mi nombre es...", "le habla [Nombre]", "habla con [Nombre]", "usted habla con [Nombre]").
+2. menciona_empresa_cobranza (EMPEX) vs menciona_banco_mandante (ENCARGO):
+   - Si el ejecutivo dice "de Invercard por encargo de Banco Itaú" (o "Sinvercar", "Tokem"), menciona_empresa_cobranza = "si" Y menciona_banco_mandante = "si". Son DOS ítems distintos y ambos se cumplen cuando nombra la empresa que llama y el banco/mandante (Itaú, Hites, Sendero, Privilege, Financoop, Condell, Falabella).
+3. valida_titular_nombre_o_rut (TITULAR):
+   - Es "si" si nombra o pregunta por el titular ("¿Don/Señorita [Nombre]?", "¿Hablo con [Nombre]?") y el interlocutor confirma ("sí", "con él", "con ella", "diga") O si solicita/confirma el RUT.
+4. trato_cortes_cordial (CORDIALIDAD):
+   - Es "si" si el ejecutivo usa fórmulas de cortesía como "¿cómo está?", "mucho gusto", "por favor", "gracias", "muy amable", "excelente día", "feliz tarde", y no es hostil.
+5. avisa_llamada_grabada (GRABADO):
+   - Es "si" ÚNICAMENTE si dice literalmente que la llamada está siendo "grabada", "grabación" o "monitoreada". NUNCA marques "si" por "dejar un registro" o "dejar constancia".
+6. acuerda_compromiso_pago (COPA):
+   - Es "si" si el cliente acepta pagar hoy o en una fecha/monto concreto ("sí, lo pago", "hoy día", "mañana"), o el ejecutivo confirma "le dejo su compromiso de pago".
+7. consulta_o_ofrece_dudas (DUDAS):
+   - Es "si" si pregunta "¿tiene alguna duda?" O indica contacto/correo/teléfono "en caso de dudas o consultas".
+8. Riesgos (riesgos_5):
+   - insulto_o_agresividad (INSULTO): "si" ÚNICAMENTE si hay groserías, garabatos, insultos o amenazas reales. Que el cliente esté molesto, apurado o cortante NO es insulto.
+   - amenaza_reclamo_sernac (RECLAMO): "si" si menciona reclamo formal, SERNAC, CMF, denuncia, demanda, abogado o acoso reiterado.
+   - incumplimiento_ley_19628 (INCUMPLIMIENTO): "si" ÚNICAMENTE si revela deuda/montos a un tercero que NO es el titular, o hay amenaza/acoso indebido.
+   - telefono_equivocado (EQUIVOCADO): "si" ÚNICAMENTE si el interlocutor dice que el número está equivocado, que no vive ahí o no conoce al titular. Si confirma ser el titular, es "no".
+   - cliente_ya_pago (YA_PAGO): "si" si el cliente afirma que ya pagó, ya canceló o está pagada la cuota/deuda.
+9. Motivo de no pago (motivo_no_pago.categoria):
+   - CESANTE: sin trabajo, cesante, desempleado, despedido, finiquito, sin pega (prioritario sobre ILIQUIDEZ si dice no tener trabajo).
+   - ILIQUIDEZ: falta de dinero/liquidez, no le alcanza, esperando sueldo/pago (pero SÍ trabaja o no menciona desempleo).
+   - SOBREENDEUDADO: muchas deudas o créditos acumulados.
+   - ENFERMEDAD: enfermedad, licencia médica, hospitalización propia o familiar.
+   - DESCONOCE: desconoce la deuda o contrato.
+   - SINIESTRO: robo, choque, accidente.
+   - FUERA_PAIS: fuera de Chile / extranjero.
+   - OLVIDO: olvidó pagar / descuido.
+   - FALLECIDO: titular falleció.
+   - CATASTROFE: incendio, terremoto, desastre natural.
+   - NO_QUIERE: se niega a pagar sin causa.
+   - SIN_MOTIVO: no da motivo de no pago (o ya pagó).
 
 Estructura JSON requerida:
 {
   "resumen_ejecutivo": "Síntesis en máx 25 palabras.",
+  "pauta_16": {
+    "saludo_inicial": "si|no",
+    "ejecutivo_da_nombre": "si|no",
+    "menciona_empresa_cobranza": "si|no",
+    "menciona_banco_mandante": "si|no",
+    "avisa_llamada_grabada": "si|no",
+    "valida_titular_nombre_o_rut": "si|no",
+    "pregunta_parentesco_tercero": "si|no",
+    "trato_cortes_cordial": "si|no",
+    "deja_recado_tercero": "si|no",
+    "informa_deuda_cuota_monto": "si|no",
+    "indaga_o_registra_motivo": "si|no",
+    "ofrece_alternativa_pago": "si|no",
+    "indica_canales_pago": "si|no",
+    "acuerda_compromiso_pago": "si|no",
+    "consulta_o_ofrece_dudas": "si|no",
+    "despedida_formal": "si|no"
+  },
+  "riesgos_5": {
+    "insulto_o_agresividad": "si|no",
+    "amenaza_reclamo_sernac": "si|no",
+    "incumplimiento_ley_19628": "si|no",
+    "telefono_equivocado": "si|no",
+    "cliente_ya_pago": "si|no"
+  },
+  "cita_grabado": "Cita literal si avisa_llamada_grabada es si, sino No aplica",
+  "cita_riesgo": "Cita literal si algún riesgo es si, sino No aplica",
   "motivo_no_pago": {
-    "categoria": "SIN_OBJECION",
+    "categoria": "CESANTE|ILIQUIDEZ|SOBREENDEUDADO|ENFERMEDAD|DESCONOCE|SINIESTRO|FUERA_PAIS|OLVIDO|FALLECIDO|CATASTROFE|NO_QUIERE|SIN_MOTIVO",
     "detalle_submotivo": "Explicación breve",
     "evidencia_cita": "Cita textual o No aplica"
   },
   "negociacion_y_acuerdo": {
-    "estado_acuerdo": "SIN_ACUERDO",
+    "estado_acuerdo": "COMPROMISO_FIRME|COMPROMISO_CONDICIONAL|NEGOCIACION_ABIERTA|SIN_ACUERDO",
     "fecha_compromiso": "No aplica",
     "monto_comprometido": "No aplica",
     "canal_pago": "No especificado",
-    "postura_cliente": "Indecisa"
-  },
-  "auditoria_calidad_objetiva": {
-    "nota_final_porcentaje": 0.0,
-    "puntos_obtenidos": 0,
-    "puntos_maximos": 7,
-    "checklist_items": {
-      "saludo_y_presentacion": {"cumple": false, "evaluacion": "", "cita": ""},
-      "identificacion_interlocutor": {"cumple": false, "evaluacion": "", "cita": ""},
-      "aviso_llamada_grabada": {"cumple": false, "evaluacion": "", "cita": ""},
-      "informacion_deuda_y_empresa": {"cumple": false, "evaluacion": "", "cita": ""},
-      "indagacion_motivo_no_pago": {"cumple": false, "evaluacion": "", "cita": ""},
-      "oferta_y_canales_pago": {"cumple": false, "evaluacion": "", "cita": ""},
-      "cierre_formal_y_compromiso": {"cumple": false, "evaluacion": "", "cita": ""}
-    },
-    "items_fallados": []
+    "postura_cliente": "Colaboradora|Evasiva|Agresiva|Indecisa|Sin fondos"
   },
   "compliance_y_riesgo": {
     "infraccion_ley_cobranza": false,
-    "tipo_riesgo_detectado": "Ninguno",
+    "tipo_riesgo_detectado": "Ninguno|Reclamo Sernac|Agresividad Gestor|Insulto Cliente|Revelacion Datos a Tercero",
     "observacion_compliance": "Dictamen breve"
   },
   "justificacion_ia": "Coaching directo en 2 frases."
@@ -2966,7 +3004,7 @@ def consultar_ollama_auditoria(transcripcion, ollama_url=OLLAMA_CHAT_URL, model_
         "options": {
             "temperature": 0.1,
             "num_ctx": 3072,
-            "num_predict": 750
+            "num_predict": 950
         }
     }
     
@@ -3011,30 +3049,93 @@ def procesar_llamada_individual(row):
     r_id, fecha, tel, rut, ejec, emp, cod_cont, dur, texto = row
     texto_limpio = (texto or "").strip()
     
-    # Fast-Path: Llamadas cortadas, buzones o sin diálogo sustantivo (< 25s o <= 150 caracteres)
-    if (dur and dur < '00:00:25') or len(texto_limpio) <= 150:
+    CONTACT_RULES_IA = {
+        'CP': ['SALUDO', 'TITULAR', 'PRESENTACION', 'CORDIALIDAD', 'EMPEX', 'ENCARGO', 'GRABADO', 'INFORMACION', 'MOTIVO', 'OFERTA', 'CANALES', 'COPA', 'DUDAS', 'CIERRE'],
+        'CD': ['SALUDO', 'TITULAR', 'PRESENTACION', 'CORDIALIDAD', 'EMPEX', 'ENCARGO', 'GRABADO', 'INFORMACION', 'MOTIVO', 'OFERTA', 'CANALES', 'CIERRE'],
+        'CI': ['SALUDO', 'TITULAR', 'FAMILIAR', 'PRESENTACION', 'CORDIALIDAD', 'RECADO', 'EMPEX', 'ENCARGO', 'CIERRE'],
+    }
+    ALL_16_KEYS = ['SALUDO', 'PRESENTACION', 'EMPEX', 'ENCARGO', 'GRABADO', 'TITULAR', 'FAMILIAR', 'CORDIALIDAD', 'RECADO', 'INFORMACION', 'MOTIVO', 'OFERTA', 'CANALES', 'COPA', 'DUDAS', 'CIERRE']
+    ALL_5_RIESGOS = ['INSULTO', 'RECLAMO', 'INCUMPLIMIENTO', 'EQUIVOCADO', 'YA_PAGO']
+    req_keys = CONTACT_RULES_IA.get(cod_cont, CONTACT_RULES_IA['CP'])
+
+    def _build_legacy_checklist(items_16, riesgos_5, motivo_cita=""):
+        def _ev(keys):
+            parts = []
+            for k in keys:
+                v = items_16.get(k)
+                if v is None:
+                    parts.append(f"{k}: N/A")
+                elif v == 1:
+                    parts.append(f"{k}: Cumple")
+                else:
+                    parts.append(f"{k}: No cumple")
+            return " | ".join(parts)
+
+        return {
+            "saludo_y_presentacion": {
+                "cumple": bool(items_16.get('SALUDO') == 1 and items_16.get('PRESENTACION') == 1),
+                "evaluacion": _ev(['SALUDO', 'PRESENTACION']),
+                "cita": "Evaluado por ítem"
+            },
+            "identificacion_interlocutor": {
+                "cumple": bool(items_16.get('TITULAR') == 1 or (cod_cont == 'CI' and items_16.get('FAMILIAR') == 1)),
+                "evaluacion": _ev(['TITULAR', 'FAMILIAR'] if cod_cont == 'CI' else ['TITULAR']),
+                "cita": "Evaluado por ítem"
+            },
+            "aviso_llamada_grabada": {
+                "cumple": bool(items_16.get('GRABADO') == 1),
+                "evaluacion": _ev(['GRABADO']),
+                "cita": "Evaluado por ítem"
+            },
+            "informacion_deuda_y_empresa": {
+                "cumple": bool(items_16.get('EMPEX') == 1 and items_16.get('ENCARGO') == 1 and (cod_cont == 'CI' or items_16.get('INFORMACION') == 1)),
+                "evaluacion": _ev(['EMPEX', 'ENCARGO'] if cod_cont == 'CI' else ['EMPEX', 'ENCARGO', 'INFORMACION']),
+                "cita": "Evaluado por ítem"
+            },
+            "indagacion_motivo_no_pago": {
+                "cumple": bool(items_16.get('MOTIVO') == 1),
+                "evaluacion": _ev(['MOTIVO']),
+                "cita": motivo_cita or "Evaluado por ítem"
+            },
+            "oferta_y_canales_pago": {
+                "cumple": bool(items_16.get('OFERTA') == 1 and items_16.get('CANALES') == 1),
+                "evaluacion": _ev(['OFERTA', 'CANALES']),
+                "cita": "Evaluado por ítem"
+            },
+            "cierre_formal_y_compromiso": {
+                "cumple": bool(items_16.get('CIERRE') == 1 and (cod_cont != 'CP' or items_16.get('COPA') == 1)),
+                "evaluacion": _ev(['CIERRE', 'COPA'] if cod_cont == 'CP' else ['CIERRE']),
+                "cita": "Evaluado por ítem"
+            },
+            "items_16": items_16,
+            "riesgos_5": riesgos_5
+        }
+
+    # Pre-filtro STT: Detectar alucinaciones repetitivas de Whisper (ej. "HOLA. HOLA. HOLA...") antes de gastar GPU
+    txt_norm_pre = unicodedata.normalize('NFKD', texto_limpio).encode('ascii', 'ignore').decode('ascii').lower()
+    palabras_pre = re.findall(r'\b\w+\b', txt_norm_pre)
+    es_bucle_stt = bool(re.search(r'\b(\w{2,12})(?:[\s,\.?!]+\1){5,}\b', txt_norm_pre)) or (
+        len(palabras_pre) >= 20 and len(set(palabras_pre)) <= 5
+    )
+
+    # Fast-Path: Llamadas sin diálogo sustantivo (<= 120 caracteres o bucle STT), sin cortar llamadas cortas (<25s) que sí tienen diálogo real
+    if len(texto_limpio) <= 120 or es_bucle_stt:
+        fp_items = {k: (0 if k in req_keys else None) for k in ALL_16_KEYS}
+        fp_riesgos = {r: 0 for r in ALL_5_RIESGOS}
         return {
             "rowid": r_id, "fecha": fecha, "tel": tel, "rut": rut, "ejec": ejec, "emp": emp,
             "cod_cont": cod_cont, "dur": dur,
-            "resumen": "Contacto breve o cortado sin interacción sustantiva (<25s).",
-            "motivo_cat": "SIN_OBJECION", "motivo_det": "Llamada breve sin objeción formulada",
+            "resumen": "Audio con repetición/bucle STT sin diálogo sustantivo." if es_bucle_stt else "Contacto breve o cortado sin interacción sustantiva (<25s).",
+            "motivo_cat": "SIN_MOTIVO", "motivo_det": "Llamada breve o bucle STT sin objeción formulada",
             "motivo_cita": "No aplica",
             "acuerdo_est": "SIN_ACUERDO", "acuerdo_fec": "", "acuerdo_mon": "", "acuerdo_can": "",
             "acuerdo_pos": "No determinado",
-            "nota": 0.0, "pts_ob": 0, "pts_mx": 7,
-            "chk_json": json.dumps({
-                "saludo_y_presentacion": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
-                "identificacion_interlocutor": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
-                "aviso_llamada_grabada": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
-                "informacion_deuda_y_empresa": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
-                "indagacion_motivo_no_pago": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
-                "oferta_y_canales_pago": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"},
-                "cierre_formal_y_compromiso": {"cumple": False, "evaluacion": "Audio breve", "cita": "No aplica"}
-            }, ensure_ascii=False),
+            "nota": 0.0, "pts_ob": 0, "pts_mx": len(req_keys),
+            "chk_json": json.dumps(_build_legacy_checklist(fp_items, fp_riesgos), ensure_ascii=False),
             "fallados": "Audio breve / Sin contacto efectivo",
             "infrac": 0, "riesgo": "Ninguno",
-            "obs_comp": "Llamada de corta duración sin riesgo normativo detectado.",
-            "justif": "Gestión breve sin diálogo suficiente para evaluación de protocolo de cobranza.",
+            "obs_comp": "Audio con bucle STT o corta duración sin riesgo normativo.",
+            "justif": "Gestión breve o ruido STT sin diálogo suficiente para evaluación de protocolo.",
             "tiempo_proc": 0.001, "tokens": 0, "v_tok": 0.0, "es_corta": True
         }
 
@@ -3069,20 +3170,24 @@ def procesar_llamada_individual(row):
         d_resumen = str(d.get("resumen_ejecutivo", "")).strip()
 
         # 2. Motivo no pago (Defensivo: soporta dict, str o vacío)
+        cats_validas = ["CESANTE", "ILIQUIDEZ", "SOBREENDEUDADO", "ENFERMEDAD", "DESCONOCE", "SINIESTRO",
+                        "FUERA_PAIS", "OLVIDO", "FALLECIDO", "CATASTROFE", "NO_QUIERE", "SIN_MOTIVO"]
         motivo = d.get("motivo_no_pago", {})
         if isinstance(motivo, dict):
-            d_motivo_cat = str(motivo.get("categoria", "SIN_OBJECION")).strip().upper()
+            d_motivo_cat = str(motivo.get("categoria", "SIN_MOTIVO")).strip().upper()
+            if d_motivo_cat in ("SIN_OBJECION", "NINGUNO", "NO APLICA", ""):
+                d_motivo_cat = "SIN_MOTIVO"
+            if d_motivo_cat not in cats_validas and d_motivo_cat != "YA_PAGO":
+                d_motivo_cat = next((c for c in cats_validas if c in d_motivo_cat), "SIN_MOTIVO")
             d_motivo_det = str(motivo.get("detalle_submotivo", "")).strip()
             d_motivo_cita = str(motivo.get("evidencia_cita", "")).strip()
         elif isinstance(motivo, str) and motivo.strip():
             m_txt = motivo.strip().upper()
-            cats_validas = ["CESANTE", "SOBREENDEUDADO", "ENFERMEDAD", "DESCONOCE", "SINIESTRO", 
-                            "FUERA_PAIS", "OLVIDO", "FALLECIDO", "NO_QUIERE", "YA_PAGO", "SIN_OBJECION"]
-            d_motivo_cat = next((c for c in cats_validas if c in m_txt), "SIN_OBJECION")
+            d_motivo_cat = next((c for c in cats_validas if c in m_txt), "SIN_MOTIVO")
             d_motivo_det = motivo.strip()
             d_motivo_cita = "No especificada"
         else:
-            d_motivo_cat = "SIN_OBJECION"
+            d_motivo_cat = "SIN_MOTIVO"
             d_motivo_det = ""
             d_motivo_cita = ""
 
@@ -3109,31 +3214,80 @@ def procesar_llamada_individual(row):
             d_acuerdo_can = ""
             d_acuerdo_pos = ""
 
-        # 4. Auditoría de calidad objetiva
-        audit = d.get("auditoria_calidad_objetiva", {})
-        if isinstance(audit, dict):
-            try:
-                d_nota = float(audit.get("nota_final_porcentaje", 0.0))
-            except Exception:
-                d_nota = 0.0
-            d_pts_ob = int(audit.get("puntos_obtenidos", 0) or 0)
-            d_pts_mx = int(audit.get("puntos_maximos", 7) or 7)
-            chk_raw = audit.get("checklist_items", {})
-            d_chk_json = json.dumps(chk_raw if isinstance(chk_raw, dict) else {}, ensure_ascii=False)
-            items_f = audit.get("items_fallados", [])
-            d_fallados = ", ".join(items_f) if isinstance(items_f, list) else str(items_f)
-        elif isinstance(audit, (int, float)):
-            d_nota = float(audit)
-            d_pts_ob = 0
-            d_pts_mx = 7
-            d_chk_json = "{}"
-            d_fallados = ""
-        else:
-            d_nota = 0.0
-            d_pts_ob = 0
-            d_pts_mx = 7
-            d_chk_json = "{}"
-            d_fallados = ""
+        # 4. Auditoría de calidad objetiva (16 ítems homólogos a Capa 1 + 5 riesgos)
+        SPANISH_TO_16 = {
+            "SALUDO": "saludo_inicial",
+            "PRESENTACION": "ejecutivo_da_nombre",
+            "EMPEX": "menciona_empresa_cobranza",
+            "ENCARGO": "menciona_banco_mandante",
+            "GRABADO": "avisa_llamada_grabada",
+            "TITULAR": "valida_titular_nombre_o_rut",
+            "FAMILIAR": "pregunta_parentesco_tercero",
+            "CORDIALIDAD": "trato_cortes_cordial",
+            "RECADO": "deja_recado_tercero",
+            "INFORMACION": "informa_deuda_cuota_monto",
+            "MOTIVO": "indaga_o_registra_motivo",
+            "OFERTA": "ofrece_alternativa_pago",
+            "CANALES": "indica_canales_pago",
+            "COPA": "acuerda_compromiso_pago",
+            "DUDAS": "consulta_o_ofrece_dudas",
+            "CIERRE": "despedida_formal",
+        }
+        SPANISH_TO_R5 = {
+            "INSULTO": "insulto_o_agresividad",
+            "RECLAMO": "amenaza_reclamo_sernac",
+            "INCUMPLIMIENTO": "incumplimiento_ley_19628",
+            "EQUIVOCADO": "telefono_equivocado",
+            "YA_PAGO": "cliente_ya_pago",
+        }
+
+        def _is_yes(val):
+            return val is True or str(val).strip().lower() in ("si", "sí", "true", "1", "yes")
+
+        cumplidos_list = d.get("items_cumplidos")
+        pauta_raw = d.get("pauta_16", {})
+        if not isinstance(pauta_raw, dict):
+            pauta_raw = {}
+        cumplidos_set = set()
+        if isinstance(cumplidos_list, list):
+            cumplidos_set = {str(x).strip().upper() for x in cumplidos_list if x}
+
+        items_16 = {}
+        for k in ALL_16_KEYS:
+            if k not in req_keys:
+                items_16[k] = None
+            elif SPANISH_TO_16[k] in pauta_raw:
+                items_16[k] = 1 if _is_yes(pauta_raw.get(SPANISH_TO_16[k])) else 0
+            elif k in pauta_raw:
+                items_16[k] = 1 if _is_yes(pauta_raw.get(k)) else 0
+            elif isinstance(cumplidos_list, list):
+                items_16[k] = 1 if k in cumplidos_set else 0
+            else:
+                items_16[k] = 0
+
+        riesgos_list = d.get("riesgos_detectados")
+        riesgos_raw = d.get("riesgos_5", {})
+        if not isinstance(riesgos_raw, dict):
+            riesgos_raw = {}
+        riesgos_set = set()
+        if isinstance(riesgos_list, list):
+            riesgos_set = {str(x).strip().upper() for x in riesgos_list if x}
+
+        riesgos_5 = {}
+        for rk in ALL_5_RIESGOS:
+            if SPANISH_TO_R5[rk] in riesgos_raw:
+                riesgos_5[rk] = 1 if _is_yes(riesgos_raw.get(SPANISH_TO_R5[rk])) else 0
+            elif rk in riesgos_raw:
+                riesgos_5[rk] = 1 if _is_yes(riesgos_raw.get(rk)) else 0
+            elif isinstance(riesgos_list, list):
+                riesgos_5[rk] = 1 if rk in riesgos_set else 0
+            else:
+                riesgos_5[rk] = 0
+
+        d_pts_ob = sum(1 for k in req_keys if items_16.get(k) == 1)
+        d_pts_mx = len(req_keys)
+        d_nota = round(d_pts_ob * 100.0 / d_pts_mx, 1) if d_pts_mx > 0 else 0.0
+        d_fallados = ", ".join([k for k in req_keys if items_16.get(k) != 1])
 
         # 5. Compliance y riesgo + GUARDRAILS DETERMINISTAS (anti-alucinación Qwen 1.5B)
         comp = d.get("compliance_y_riesgo", {})
@@ -3192,6 +3346,55 @@ def procesar_llamada_individual(row):
 
         if d_riesgo == "Ninguno":
             d_infrac = 0
+
+        # Sincronizar riesgos_5, coherencia interna y evidencia literal
+        if d_riesgo == "Ninguno":
+            riesgos_5["INCUMPLIMIENTO"] = 0
+            riesgos_5["RECLAMO"] = 0
+        if "sernac" in d_riesgo.lower() or "reclamo" in d_riesgo.lower():
+            riesgos_5["RECLAMO"] = 1
+        if "insulto" in d_riesgo.lower() or "agresividad" in d_riesgo.lower():
+            riesgos_5["INSULTO"] = 1
+        if "tercero" in d_riesgo.lower():
+            riesgos_5["INCUMPLIMIENTO"] = 1
+        if d_motivo_cat == "YA_PAGO":
+            riesgos_5["YA_PAGO"] = 1
+
+        # Regla de coherencia 1: Si es CP y estado_acuerdo == COMPROMISO_FIRME => COPA = 1
+        if cod_cont == "CP" and d_acuerdo_est == "COMPROMISO_FIRME":
+            items_16["COPA"] = 1
+
+        # Regla de evidencia 1: GRABADO solo es válido si aparece grabada/grabación/monitoreada en el texto
+        if items_16.get("GRABADO") == 1:
+            if not re.search(r'\b(grab\w*|monitoread\w*)\b', txt_norm):
+                items_16["GRABADO"] = 0
+
+        # Regla de evidencia 2: INSULTO requiere grosería/agresividad literal o cita verificable
+        if riesgos_5.get("INSULTO") == 1:
+            tiene_insulto_lit = bool(re.search(
+                r'\b(chucha|mierda|conchesumadre|ctm|huevon|weon|wea|culiao|maricon|estafador\w*|ladron\w*|imbecil|estupido|idiota|callate|carajo|puta|maldito|sinverguenza|desgraciado|basura|incompetente|cresta)\b',
+                txt_norm
+            ))
+            if not tiene_insulto_lit:
+                riesgos_5["INSULTO"] = 0
+                if "insulto" in d_riesgo.lower() or "agresividad" in d_riesgo.lower():
+                    d_riesgo = "Ninguno"
+                    d_infrac = 0
+
+        # Regla de evidencia 3: EQUIVOCADO requiere rechazo de titularidad/número y no aplica si confirmó ser el titular
+        if riesgos_5.get("EQUIVOCADO") == 1:
+            indica_equiv = bool(re.search(r'\b(equivocad[oa]|no\s+(vive|lo\s+conozco|la\s+conozco|es\s+el\s+numero)|numero\s+malo|aqui\s+no\s+es)\b', txt_norm))
+            confirma_tit = bool(re.search(r'\b(si,\s*con\s*(el|ella)|con\s+el\s+mismo|con\s+ella\s+misma|yo\s+soy)\b', txt_norm))
+            if (cod_cont == "CP" or confirma_tit) and not indica_equiv:
+                riesgos_5["EQUIVOCADO"] = 0
+
+        # Recalcular puntaje/nota final tras reglas de coherencia y evidencia
+        d_pts_ob = sum(1 for k in req_keys if items_16.get(k) == 1)
+        d_pts_mx = len(req_keys)
+        d_nota = round(d_pts_ob * 100.0 / d_pts_mx, 1) if d_pts_mx > 0 else 0.0
+        d_fallados = ", ".join([k for k in req_keys if items_16.get(k) != 1])
+
+        d_chk_json = json.dumps(_build_legacy_checklist(items_16, riesgos_5, d_motivo_cita), ensure_ascii=False)
 
         # 6. Justificación
         d_justif = str(d.get("justificacion_ia", "")).strip()
@@ -3606,7 +3809,14 @@ def main():
             etapa_actualizar_resumen(inicio, fin, stats)
 
         if "ia" in etapas_sel:
-            etapa_auditoria_ia(inicio, fin, stats, modo_ia=args.ia_mode)
+            try:
+                import auditor_ia_v2 as _v2
+            except ImportError:
+                from pipeline import auditor_ia_v2 as _v2
+            emitir("progreso", "Ejecutando Etapa 7 IA Homóloga (Capa 3 + Capa 4)...", porcentaje=92, etapa="ia", stats=stats)
+            res_v2 = _v2.etapa_auditoria_ia_v2(DB_PATH, inicio, fin, solo_escaladas=(args.ia_mode != "completo"), max_workers=2)
+            stats["ia_eval_procesadas"] = res_v2.get("procesadas", 0)
+            emitir("log", f"Etapa 7 IA (Capa 3 + Capa 4) finalizada: {stats['ia_eval_procesadas']} llamadas guardadas en TRANSCRIPCION_IA_EVAL.")
 
         emitir("fin", f"Procesamiento finalizado con éxito bajo Pipeline v{PIPELINE_VERSION}.", porcentaje=100, stats=stats)
     except Exception as e:

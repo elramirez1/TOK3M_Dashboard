@@ -49,7 +49,7 @@ if (sqliteAdapter.isAvailable()) {
 }
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
 
 // Compresión HTTP GZIP nativa para payloads JSON grandes (> 16 KB)
 app.use((req, res, next) => {
@@ -75,7 +75,7 @@ app.use((req, res, next) => {
 
 // --- PUENTE PARA DESARROLLO LOCAL (Solo si no hay DB local ni Postgres) ---
 app.use('/api', async (req, res, next) => {
-    if (req.path.startsWith('/auth/') || req.path.startsWith('/usuarios') || req.path.startsWith('/pipeline') || req.path.startsWith('/operacion') || req.path.startsWith('/ia')) return next();
+    if (req.path.startsWith('/auth/') || req.path.startsWith('/usuarios') || req.path.startsWith('/pipeline') || req.path.startsWith('/operacion') || req.path.startsWith('/ia') || req.path.startsWith('/impacto-pago')) return next();
     if (!dbConectada && (!sqliteAdapter || !sqliteAdapter.ready) && !process.env.RAILWAY_ENVIRONMENT) {
         try {
             const queryStr = req.url.includes('?') ? '?' + req.url.split('?')[1] : '';
@@ -206,6 +206,7 @@ app.use('/api/bot-qa', require('./routes/bot_qa'));
 app.use('/api/usuarios', usuariosRouter);
 app.use('/api/ejecutivo360', require('./routes/ejecutivo360'));
 app.use('/api/torre-control', require('./routes/torre_control'));
+app.use('/api/impacto-pago', require('./routes/impacto_pago'));
 
 // --- INICIO DEL SERVIDOR ---
 const PORT = process.env.PORT || 8000;

@@ -78,6 +78,7 @@ async function main() {
         if (targetYmds.length === 0) {
             console.log('Railway resumen_maestro ya esta 100% sincronizado con SQLite.');
             await syncTextMiningSnapshots({ db, pool, force: fullSync || syncTmOnly });
+            await syncIaEvalToPg(db, pool, { fullSync, forcedYmds });
             return;
         }
 
@@ -188,6 +189,7 @@ async function main() {
         console.log('Verificacion final Railway:', rwVerify.rows[0]);
         console.log('Verificacion final SQLite :', sqVerify);
         await syncTextMiningSnapshots({ db, pool, force: true });
+        await syncIaEvalToPg(db, pool, { fullSync, forcedYmds });
     } finally {
         await pool.end();
         db.close();
@@ -271,6 +273,120 @@ async function syncHomologacionTablesToPg(db, pool) {
         }
         await client.query('COMMIT');
         console.log(`Tablas de homologacion sincronizadas en Railway (Cedentes: ${cedRows.length}, Ejecutivos: ${ejeRows.length}).`);
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
+const IA_EVAL_COLS = [
+    'rowid_transcripcion', 'ymd', 'telefono', 'empresa', 'nombre_ejecutivo', 'codigo_contacto', 'duracion', 'escalar_llm',
+    'saludo', 'presentacion', 'empex', 'encargo', 'grabado', 'titular', 'familiar', 'cordialidad',
+    'recado', 'informacion', 'motivo', 'oferta', 'canales', 'copa', 'dudas', 'cierre',
+    'puntaje', 'puntaje_maximo', 'evaluacion',
+    'insulto', 'reclamo', 'incumplimiento', 'equivocado', 'ya_pago',
+    'cesante', 'iliquidez', 'sobreendeudado', 'enfermedad', 'desconoce', 'siniestro',
+    'fuera_pais', 'olvido', 'fallecido', 'catastrofe', 'no_quiere', 'motivo_principal',
+    'tristeza', 'miedo', 'enojo', 'alivio', 'preocupacion', 'empatia_ejec',
+    'estado_acuerdo',
+    'evaluacion_det', 'delta_evaluacion', 'total_discrepancias', 'discrepancias_json',
+    'capa4_dictamen_json', 'ganador_capa1', 'ganador_capa3', 'ganador_ambiguo',
+    'modelo_ia', 'tiempo_seg', 'created_at'
+];
+
+async function syncIaEvalToPg(db, pool, { fullSync = false, forcedYmds = new Set() } = {}) {
+    const tblExists = await sqliteGet(
+        db,
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='TRANSCRIPCION_IA_EVAL'"
+    );
+    if (!tblExists) {
+        console.log('TRANSCRIPCION_IA_EVAL aun no existe en SQLite; omitiendo sync IA Eval.');
+        return;
+    }
+
+    const client = await pool.connect();
+    try {
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS transcripcion_ia_eval (
+                rowid_transcripcion BIGINT PRIMARY KEY,
+                ymd INTEGER,
+                telefono TEXT,
+                empresa TEXT,
+                nombre_ejecutivo TEXT,
+                codigo_contacto TEXT,
+                duracion TEXT,
+                escalar_llm INTEGER DEFAULT 0,
+                saludo INTEGER, presentacion INTEGER, empex INTEGER, encargo INTEGER,
+                grabado INTEGER, titular INTEGER, familiar INTEGER, cordialidad INTEGER,
+                recado INTEGER, informacion INTEGER, motivo INTEGER, oferta INTEGER,
+                canales INTEGER, copa INTEGER, dudas INTEGER, cierre INTEGER,
+                puntaje INTEGER, puntaje_maximo INTEGER, evaluacion DOUBLE PRECISION,
+                insulto INTEGER, reclamo INTEGER, incumplimiento INTEGER, equivocado INTEGER, ya_pago INTEGER,
+                cesante INTEGER, iliquidez INTEGER, sobreendeudado INTEGER, enfermedad INTEGER,
+                desconoce INTEGER, siniestro INTEGER, fuera_pais INTEGER, olvido INTEGER,
+                fallecido INTEGER, catastrofe INTEGER, no_quiere INTEGER, motivo_principal TEXT,
+                tristeza INTEGER, miedo INTEGER, enojo INTEGER, alivio INTEGER,
+                preocupacion INTEGER, empatia_ejec INTEGER,
+                estado_acuerdo TEXT,
+                evaluacion_det DOUBLE PRECISION, delta_evaluacion DOUBLE PRECISION,
+                total_discrepancias INTEGER DEFAULT 0,
+                discrepancias_json TEXT,
+                capa4_dictamen_json TEXT,
+                ganador_capa1 INTEGER DEFAULT 0,
+                ganador_capa3 INTEGER DEFAULT 0,
+                ganador_ambiguo INTEGER DEFAULT 0,
+                modelo_ia TEXT,
+                tiempo_seg DOUBLE PRECISION,
+                created_at TEXT
+            )
+        `);
+        await client.query('CREATE INDEX IF NOT EXISTS idx_pg_ia_eval_ymd ON transcripcion_ia_eval(ymd)');
+        await client.query('CREATE INDEX IF NOT EXISTS idx_pg_ia_eval_emp ON transcripcion_ia_eval(empresa)');
+
+        const sqDays = await sqliteAll(db, 'SELECT ymd, COUNT(*) AS cnt FROM TRANSCRIPCION_IA_EVAL GROUP BY ymd ORDER BY ymd');
+        if (sqDays.length === 0) {
+            console.log('TRANSCRIPCION_IA_EVAL esta vacia en SQLite.');
+            return;
+        }
+        const rwDays = await client.query('SELECT ymd::int AS ymd, COUNT(*)::int AS cnt FROM transcripcion_ia_eval GROUP BY ymd');
+        const rwMap = new Map(rwDays.rows.map(r => [r.ymd, r.cnt]));
+        const targetYmds = sqDays.filter(d => fullSync || forcedYmds.has(d.ymd) || rwMap.get(d.ymd) !== d.cnt).map(d => d.ymd);
+
+        if (targetYmds.length === 0) {
+            console.log('Railway transcripcion_ia_eval ya esta 100% sincronizado con SQLite.');
+            return;
+        }
+
+        const ymdSql = targetYmds.join(',');
+        const rows = await sqliteAll(db, `SELECT * FROM TRANSCRIPCION_IA_EVAL WHERE ymd IN (${ymdSql}) ORDER BY ymd, rowid_transcripcion`);
+        console.log(`Sincronizando transcripcion_ia_eval a Railway (${rows.length} filas en ${targetYmds.length} dias)...`);
+
+        await client.query('BEGIN');
+        await client.query(`DELETE FROM transcripcion_ia_eval WHERE ymd = ANY($1::int[])`, [targetYmds]);
+
+        const colNames = IA_EVAL_COLS.join(', ');
+        const CHUNK = 200;
+        for (let i = 0; i < rows.length; i += CHUNK) {
+            const chunk = rows.slice(i, i + CHUNK);
+            const placeholders = [];
+            const values = [];
+            let p = 1;
+            for (const r of chunk) {
+                const rowPlaceholders = [];
+                for (const col of IA_EVAL_COLS) {
+                    rowPlaceholders.push(`$${p++}`);
+                    const upperKey = col.toUpperCase();
+                    const v = r[col] !== undefined ? r[col] : r[upperKey];
+                    values.push(v === undefined ? null : v);
+                }
+                placeholders.push(`(${rowPlaceholders.join(',')})`);
+            }
+            await client.query(`INSERT INTO transcripcion_ia_eval (${colNames}) VALUES ${placeholders.join(',')}`, values);
+        }
+        await client.query('COMMIT');
+        console.log(`Railway transcripcion_ia_eval sincronizado (${rows.length} filas).`);
     } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
         throw err;
